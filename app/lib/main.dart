@@ -622,9 +622,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
               data: _theme,
               child: Scaffold(
                 appBar: AppBar(title: const Text('Settings')),
-                backgroundColor: _darkMode
-                    ? const Color(0xFF181818)
-                    : _theme.colorScheme.surface,
+                backgroundColor: _background,
                 body: SafeArea(
                   child: SingleChildScrollView(
                     child: Padding(

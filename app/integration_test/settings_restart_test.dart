@@ -3,6 +3,7 @@ import 'dart:io' show pid;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:greymushaf/main.dart';
+import 'package:greymushaf/flat_ink.dart';
 import 'package:greymushaf/mushaf_bundle.dart';
 import 'package:greymushaf/reveal_store.dart';
 import 'package:integration_test/integration_test.dart';
@@ -32,10 +33,16 @@ void main() {
         // Existing RGB preferences keep exactly the same appearance.
         await store.saveGreyLevel(176);
         await store.saveDarkLevel(80);
+        await store.saveDarkMode(true);
         await store.close();
         store = await SqliteRevealStore.open(databasePath: filename);
         expect(store.greyLevel, 176);
         expect(store.darkLevel, 80);
+        expect(store.darkMode, true);
+        assertions.add(
+          'real SQLite restores dark theme and legacy dark level 80',
+        );
+        await store.saveDarkMode(false);
       } else {
         expect(store.darkMode, true);
         expect(store.greyLevel, 255);
@@ -67,7 +74,13 @@ void main() {
         expect(find.byType(SingleChildScrollView), findsOneWidget);
         expect(tester.widget<Slider>(find.byType(Slider)).value, 79);
         assertions.add('pushed scrollable route; legacy colour preserved');
-        debugPrint('SETTINGS_SHOT page');
+        if (holdForShots) {
+          tester.widget<Slider>(find.byType(Slider)).onChanged!(128);
+          await tester.pumpAndSettle();
+        }
+        debugPrint(
+          'SETTINGS_SHOT page rect=${tester.getRect(find.byType(FlatInk).first)} dpr=${tester.view.devicePixelRatio}',
+        );
         if (holdForShots) {
           await tester.pumpAndSettle();
           await tester.runAsync(
@@ -82,7 +95,10 @@ void main() {
         }
         expect(store.greyLevel, 255);
         expect(tester.widget<Slider>(find.byType(Slider)).value, 0);
-        debugPrint('SETTINGS_SHOT zero');
+        await tester.pumpAndSettle();
+        debugPrint(
+          'SETTINGS_SHOT zero rect=${tester.getRect(find.byType(FlatInk).first)} dpr=${tester.view.devicePixelRatio}',
+        );
         if (holdForShots) {
           await tester.pumpAndSettle();
           await tester.runAsync(

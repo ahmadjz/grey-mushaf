@@ -46,6 +46,11 @@ class FailingMarkStore extends MemoryRevealStore {
 }
 
 class FlakyArrowSettings implements ReaderSettings {
+  @override
+  bool darkMode = false;
+  @override
+  Future<void> saveDarkMode(bool dark) async => darkMode = dark;
+
   bool fail = true;
   @override
   int greyLevel = 176;

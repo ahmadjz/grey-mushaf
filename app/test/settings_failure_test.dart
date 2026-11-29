@@ -10,6 +10,11 @@ import 'word_target.dart';
 
 class FailingSettings implements ReaderSettings {
   @override
+  bool darkMode = false;
+  @override
+  Future<void> saveDarkMode(bool dark) async => darkMode = dark;
+
+  @override
   bool arrowsShown = true;
   @override
   final arrowSpots = <String, Offset>{};

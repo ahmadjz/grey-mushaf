@@ -2,6 +2,8 @@ import 'dart:ui';
 
 /// Device-local display preference, deliberately separate from word actions.
 abstract class ReaderSettings {
+  bool get darkMode;
+  Future<void> saveDarkMode(bool dark);
   int get greyLevel;
   int get darkLevel;
   bool get arrowsShown;

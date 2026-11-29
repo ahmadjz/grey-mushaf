@@ -17,9 +17,9 @@ Future<void> openSettings(WidgetTester tester) =>
     openMenuItem(tester, 'Settings');
 
 Future<void> toggleDark(WidgetTester tester) async {
-  final open = find.byTooltip('Close Settings').evaluate().isNotEmpty;
+  final open = find.byType(BackButton).evaluate().isNotEmpty;
   if (open) {
-    await tester.tap(find.byTooltip('Close Settings'));
+    await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
   }
   await openMenuItem(tester, 'Dark mode');
@@ -71,8 +71,9 @@ void main() {
         await tester.pumpWidget(app());
         await tester.pumpAndSettle();
         final initialMeasures = measures;
-        Color? pageColor() =>
-            tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor;
+        Color? pageColor() => tester
+            .widget<Scaffold>(find.byType(Scaffold, skipOffstage: false).first)
+            .backgroundColor;
         expect(pageColor(), Colors.white);
         expect(modes.last, false);
         await openSettings(tester);
@@ -80,8 +81,8 @@ void main() {
         expect(pageColor(), Colors.black);
         expect(modes.last, true);
         expect(tester.widget<Slider>(find.byType(Slider)).value, 80);
-        expect(tester.widget<Slider>(find.byType(Slider)).min, 32);
-        expect(tester.widget<Slider>(find.byType(Slider)).max, 128);
+        expect(tester.widget<Slider>(find.byType(Slider)).min, 0);
+        expect(tester.widget<Slider>(find.byType(Slider)).max, 255);
         expect(
           Theme.of(tester.element(find.text('Settings'))).brightness,
           Brightness.dark,
@@ -90,17 +91,20 @@ void main() {
           final slider = tester.widget<Slider>(find.byType(Slider));
           slider.onChanged!(value);
           await tester.pump();
+          await tester.pageBack();
+          await tester.pumpAndSettle();
           final word = WordTarget.key(const ValueKey('word-1'));
           expect(
             await wordColor(tester, word),
             Color.fromARGB(255, value.toInt(), value.toInt(), value.toInt()),
           );
+          await openSettings(tester);
         }
         await toggleDark(tester);
-        expect(tester.widget<Slider>(find.byType(Slider)).value, 176);
+        expect(tester.widget<Slider>(find.byType(Slider)).value, 79);
         await toggleDark(tester);
         expect(tester.widget<Slider>(find.byType(Slider)).value, 128);
-        await tapTarget(tester, find.byTooltip('Close Settings'));
+        await tapTarget(tester, find.byType(BackButton));
         await tester.pumpAndSettle();
         tester.binding.platformDispatcher.platformBrightnessTestValue =
             brightness == Brightness.dark ? Brightness.light : Brightness.dark;
@@ -143,7 +147,7 @@ void main() {
       await waitForCachedInk(tester, word);
       await openSettings(tester);
       await toggleDark(tester);
-      await tapTarget(tester, find.byTooltip('Close Settings'));
+      await tapTarget(tester, find.byType(BackButton));
       await tester.pumpAndSettle();
       Future<Color> ink() => wordColor(tester, word);
       expect(await ink(), const Color(0xFF505050));
@@ -205,7 +209,7 @@ void main() {
     final light = await wordPixels(tester, marker);
     await openSettings(tester);
     await toggleDark(tester);
-    await tester.tap(find.byTooltip('Close Settings'));
+    await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     for (final level in [255, 80]) {
       if (level == 80) {

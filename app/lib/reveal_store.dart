@@ -115,8 +115,21 @@ class SqliteRevealStore
     this._lastPage,
     this._bookmarks,
     this._blackWhite,
+    this._darkMode,
     this._sync,
   );
+  bool _darkMode;
+  @override
+  bool get darkMode => _darkMode;
+  @override
+  Future<void> saveDarkMode(bool dark) async {
+    await _db.insert('local_metadata', {
+      'key': 'reader_dark_mode',
+      'value': dark ? '1' : '0',
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    _darkMode = dark;
+  }
+
   bool? _blackWhite;
   final Map<String, String> _sync;
   final _remoteChanges = StreamController<SyncChange>.broadcast();
@@ -473,6 +486,12 @@ class SqliteRevealStore
           '0' => false,
           _ => null,
         },
+        (await db.query(
+              'local_metadata',
+              where: 'key = ?',
+              whereArgs: ['reader_dark_mode'],
+            )).firstOrNull?['value'] ==
+            '1',
         {
           for (final row in await db.query(
             'local_metadata',

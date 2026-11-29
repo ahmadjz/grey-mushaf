@@ -13,6 +13,11 @@ import 'word_target.dart';
 
 class ArrowSettings implements ReaderSettings {
   @override
+  bool darkMode = false;
+  @override
+  Future<void> saveDarkMode(bool dark) async => darkMode = dark;
+
+  @override
   int greyLevel = 176;
   @override
   int darkLevel = 80;

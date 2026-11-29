@@ -377,6 +377,13 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   void _setDarkMode(bool dark) {
     setState(() => _darkMode = dark);
     unawaited(_setBars());
+    _settingWrites = _settingWrites.then((_) async {
+      try {
+        await widget.settings?.saveDarkMode(dark);
+      } catch (_) {
+        _showSaveFailure('dark mode', retry: () => _setDarkMode(_darkMode));
+      }
+    });
   }
 
   void _showSaveFailure(String what, {VoidCallback? retry}) {
@@ -853,6 +860,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    _darkMode = widget.settings?.darkMode ?? false;
     _greyLevel = widget.settings?.greyLevel ?? 176;
     _darkLevel = widget.settings?.darkLevel ?? 80;
     _arrowsShown = widget.settings?.arrowsShown ?? true;

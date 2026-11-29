@@ -13,6 +13,11 @@ import 'memory_reveal_store.dart';
 
 class TestSettings implements ReaderSettings {
   @override
+  bool darkMode = false;
+  @override
+  Future<void> saveDarkMode(bool dark) async => darkMode = dark;
+
+  @override
   bool arrowsShown = true;
   @override
   final arrowSpots = <String, Offset>{};

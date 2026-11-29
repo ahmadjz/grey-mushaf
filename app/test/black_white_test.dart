@@ -15,6 +15,11 @@ import 'top_bar_test.dart' show insets, screen, shown;
 import 'word_target.dart';
 
 class BlackWhiteSettings implements ReaderSettings {
+  @override
+  bool darkMode = false;
+  @override
+  Future<void> saveDarkMode(bool dark) async => darkMode = dark;
+
   BlackWhiteSettings({this.blackWhite});
   @override
   int greyLevel = 176;

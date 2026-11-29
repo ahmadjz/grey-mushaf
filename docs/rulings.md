@@ -396,6 +396,18 @@ Revealed words are weak spots and stay black, so over time the owner remembers w
     (R83). Signing out on the web stops the fonts loading until the next sign-in. The web has no B/W
     switch default (R71 starts it off).
 
+## R89–R91 (2026-11-29, owner)
+
+89. **Settings is its own page,** not a panel sliding up over the reader. It opens full screen with a
+    Back button, scrolls when it doesn't fit, and Back returns to the same page of the Quran. Changes
+    still save straight away.
+90. **The visibility slider runs from invisible to fully clear,** in light and dark mode. At the far
+    left unrevealed words vanish into the page; at the far right they look as clear as revealed
+    words. Each mode still keeps its own level (R34), and a saved level opens at the same grey it
+    showed before. Replaces the ranges in R32 and R37.
+91. **The app remembers light or dark mode.** Reopening the app shows the mode it was in when it was
+    closed. Replaces R35's "starts in light mode" and R36.
+
 ## Phases
 
 0. **Feasibility spike:** get the 1441 word data (QUL V4 layout plus words, and fonts if they can be

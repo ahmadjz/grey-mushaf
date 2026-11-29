@@ -79,7 +79,7 @@ void main() {
       await tester.pump();
       expect(settings.darkLevel, 32);
       expect(identical(settings.pending, first), false);
-      await tester.tap(find.byTooltip('Close Settings'));
+      await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       await openMenuItem(tester, 'Dark mode');
       await openMenuItem(tester, 'Settings');
@@ -101,7 +101,7 @@ void main() {
   );
 
   testWidgets(
-    'failed grey save offers visible Retry inside the open Settings sheet',
+    'failed grey save offers visible Retry inside the open Settings page',
     (tester) async {
       tester.view.physicalSize = const Size(411, 914);
       tester.view.devicePixelRatio = 1;
@@ -125,7 +125,7 @@ void main() {
       await tester.pump();
       settings.pending!.completeError(StateError('injected write failure'));
       await tester.pumpAndSettle();
-      final sheet = find.byType(BottomSheet);
+      final sheet = find.byType(Scaffold).last;
       final error = find.descendant(
         of: sheet,
         matching: find.text("Couldn't save grey level"),
@@ -141,14 +141,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(settings.greyLevel, 224);
       expect(error, findsNothing);
-      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.byType(Scaffold).last, findsOneWidget);
       // If the sheet closes before a pending write fails, feedback belongs
       // to the reader instead, and its retry must still work.
       final next = tester.widget<Slider>(find.byType(Slider));
       next.onChanged!(128);
       next.onChangeEnd!(128);
       await tester.pump();
-      await tester.tap(find.byTooltip('Close Settings'));
+      await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       settings.pending!.completeError(StateError('late write failure'));
       await tester.pumpAndSettle();

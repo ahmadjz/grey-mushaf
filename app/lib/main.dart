@@ -600,151 +600,142 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
 
   Future<void> _openSettings() async {
     _settingsOpen = true;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (context) => StatefulBuilder(
-        builder: (context, updateSheet) {
-          final sample = widget.pages.firstWhere(
-            (page) => page['lines'] != null,
-          );
-          final line = (sample['lines'] as List).firstWhere(
-            (line) => (line['words'] as List).isNotEmpty,
-          );
-          final word = (line['words'] as List).first;
-          return Theme(
-            data: _theme,
-            child: Material(
-              color: _darkMode
-                  ? const Color(0xFF181818)
-                  : _theme.colorScheme.surface,
-              child: SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => StatefulBuilder(
+          builder: (context, updateSheet) {
+            final sample = widget.pages.firstWhere(
+              (page) => page['lines'] != null,
+            );
+            final line = (sample['lines'] as List).firstWhere(
+              (line) => (line['words'] as List).isNotEmpty,
+            );
+            final word = (line['words'] as List).first;
+            return Theme(
+              data: _theme,
+              child: Scaffold(
+                appBar: AppBar(title: const Text('Settings')),
+                backgroundColor: _darkMode
+                    ? const Color(0xFF181818)
+                    : _theme.colorScheme.surface,
+                body: SafeArea(
+                  child: SingleChildScrollView(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Expanded(
-                            child: Text(
-                              'Settings',
-                              style: TextStyle(fontSize: 18),
+                          SwitchListTile(
+                            title: const Text('Page-turn arrows'),
+                            value: _arrowsShown,
+                            onChanged: (value) {
+                              setState(() => _arrowsShown = value);
+                              updateSheet(() {});
+                              unawaited(_saveArrowsShown(value));
+                            },
+                          ),
+                          SwitchListTile(
+                            title: const Text('Black & white'),
+                            value: _blackWhite,
+                            onChanged: (value) {
+                              setState(() => _blackWhite = value);
+                              updateSheet(() {});
+                              unawaited(_saveBlackWhite(value));
+                            },
+                          ),
+                          if (widget.sync case final sync?)
+                            SyncSettings(engine: sync, theme: _theme),
+                          Text(
+                            _darkMode
+                                ? 'Dark text brightness'
+                                : 'Grey text lightness',
+                          ),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              for (final color in [_dim, _foreground])
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                  ),
+                                  child: FlatInk(
+                                    color: color,
+                                    background: _background,
+                                    child: Text(
+                                      word['text'] as String,
+                                      style: wordStyle(
+                                        sample['page'] as int,
+                                        36,
+                                      ),
+                                      textScaler: TextScaler.noScaling,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          Slider(
+                            min: _darkMode ? 32 : 128,
+                            max: _darkMode ? 128 : 224,
+                            divisions: 96,
+                            value: _activeLevel.toDouble(),
+                            semanticFormatterCallback: (value) =>
+                                '${_darkMode ? 'Dark brightness' : 'Grey lightness'} ${((value - (_darkMode ? 32 : 128)) / 96 * 100).round()} percent',
+                            onChanged: (value) {
+                              setState(() {
+                                if (_darkMode) {
+                                  _darkLevel = value.round();
+                                } else {
+                                  _greyLevel = value.round();
+                                }
+                              });
+                              updateSheet(() {});
+                            },
+                            onChangeEnd: (value) =>
+                                _saveLevel(value.round(), dark: _darkMode),
+                          ),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(_darkMode ? 'Dimmer' : 'Darker'),
+                              Text(_darkMode ? 'Brighter' : 'Lighter'),
+                            ],
+                          ),
+                          ValueListenableBuilder<Set<bool>>(
+                            valueListenable: _settingFailures,
+                            builder: (context, failures, child) => Column(
+                              children: [
+                                for (final dark in failures)
+                                  Semantics(
+                                    liveRegion: true,
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            "Couldn't save ${dark ? 'dark' : 'grey'} level",
+                                          ),
+                                        ),
+                                        TextButton(
+                                          onPressed: () => _saveLevel(
+                                            dark ? _darkLevel : _greyLevel,
+                                            dark: dark,
+                                          ),
+                                          child: const Text('Retry'),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
-                          IconButton(
-                            tooltip: 'Close Settings',
-                            onPressed: () => Navigator.pop(context),
-                            icon: const Icon(Icons.close),
-                          ),
                         ],
                       ),
-                      SwitchListTile(
-                        title: const Text('Page-turn arrows'),
-                        value: _arrowsShown,
-                        onChanged: (value) {
-                          setState(() => _arrowsShown = value);
-                          updateSheet(() {});
-                          unawaited(_saveArrowsShown(value));
-                        },
-                      ),
-                      SwitchListTile(
-                        title: const Text('Black & white'),
-                        value: _blackWhite,
-                        onChanged: (value) {
-                          setState(() => _blackWhite = value);
-                          updateSheet(() {});
-                          unawaited(_saveBlackWhite(value));
-                        },
-                      ),
-                      if (widget.sync case final sync?)
-                        SyncSettings(engine: sync, theme: _theme),
-                      Text(
-                        _darkMode
-                            ? 'Dark text brightness'
-                            : 'Grey text lightness',
-                      ),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          for (final color in [_dim, _foreground])
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                              ),
-                              child: FlatInk(
-                                color: color,
-                                background: _background,
-                                child: Text(
-                                  word['text'] as String,
-                                  style: wordStyle(sample['page'] as int, 36),
-                                  textScaler: TextScaler.noScaling,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                      Slider(
-                        min: _darkMode ? 32 : 128,
-                        max: _darkMode ? 128 : 224,
-                        divisions: 96,
-                        value: _activeLevel.toDouble(),
-                        semanticFormatterCallback: (value) =>
-                            '${_darkMode ? 'Dark brightness' : 'Grey lightness'} ${((value - (_darkMode ? 32 : 128)) / 96 * 100).round()} percent',
-                        onChanged: (value) {
-                          setState(() {
-                            if (_darkMode) {
-                              _darkLevel = value.round();
-                            } else {
-                              _greyLevel = value.round();
-                            }
-                          });
-                          updateSheet(() {});
-                        },
-                        onChangeEnd: (value) =>
-                            _saveLevel(value.round(), dark: _darkMode),
-                      ),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(_darkMode ? 'Dimmer' : 'Darker'),
-                          Text(_darkMode ? 'Brighter' : 'Lighter'),
-                        ],
-                      ),
-                      ValueListenableBuilder<Set<bool>>(
-                        valueListenable: _settingFailures,
-                        builder: (context, failures, child) => Column(
-                          children: [
-                            for (final dark in failures)
-                              Semantics(
-                                liveRegion: true,
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        "Couldn't save ${dark ? 'dark' : 'grey'} level",
-                                      ),
-                                    ),
-                                    TextButton(
-                                      onPressed: () => _saveLevel(
-                                        dark ? _darkLevel : _greyLevel,
-                                        dark: dark,
-                                      ),
-                                      child: const Text('Retry'),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
     _settingsOpen = false;

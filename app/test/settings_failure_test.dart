@@ -89,7 +89,7 @@ void main() {
         find.text("Couldn't save dark level").hitTestable(),
         findsOneWidget,
       );
-      expect(tester.widget<Slider>(find.byType(Slider)).value, 176);
+      expect(tester.widget<Slider>(find.byType(Slider)).value, 79);
       await tester.tap(find.text('Retry'));
       await tester.pump();
       settings.pending!.complete();
@@ -120,8 +120,8 @@ void main() {
       await tester.pumpAndSettle();
       await openMenuItem(tester, 'Settings');
       final slider = tester.widget<Slider>(find.byType(Slider));
-      slider.onChanged!(224);
-      slider.onChangeEnd!(224);
+      slider.onChanged!(31);
+      slider.onChangeEnd!(31);
       await tester.pump();
       settings.pending!.completeError(StateError('injected write failure'));
       await tester.pumpAndSettle();
@@ -134,7 +134,7 @@ void main() {
       expect(error.hitTestable(), findsOneWidget);
       expect(retry.hitTestable(), findsOneWidget);
       expect(settings.greyLevel, 176);
-      expect(tester.widget<Slider>(find.byType(Slider)).value, 224);
+      expect(tester.widget<Slider>(find.byType(Slider)).value, 31);
       await tester.tap(retry);
       await tester.pump();
       settings.pending!.complete();
@@ -145,8 +145,8 @@ void main() {
       // If the sheet closes before a pending write fails, feedback belongs
       // to the reader instead, and its retry must still work.
       final next = tester.widget<Slider>(find.byType(Slider));
-      next.onChanged!(128);
-      next.onChangeEnd!(128);
+      next.onChanged!(127);
+      next.onChangeEnd!(127);
       await tester.pump();
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();

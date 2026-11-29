@@ -48,8 +48,8 @@ void main() {
       await tester.pumpAndSettle();
       for (final value in [128.0, 224.0]) {
         final slider = tester.widget<Slider>(find.byType(Slider));
-        slider.onChanged!(value);
-        slider.onChangeEnd!(value);
+        slider.onChanged!(255 - value);
+        slider.onChangeEnd!(255 - value);
         for (var i = 0; i < 50 && store.greyLevel != value.toInt(); i++) {
           await tester.pump(const Duration(milliseconds: 100));
         }
@@ -90,7 +90,7 @@ void main() {
       expect(store.greyLevel, 224);
       await db.execute('DROP TRIGGER fail_preference');
       await store.saveGreyLevel(128);
-      await expectLater(store.saveGreyLevel(255), throwsRangeError);
+      await expectLater(store.saveGreyLevel(256), throwsRangeError);
       expect(store.greyLevel, 128);
       await db.update(
         'local_metadata',
@@ -125,8 +125,8 @@ void main() {
       for (final table in before.keys) {
         expect(await db.query(table), before[table]);
       }
-      await expectLater(store.saveDarkLevel(31), throwsRangeError);
-      await expectLater(store.saveDarkLevel(129), throwsRangeError);
+      await expectLater(store.saveDarkLevel(-1), throwsRangeError);
+      await expectLater(store.saveDarkLevel(256), throwsRangeError);
       await db.execute(
         "CREATE TRIGGER fail_dark BEFORE INSERT ON local_metadata WHEN NEW.key = 'reader_dark_level' BEGIN SELECT RAISE(ABORT, 'proof failure'); END",
       );
@@ -136,7 +136,7 @@ void main() {
       );
       expect(store.darkLevel, 128);
       await db.execute('DROP TRIGGER fail_dark');
-      for (final bad in ['invalid', '31', '129']) {
+      for (final bad in ['invalid', '-1', '256']) {
         await db.update(
           'local_metadata',
           {'value': bad},

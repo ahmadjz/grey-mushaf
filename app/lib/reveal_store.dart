@@ -287,7 +287,7 @@ class SqliteRevealStore
 
   @override
   Future<void> saveDarkLevel(int level) async {
-    if (level < 32 || level > 128) throw RangeError.range(level, 32, 128);
+    if (level < 0 || level > 255) throw RangeError.range(level, 0, 255);
     await _db.insert('local_metadata', {
       'key': 'reader_dark_level',
       'value': '$level',
@@ -300,7 +300,7 @@ class SqliteRevealStore
 
   @override
   Future<void> saveGreyLevel(int level) async {
-    if (level < 128 || level > 224) throw RangeError.range(level, 128, 224);
+    if (level < 0 || level > 255) throw RangeError.range(level, 0, 255);
     await _db.insert('local_metadata', {
       'key': 'reader_grey_level',
       'value': '$level',
@@ -386,7 +386,7 @@ class SqliteRevealStore
       final parsed = setting.isEmpty
           ? null
           : int.tryParse(setting.single['value'] as String);
-      final grey = parsed != null && parsed >= 128 && parsed <= 224
+      final grey = parsed != null && parsed >= 0 && parsed <= 255
           ? parsed
           : 176;
       final darkSetting = await db.query(
@@ -397,7 +397,7 @@ class SqliteRevealStore
       final darkParsed = darkSetting.isEmpty
           ? null
           : int.tryParse(darkSetting.single['value'] as String);
-      final dark = darkParsed != null && darkParsed >= 32 && darkParsed <= 128
+      final dark = darkParsed != null && darkParsed >= 0 && darkParsed <= 255
           ? darkParsed
           : 80;
       final arrowsShown =

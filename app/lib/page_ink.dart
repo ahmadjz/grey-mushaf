@@ -556,7 +556,7 @@ class _PageRender extends RenderCustomPaint {
     _scheduleCapture();
     _collectWords();
     if (child != null) context.paintChild(child!, offset);
-    for (final color in [controller.dim, controller.foreground]) {
+    for (final color in {controller.dim, controller.foreground}) {
       if (!controller.words.any((word) => controller.color(word) == color)) {
         continue;
       }

@@ -674,30 +674,34 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                             ],
                           ),
                           Slider(
-                            min: _darkMode ? 32 : 128,
-                            max: _darkMode ? 128 : 224,
-                            divisions: 96,
-                            value: _activeLevel.toDouble(),
+                            min: 0,
+                            max: 255,
+                            divisions: 255,
+                            // Keep stored RGB levels: old preferences retain their exact grey.
+                            value: (_darkMode ? _darkLevel : 255 - _greyLevel)
+                                .toDouble(),
                             semanticFormatterCallback: (value) =>
-                                '${_darkMode ? 'Dark brightness' : 'Grey lightness'} ${((value - (_darkMode ? 32 : 128)) / 96 * 100).round()} percent',
+                                'Visibility ${(value / 255 * 100).round()} percent',
                             onChanged: (value) {
                               setState(() {
                                 if (_darkMode) {
                                   _darkLevel = value.round();
                                 } else {
-                                  _greyLevel = value.round();
+                                  _greyLevel = 255 - value.round();
                                 }
                               });
                               updateSheet(() {});
                             },
-                            onChangeEnd: (value) =>
-                                _saveLevel(value.round(), dark: _darkMode),
+                            onChangeEnd: (value) => _saveLevel(
+                              _darkMode ? value.round() : 255 - value.round(),
+                              dark: _darkMode,
+                            ),
                           ),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(_darkMode ? 'Dimmer' : 'Darker'),
-                              Text(_darkMode ? 'Brighter' : 'Lighter'),
+                              const Text('Invisible'),
+                              const Text('Fully clear'),
                             ],
                           ),
                           ValueListenableBuilder<Set<bool>>(

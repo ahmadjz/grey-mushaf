@@ -139,16 +139,19 @@ void main() {
     await tester.tapAt(const Offset(3, 450));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('top-bar')), findsOneWidget);
-    await openMenuItem(tester, 'Settings');
     final word = WordTarget.key(const ValueKey('word-1'));
     final before = testRect(tester, word);
-    final slider = tester.widget<Slider>(find.byType(Slider));
-    expect(slider.min, 128);
-    expect(slider.max, 224);
-    expect(slider.value, 176);
+    await openMenuItem(tester, 'Settings');
+    var slider = tester.widget<Slider>(find.byType(Slider));
+    expect(slider.min, 0);
+    expect(slider.max, 255);
+    expect(slider.value, 79);
     for (final value in [128.0, 224.0]) {
-      slider.onChanged!(value);
+      slider.onChanged!(255 - value);
+      slider.onChangeEnd!(255 - value);
       await tester.pump();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       expect(testRect(tester, word), before);
       final ink = await wordColor(tester, word);
       expect(
@@ -164,10 +167,10 @@ void main() {
               )) {
         expect((heading.widget as FlatInk).color, Colors.black);
       }
-      slider.onChangeEnd!(value);
-      await tester.pump();
+      await openMenuItem(tester, 'Settings');
+      slider = tester.widget<Slider>(find.byType(Slider));
       expect(settings.greyLevel, value.toInt());
-      expect(tester.widget<Slider>(find.byType(Slider)).value, value);
+      expect(tester.widget<Slider>(find.byType(Slider)).value, 255 - value);
     }
   });
   for (final size in [const Size(411, 914), const Size(914, 411)]) {

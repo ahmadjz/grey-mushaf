@@ -56,3 +56,31 @@ Test-first evidence: UI red exit 1, planner API red exit 1; targeted green exit 
 Analyze exit 0; heavy flutter test --concurrency=2 exit 0 (254 passed). Mandatory worker-rule
 foreground device proof exit 0, one screenshot, dedicated database cleaned. Report and logs:
 `2026-11-30-wird-plan-followup.md`. Wrapped-extra issue from review round 1 is resolved.
+
+## Review, deploy, close (2026-11-30)
+
+Review r1 (Sonnet high): 0 C / 2 H / 1 M-H / 4 M, all verified by Claude at the cited lines and fixed
+(a2dbe2d, 600b03a, c370622); R113 added as Claude's default for ranges behind the position.
+Review r2 (same reviewer, 1abc3bc..c370622): all r1 findings fixed, nothing new at MEDIUM or above.
+Accepted LOWs: planner.json decode still on the UI isolate (1.3 MB, Boox unmeasured); زيادة hidden
+across a gap between plan ranges without a hint; future-dated logs ignored until their date.
+Opus full check: migration (owner-only, update/delete null, unique uuid/seq, rate limits), wird.pb.js
+validation, sync.pb.js seq/clamp list, saveWird skew floor and the cross-user pytest. No findings.
+
+Evidence:
+- P1/P2 planner + split: heavy flutter test 254 passed (final); P2 uses real page words, no real
+  crossing ayah exists so crossing uses a split real-word fixture.
+- P3 v5 upgrade/rollback/fresh==upgraded: Medium_Phone integration passed (phase A, r1).
+- P4 PocketBase rules: 89 passed with PB_BIN.
+- P5 two stores through local PocketBase: 2 passed (phase A).
+- P6 Medium_Phone: plan set, review logged, حفظته, half-page shading in reader, stats; restart kept
+  state (PID 8727 → 8936). Not observed: dark/B&W live (widget tests only), Boox, owner's phone.
+- P7 VPS: backup /opt/pocketbase-mushaf/pb_data.backup-20261130T103723Z, migration applied, both
+  collections owner-only, anonymous list empty, no log errors (docs/runs/shots/p7-report.md).
+  Not observed: authenticated production sync between two real devices.
+
+Release arm64 APK built (exit 0, 92.7 MB) and copied to grey-mushaf.apk; not installed (phone not
+attached). Web not redeployed, so the web build has no الورد yet.
+
+Next action: owner installs the APK on phone/Boox and tries a real plan; redeploy web when wanted
+(scripts/deploy_web.sh, ~15 min upload).

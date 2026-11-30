@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Thabit Mushaf — an open mushaf with one revealed line</title>
+  <rect id="background" width="1024" height="1024" fill="#ffffff"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M512 326 Q372 238 184 274 V716 Q368 680 512 766 Q656 680 840 716 V274 Q652 238 512 326 Z" stroke="#747474" stroke-width="48"/>
+    <path d="M512 326 V766" stroke="#747474" stroke-width="40"/>
+    <path d="M264 374 Q350 366 430 404 M264 482 Q350 474 430 512 M264 590 Q350 582 430 620 M594 404 Q674 366 760 374 M594 620 Q674 582 760 590" stroke="#a6a6a6" stroke-width="36"/>
+    <path d="M594 512 Q674 474 760 482" stroke="#171717" stroke-width="40"/>
+  </g>
+</svg>

@@ -1,0 +1,15 @@
+# Regenerate everything: python3 tool/generate_brand_icons.py
+# Resolve dependencies first with flutter pub get --offline.
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: assets/brand/icon.png
+  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_foreground: assets/brand/foreground.png
+  adaptive_icon_foreground_inset: 16
+  adaptive_icon_monochrome: assets/brand/monochrome.png
+  web:
+    generate: true
+    image_path: assets/brand/icon.png
+    background_color: "#FFFFFF"
+    theme_color: "#747474"

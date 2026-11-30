@@ -408,6 +408,17 @@ Revealed words are weak spots and stay black, so over time the owner remembers w
 91. **The app remembers light or dark mode.** Reopening the app shows the mode it was in when it was
     closed. Replaces R35's "starts in light mode" and R36.
 
+## R92–R95 (2026-11-30, owner)
+
+92. **The app is called مصحف التثبيت · Thabit Mushaf.** The Android package id stays
+    `tech.ahmadjz.greymushaf` (R13).
+93. **The home-screen label is Arabic only:** "مصحف التثبيت". Settings shows the Arabic and English
+    names together, beside the app icon.
+94. **The icon is an open mushaf in grey lines with one dark line,** a revealed word. It is bold and
+    simple so it reads on the Boox and at small launcher sizes.
+95. **Settings ends with the developer line from Sohba:** "تم التطوير من قبل أحمد جمعة زبادنة ·
+    ahmadjz.tech". Tapping it opens https://ahmadjz.tech in the browser.
+
 ## Phases
 
 0. **Feasibility spike:** get the 1441 word data (QUL V4 layout plus words, and fonts if they can be

@@ -465,6 +465,13 @@ Revealed words are weak spots and stay black, so over time the owner remembers w
      the half or quarter is taken whole. A ختمة is one full pass over the memorized ranges as they
      stand. مراجعة المحفوظ الجديد is logged with a single "done" tick that counts in the statistics.
 
+## R112 (2026-11-30, Claude's defaults, the owner may overrule)
+
+112. After "حفظته ✓" today's portion stays shown as done until midnight, with a small "زيادة" button
+     that shows the next portion; marking that one done extends today's log to cover both. Correcting
+     an older day's log keeps later days as logged; statistics and the recent window are recalculated,
+     and the next position follows the latest day's log.
+
 ## Phases
 
 0. **Feasibility spike:** get the 1441 word data (QUL V4 layout plus words, and fonts if they can be

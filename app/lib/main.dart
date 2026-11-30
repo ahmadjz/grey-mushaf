@@ -31,6 +31,9 @@ import 'sync_local.dart';
 import 'reader_settings.dart';
 import 'web_shell.dart';
 import 'word_marks.dart';
+import 'wird_screen.dart';
+import 'wird_planner.dart';
+import 'wird_highlight.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -150,7 +153,11 @@ class Reader extends StatefulWidget {
     this.eInk = false,
     this.sync,
     this.websiteLauncher,
+    this.wird,
+    this.loadWird,
   });
+  final WirdRepository? wird;
+  final Future<QuranWords> Function()? loadWird;
   final WebsiteLauncher? websiteLauncher;
   final bool eInk;
   final SyncEngine? sync;
@@ -237,6 +244,8 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     widget.pages.isEmpty ? 1 : widget.pages[_selected]['page'] as int,
   );
   final _highlight = ValueNotifier<({int page, int surah, int ayah})?>(null);
+  final _rangeHighlight = ValueNotifier<AyahRange?>(null);
+  Future<QuranWords>? _wirdWords;
   List<List<Map<String, dynamic>>> _groups = const [];
   late final Map<int, int> _bookmarks = {
     ...?widget.navigation?.bookmarkSavedAt,
@@ -307,6 +316,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
 
     if (selected < 0) return;
     final group = _groupOf(target.page);
+    _rangeHighlight.value = null;
     final ayah = target.ayah;
     _highlight.value = ayah == null
         ? null
@@ -365,6 +375,76 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
       ),
     );
     _goTo(target);
+  }
+
+  Future<QuranWords> _loadWirdWords() async {
+    if (widget.loadWird != null) return widget.loadWird!();
+    final words = <PlannerWord>[];
+    for (var page = 1; page <= 604; page++) {
+      final data = jsonDecode(
+        await rootBundle.loadString('assets/mushaf/$page.json', cache: false),
+      ) as Map<String, dynamic>;
+      words.addAll(QuranWords.page(data));
+    }
+    return QuranWords(words);
+  }
+
+  Future<void> _openWird() async {
+    final repository =
+        widget.wird ??
+        (widget.store is SqliteRevealStore
+            ? StoredWird(widget.store as SqliteRevealStore)
+            : null);
+    if (repository == null) return;
+    // Cache only the compact word index; reader fonts/pages remain lazily loaded.
+    _wirdWords ??= _loadWirdWords().catchError((Object error) {
+      _wirdWords = null;
+      throw error;
+    });
+    final future = _wirdWords!;
+    final target = await Navigator.of(context)
+        .push<({int page, AyahRange range})>(
+          MaterialPageRoute(
+            builder: (context) => Theme(
+              data: _theme,
+              child: FutureBuilder<QuranWords>(
+                future: future,
+                builder: (context, snapshot) {
+                  if (snapshot.hasData) {
+                    final quran = snapshot.data!;
+                    return WirdScreen(
+                      repository: repository,
+                      quran: quran,
+                      onOpen: (portion) {
+                        final pages = quran.pages(portion);
+                        Navigator.pop(context, (
+                          page: pages.first,
+                          range: AyahRange(
+                            firstPage: pages.first,
+                            lastPage: pages.last,
+                            start: portion.start,
+                            end: portion.end,
+                          ),
+                        ));
+                      },
+                    );
+                  }
+                  return Scaffold(
+                    appBar: AppBar(title: const Text('الورد')),
+                    body: Center(
+                      child: snapshot.hasError
+                          ? const Text('تعذر تحميل الورد، أعد فتح الصفحة')
+                          : const CircularProgressIndicator(),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+    if (target == null || !mounted) return;
+    _goTo(pageTarget(target.page));
+    _rangeHighlight.value = target.range;
   }
 
   Future<void> _openQuickJump() async {
@@ -1024,6 +1104,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     _settingFailures.dispose();
     _shownPage.dispose();
     _highlight.dispose();
+    _rangeHighlight.dispose();
     _saveFailure.dispose();
     _bundleRevision.dispose();
     _wordRevision.dispose();
@@ -1404,6 +1485,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                       onLongPressCancel: _end,
                       onTapUp: (details) {
                         _highlight.value = null;
+                        _rangeHighlight.value = null;
                         final id = _wordAt(
                           details.globalPosition,
                           shortTap: true,
@@ -1611,7 +1693,9 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                 tooltip: 'Menu',
                 icon: const Icon(Icons.more_vert),
                 onSelected: (item) {
-                  if (item == 'search') {
+                  if (item == 'wird') {
+                    unawaited(_openWird());
+                  } else if (item == 'search') {
                     unawaited(_openSearch());
                   } else if (item == 'jump') {
                     unawaited(_openQuickJump());
@@ -1624,6 +1708,8 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                   }
                 },
                 itemBuilder: (context) => [
+                  if (widget.wird != null || widget.store is SqliteRevealStore)
+                    const PopupMenuItem(value: 'wird', child: Text('الورد')),
                   if (widget.index != null)
                     const PopupMenuItem(value: 'search', child: Text('Search')),
                   PopupMenuItem(
@@ -2164,6 +2250,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                 ink: ink,
                 page: number,
                 highlight: _highlight,
+                range: _rangeHighlight,
                 dark: _darkMode,
                 blackWhite: _blackWhite,
               ),
@@ -2396,12 +2483,14 @@ class AyahShadePainter extends CustomPainter {
     required this.highlight,
     required this.dark,
     this.blackWhite = false,
-  }) : super(repaint: Listenable.merge([ink, highlight]));
+    this.range,
+  }) : super(repaint: Listenable.merge([ink, highlight, ?range]));
   final bool blackWhite;
   final PageInkController ink;
   final int page;
   final ValueNotifier<({int page, int surah, int ayah})?> highlight;
   final bool dark;
+  final ValueNotifier<AyahRange?>? range;
 
   static const _lightShade = Color(0xFFD3E6F2);
   static const _darkShade = Color(0xFF1F3A48);
@@ -2416,11 +2505,18 @@ class AyahShadePainter extends CustomPainter {
 
   List<Rect> runs() {
     final target = highlight.value;
-    if (target == null || target.page != page) return const [];
-    final prefix = '${target.surah}:${target.ayah}:';
+    final bounds = range?.value;
+    if (bounds == null && (target == null || target.page != page)) {
+      return const [];
+    }
+    final prefix = target == null ? '' : '${target.surah}:${target.ayah}:';
     final lines = <double, Rect>{};
     for (final word in ink.words) {
-      if (!word.location.startsWith(prefix)) continue;
+      if (bounds != null
+          ? !bounds.contains(page, word.location)
+          : !word.location.startsWith(prefix)) {
+        continue;
+      }
       final rect = Rect.fromLTRB(
         word.box.left,
         word.band.top,
@@ -2455,5 +2551,6 @@ class AyahShadePainter extends CustomPainter {
       old.ink != ink ||
       old.page != page ||
       old.dark != dark ||
-      old.blackWhite != blackWhite;
+      old.blackWhite != blackWhite ||
+      old.range != range;
 }

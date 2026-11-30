@@ -1,0 +1,253 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:greymushaf/wird_screen.dart';
+import 'package:greymushaf/wird_planner.dart';
+import 'package:greymushaf/sync_local.dart';
+
+class MemoryWird implements WirdRepository {
+  final plans = <Map<String, Object?>>[];
+  final logs = <Map<String, Object?>>[];
+  final changes = StreamController<SyncChange>.broadcast();
+  @override
+  Stream<SyncChange> get remoteChanges => changes.stream;
+  @override
+  Future<List<Map<String, Object?>>> read(SyncKind kind) async =>
+      List.of(kind == SyncKind.plan ? plans : logs);
+  @override
+  Future<void> save(
+    SyncKind kind,
+    String name,
+    Map<String, Object?> data, {
+    String? date,
+  }) async {
+    final rows = kind == SyncKind.plan ? plans : logs;
+    rows.removeWhere((r) => r['kind'] == name && r['date'] == date);
+    rows.add({'kind': name, 'data': data, 'date': ?date});
+  }
+
+  void seed() {
+    plans.addAll([
+      {
+        'kind': 'review',
+        'data': {
+          'ranges': [
+            [1, 4],
+          ],
+          'amount': 2,
+          'days': 5,
+        },
+      },
+      {
+        'kind': 'hifz',
+        'data': {
+          'ranges': [
+            [5, 6],
+          ],
+          'unit': 'half',
+          'recent': 10,
+          'days': 5,
+        },
+      },
+    ]);
+  }
+}
+
+final words = QuranWords([
+  for (var p = 1; p <= 6; p++)
+    for (var a = 1; a <= 4; a++) PlannerWord(p, '1:${(p - 1) * 4 + a}:1'),
+]);
+void main() {
+  for (final dark in [false, true]) {
+    for (final bw in [false, true]) {
+      testWidgets('tabs, logs, extra, references dark=$dark bw=$bw', (t) async {
+        final repo = MemoryWird()..seed();
+        addTearDown(repo.changes.close);
+        Portion? opened;
+        await t.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(
+              brightness: dark ? Brightness.dark : Brightness.light,
+              colorSchemeSeed: bw ? Colors.grey : Colors.blue,
+            ),
+            home: WirdScreen(
+              repository: repo,
+              quran: words,
+              now: () => DateTime(2026, 11, 30),
+              onOpen: (p) => opened = p,
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        expect(find.text('لا شيء بعد'), findsOneWidget);
+        await t.tap(find.byKey(const ValueKey('hifz-reference')));
+        expect(opened?.start, '1:17:1');
+        expect(opened?.end, '1:18:1');
+        await t.tap(find.text('حفظته ✓'));
+        await t.pumpAndSettle();
+        expect(find.text('تم الحفظ ✓'), findsOneWidget);
+        await t.tap(find.text('زيادة'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('حفظته ✓'));
+        await t.pumpAndSettle();
+        expect((repo.logs.single['data'] as Map)['end'], '1:20:1');
+        await t.tap(find.text('تسجيل المراجعة'));
+        await t.pumpAndSettle();
+        await t.enterText(find.byKey(const ValueKey('review-end')), '1');
+        await t.tap(find.text('تسجيل'));
+        await t.pumpAndSettle();
+        expect((repo.logs.last['data'] as Map)['pages'], [1]);
+        await t.tap(find.text('تسجيل المراجعة'));
+        await t.pumpAndSettle();
+        await t.enterText(find.byKey(const ValueKey('review-end')), '3');
+        await t.tap(find.text('تسجيل'));
+        await t.pumpAndSettle();
+        expect(repo.logs.where((r) => r['kind'] == 'review').length, 1);
+        expect((repo.logs.last['data'] as Map)['pages'], [1, 2, 3]);
+        await t.tap(find.text('الإحصائيات'));
+        await t.pumpAndSettle();
+        expect(find.textContaining('صفحات المراجعة: ٣'), findsOneWidget);
+        await t.tap(find.text('الخطة'));
+        await t.pumpAndSettle();
+        expect(find.byKey(const ValueKey('review-ranges')), findsOneWidget);
+        repo.plans.first['data'] = {
+          'ranges': [
+            [2, 4],
+          ],
+          'amount': 1,
+          'days': 3,
+        };
+        repo.changes.add(const SyncChange({}, false, planner: true));
+        await t.pumpAndSettle();
+        expect(
+          t
+              .widget<TextFormField>(find.byKey(const ValueKey('review-days')))
+              .controller!
+              .text,
+          '٣',
+        );
+        await t.pumpAndSettle();
+        await t.tap(find.text('اليوم'));
+        await t.pumpAndSettle();
+        expect(find.textContaining('١/٣'), findsOneWidget);
+        expect(t.takeException(), isNull);
+      });
+    }
+  }
+  testWidgets(
+    'recent review tick persists and remote replacement refreshes it',
+    (t) async {
+      final repo = MemoryWird()..seed();
+      addTearDown(repo.changes.close);
+      repo.logs.add({
+        'kind': 'hifz',
+        'date': '2026-11-29',
+        'data': {'start': '1:17:1', 'end': '1:20:1'},
+      });
+      await t.pumpWidget(
+        MaterialApp(
+          home: WirdScreen(
+            repository: repo,
+            quran: words,
+            now: () => DateTime(2026, 11, 30),
+            onOpen: (_) {},
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('تمت المراجعة'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('تمت المراجعة'));
+      await t.pumpAndSettle();
+      expect((repo.logs.last['data'] as Map)['done'], true);
+      repo.logs.last['data'] = {'done': false};
+      repo.changes.add(const SyncChange({}, false, planner: true));
+      await t.pumpAndSettle();
+      expect(
+        t.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+        false,
+      );
+    },
+  );
+  testWidgets(
+    'editing a plan preserves logs and continues from the actual endpoint',
+    (t) async {
+      t.view.physicalSize = const Size(1000, 1600);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final repo = MemoryWird()..seed();
+      addTearDown(repo.changes.close);
+      repo.logs.add({
+        'kind': 'review',
+        'date': '2026-11-29',
+        'data': {
+          'pages': [1, 2],
+        },
+      });
+      await t.pumpWidget(
+        MaterialApp(
+          home: WirdScreen(
+            repository: repo,
+            quran: words,
+            now: () => DateTime(2026, 11, 30),
+            onOpen: (_) {},
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('صفحة ٣–٤'), findsOneWidget);
+      await t.tap(find.text('الخطة'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byKey(const ValueKey('review-amount')), '1');
+      await t.tap(find.text('حفظ الخطة'));
+      await t.pumpAndSettle();
+      expect(repo.logs.single['date'], '2026-11-29');
+      expect((repo.logs.single['data'] as Map)['pages'], [1, 2]);
+      await t.tap(find.text('اليوم'));
+      await t.pumpAndSettle();
+      expect(find.text('صفحة ٣'), findsOneWidget);
+    },
+  );
+  testWidgets('empty plan, invalid overlapping ranges, save position', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(1000, 1600);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final repo = MemoryWird();
+    addTearDown(repo.changes.close);
+    await t.pumpWidget(
+      MaterialApp(
+        home: WirdScreen(
+          repository: repo,
+          quran: words,
+          now: () => DateTime(2026, 11, 30),
+          onOpen: (_) {},
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('أعدّ الخطة للبدء'), findsOneWidget);
+    await t.tap(find.text('الخطة'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('review-ranges')), '1-4,3-5');
+    await t.ensureVisible(find.text('حفظ الخطة'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('حفظ الخطة'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('دون تداخل'), findsWidgets);
+    expect(repo.plans, isEmpty);
+    await t.enterText(find.byKey(const ValueKey('review-ranges')), '0-605');
+    await t.tap(find.text('حفظ الخطة'));
+    await t.pumpAndSettle();
+    expect(repo.plans, isEmpty);
+    await t.enterText(find.byKey(const ValueKey('review-ranges')), '1-4');
+    await t.enterText(find.byKey(const ValueKey('hifz-ranges')), '5-6');
+    await t.tap(find.text('حفظ الخطة'));
+    await t.pumpAndSettle();
+    expect(repo.plans.length, 2);
+  });
+}

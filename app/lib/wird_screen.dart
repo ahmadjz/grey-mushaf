@@ -65,6 +65,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
   int _revision = 0;
   List<int> _reviewTarget = [], _recentTarget = [], _promotedPages = [];
   Portion? _todayPortion, _nextPortion;
+  bool _canExtend = false;
   final _portionLabels = <String, String>{};
   WirdStats? _stats;
   List<ReviewWeek> _weeks = [];
@@ -172,6 +173,9 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
                 .pages;
       final todayPortion = hifz == null ? null : planner.todayHifz(hifz, logs);
       final nextPortion = hifz == null ? null : planner.nextHifz(hifz, logs);
+      final canExtend =
+          todayPortion != null &&
+          planner.canExtendHifz(todayPortion, nextPortion);
       final recent = hifz == null ? <int>[] : planner.recent(hifz, logs);
       final stats = planner.stats(review, hifz, logs);
       final weeks = planner.weeklyReviewed(logs);
@@ -188,6 +192,8 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
         _promotedPages = promoted;
         _todayPortion = todayPortion;
         _nextPortion = nextPortion;
+        _canExtend = canExtend;
+        if (!canExtend) _extra = false;
         _recentTarget = recent;
         _stats = stats;
         _weeks = weeks;
@@ -405,10 +411,13 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
               ),
               if (completed != null && !_extra) ...[
                 const Text('تم الحفظ ✓'),
-                TextButton(
-                  onPressed: _busy ? null : () => setState(() => _extra = true),
-                  child: const Text('زيادة'),
-                ),
+                if (_canExtend)
+                  TextButton(
+                    onPressed: _busy
+                        ? null
+                        : () => setState(() => _extra = true),
+                    child: const Text('زيادة'),
+                  ),
               ] else
                 TextButton(
                   onPressed: _busy
@@ -513,7 +522,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
             Expanded(
               child: metric(
                 'stats-pages',
-                'صفحات المراجعة: ${arabicDigits(stats.pagesReviewed)}',
+                'صفحات المراجعة',
                 arabicDigits(stats.pagesReviewed),
                 Icons.auto_stories_outlined,
               ),

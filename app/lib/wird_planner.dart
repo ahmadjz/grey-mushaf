@@ -176,6 +176,10 @@ class WirdPlanner {
     ]);
   }
 
+  /// A single daily log can extend only to the immediately following word.
+  bool canExtendHifz(Portion current, Portion? extra) =>
+      extra != null && quran.index(current.end) + 1 == quran.index(extra.start);
+
   Portion? todayHifz(HifzPlan plan, List<DayLog> logs) {
     final today = _logs(logs)
         .where((l) => l.kind == 'hifz' && l.date == localDate(now()));

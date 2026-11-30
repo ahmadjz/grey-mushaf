@@ -13,6 +13,26 @@ void main() {
   final quran = QuranWords([
     for (final p in [1, 2, 3, 48, 49, 50]) ...page(p),
   ]);
+  test('extra hifz must be contiguous: reject wrap, forward gap and no next portion', () {
+    final p = WirdPlanner(
+      QuranWords([
+        PlannerWord(1, '1:1:1'),
+        PlannerWord(1, '1:1:2'),
+        PlannerWord(2, '1:2:1'),
+        PlannerWord(2, '1:2:2'),
+        PlannerWord(3, '1:3:1'),
+        PlannerWord(3, '1:3:2'),
+      ]),
+      now: () => today,
+    );
+    const first = Portion('1:1:1', '1:1:2');
+    const second = Portion('1:2:1', '1:2:2');
+    const third = Portion('1:3:1', '1:3:2');
+    expect(p.canExtendHifz(first, second), isTrue);
+    expect(p.canExtendHifz(third, first), isFalse);
+    expect(p.canExtendHifz(first, third), isFalse);
+    expect(p.canExtendHifz(third, null), isFalse);
+  });
   test('compact index reconstructs exact ordered word locations', () {
     final compact = QuranWords.fromCompact([
       [1, '1:1:1'],

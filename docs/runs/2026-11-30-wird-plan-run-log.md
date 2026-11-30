@@ -46,3 +46,13 @@ Gates: analyze exit 0; heavy Flutter 251 passed; Python/PB 89 passed; Medium_Pho
 12 passed; P6 write/read exit 0 (8727 → 8936), cleanup verified. Two captures only.
 Evidence: `2026-11-30-wird-plan-review-1.md`. Open follow-up: same-day wrapped زيادة requires a
 log representation that can cover disjoint portions. External reviews and P7 not run.
+
+## Small follow-ups (2026-11-30)
+
+Hide زيادة when the next hifz portion is not adjacent to today's log, including backward wraps
+and forward gaps; keep today's done reference and offer the pending portion tomorrow. Simplify
+the reviewed-pages card label to صفحات المراجعة, with its value shown once.
+Test-first evidence: UI red exit 1, planner API red exit 1; targeted green exit 0 (25 passed).
+Analyze exit 0; heavy flutter test --concurrency=2 exit 0 (254 passed). Mandatory worker-rule
+foreground device proof exit 0, one screenshot, dedicated database cleaned. Report and logs:
+`2026-11-30-wird-plan-followup.md`. Wrapped-extra issue from review round 1 is resolved.

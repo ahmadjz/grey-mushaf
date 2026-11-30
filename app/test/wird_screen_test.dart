@@ -122,7 +122,16 @@ void main() {
         expect((repo.logs.last['data'] as Map)['pages'], [1, 2, 3]);
         await t.tap(find.text('الإحصائيات'));
         await t.pumpAndSettle();
-        expect(find.textContaining('صفحات المراجعة: ٣'), findsOneWidget);
+        final pagesCard = find.byKey(const ValueKey('stats-pages'));
+        expect(
+          find.descendant(of: pagesCard, matching: find.text('صفحات المراجعة')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: pagesCard, matching: find.text('٣')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('صفحات المراجعة:'), findsNothing);
         expect(find.byKey(const ValueKey('stats-streak')), findsOneWidget);
         expect(find.text('مراجعة · هذا الأسبوع ١/٥'), findsOneWidget);
         expect(find.text('حفظ · هذا الأسبوع ١/٥'), findsOneWidget);
@@ -303,6 +312,57 @@ void main() {
       expect(counting.reads, reads);
     },
   );
+  for (final backward in [true, false]) {
+    testWidgets(
+      'hide disjoint extra and keep done; next day still offers pending portion backward=$backward',
+      (t) async {
+        final repo = MemoryWird()..seed();
+        addTearDown(repo.changes.close);
+        repo.plans.last['data'] = {
+          'ranges': [
+            [1, 1],
+            [6, 6],
+          ],
+          'unit': 'page',
+          'recent': 10,
+          'days': 5,
+        };
+        final start = backward ? '1:21:1' : '1:1:1',
+            end = backward ? '1:24:1' : '1:4:1';
+        repo.logs.add({
+          'kind': 'hifz',
+          'date': '2026-11-30',
+          'data': {'start': start, 'end': end},
+        });
+        var now = DateTime(2026, 11, 30);
+        Portion? opened;
+        await t.pumpWidget(
+          MaterialApp(
+            home: WirdScreen(
+              repository: repo,
+              quran: words,
+              now: () => now,
+              onOpen: (p) => opened = p,
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        expect(find.text('تم الحفظ ✓'), findsOneWidget);
+        expect(find.text('زيادة'), findsNothing);
+        expect(find.text('حفظته ✓'), findsNothing);
+        expect(repo.logs.length, 1);
+        await t.tap(find.byKey(const ValueKey('hifz-reference')));
+        expect(opened!.start, start);
+        expect(t.takeException(), isNull);
+        now = DateTime(2026, 12, 1);
+        repo.changes.add(const SyncChange({}, false, planner: true));
+        await t.pumpAndSettle();
+        expect(find.text('حفظته ✓'), findsOneWidget);
+        await t.tap(find.byKey(const ValueKey('hifz-reference')));
+        expect(opened!.start, backward ? '1:1:1' : '1:21:1');
+      },
+    );
+  }
   testWidgets('empty plan, invalid overlapping ranges, save position', (
     t,
   ) async {

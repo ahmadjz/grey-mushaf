@@ -445,6 +445,26 @@ Revealed words are weak spots and stay black, so over time the owner remembers w
      reviewed, completed review cycles (ختمات) and memorization progress.
 105. **No reminders or notifications for now.** They may be added later.
 
+## R106–R110 (2026-11-30, owner)
+
+106. **New memorization moves on only when the owner taps "حفظته ✓"** under today's portion. A day with
+     no tap repeats the same portion the next day; nothing is skipped.
+107. **Logging a day again replaces that day's log,** from any device. This is also how a wrong entry
+     is corrected.
+108. **The streak counts weeks in a row that reached the chosen days per week,** shown with "this week
+     3/5" beside it.
+109. **Changing the plan keeps the current position.** New ranges or amounts apply from the next
+     portion; nothing restarts.
+110. **The planner is a "الورد" item in the ⋮ menu.** It opens an Arabic page with tabs: Today
+     (مراجعة, حفظ جديد and مراجعة المحفوظ الجديد, each with a tappable page reference and a log button),
+     Statistics and Plan settings.
+
+## R111 (2026-11-30, Claude's defaults, the owner may overrule)
+
+111. The week starts on Saturday and a day ends at midnight on the device clock. An ayah longer than
+     the half or quarter is taken whole. A ختمة is one full pass over the memorized ranges as they
+     stand. مراجعة المحفوظ الجديد is logged with a single "done" tick that counts in the statistics.
+
 ## Phases
 
 0. **Feasibility spike:** get the 1441 word data (QUL V4 layout plus words, and fonts if they can be

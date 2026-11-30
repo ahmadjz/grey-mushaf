@@ -472,6 +472,12 @@ Revealed words are weak spots and stay black, so over time the owner remembers w
      an older day's log keeps later days as logged; statistics and the recent window are recalculated,
      and the next position follows the latest day's log.
 
+## R113 (2026-11-30, Claude's default, the owner may overrule)
+
+113. New memorization continues forward from the current position. When nothing is left ahead (for
+     example a range added before the current page), it goes back to the earliest page in the plan
+     that is not memorized yet, so "plan complete" shows only when every page is done.
+
 ## Phases
 
 0. **Feasibility spike:** get the 1441 word data (QUL V4 layout plus words, and fonts if they can be

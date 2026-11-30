@@ -54,6 +54,16 @@ class MemoryWird implements WirdRepository {
   }
 }
 
+class CountingQuran extends QuranWords {
+  CountingQuran(super.words);
+  int reads = 0;
+  @override
+  int index(String location) {
+    reads++;
+    return super.index(location);
+  }
+}
+
 final words = QuranWords([
   for (var p = 1; p <= 6; p++)
     for (var a = 1; a <= 4; a++) PlannerWord(p, '1:${(p - 1) * 4 + a}:1'),
@@ -68,8 +78,13 @@ void main() {
         await t.pumpWidget(
           MaterialApp(
             theme: ThemeData(
-              brightness: dark ? Brightness.dark : Brightness.light,
-              colorSchemeSeed: bw ? Colors.grey : Colors.blue,
+              colorScheme: ColorScheme.fromSeed(
+                seedColor: Colors.grey,
+                brightness: dark ? Brightness.dark : Brightness.light,
+                dynamicSchemeVariant: bw
+                    ? DynamicSchemeVariant.monochrome
+                    : DynamicSchemeVariant.tonalSpot,
+              ),
             ),
             home: WirdScreen(
               repository: repo,
@@ -108,6 +123,34 @@ void main() {
         await t.tap(find.text('الإحصائيات'));
         await t.pumpAndSettle();
         expect(find.textContaining('صفحات المراجعة: ٣'), findsOneWidget);
+        expect(find.byKey(const ValueKey('stats-streak')), findsOneWidget);
+        expect(find.text('مراجعة · هذا الأسبوع ١/٥'), findsOneWidget);
+        expect(find.text('حفظ · هذا الأسبوع ١/٥'), findsOneWidget);
+        expect(
+          t
+              .widget<LinearProgressIndicator>(
+                find.byKey(const ValueKey('hifz-progress')),
+              )
+              .value,
+          .5,
+        );
+        if (bw) {
+          final color = Theme.of(
+            t.element(find.byKey(const ValueKey('stats-streak'))),
+          ).colorScheme.primary;
+          expect(color.r, color.g);
+          expect(color.g, color.b);
+        }
+        await t.scrollUntilVisible(
+          find.byKey(const ValueKey('week-bar-0')),
+          250,
+          scrollable: find.descendant(
+            of: find.byKey(const ValueKey('stats-dashboard')),
+            matching: find.byType(Scrollable),
+          ),
+        );
+        await t.pumpAndSettle();
+        expect(find.byKey(const ValueKey('week-bar-0')), findsOneWidget);
         await t.tap(find.text('الخطة'));
         await t.pumpAndSettle();
         expect(find.byKey(const ValueKey('review-ranges')), findsOneWidget);
@@ -208,6 +251,56 @@ void main() {
       await t.tap(find.text('اليوم'));
       await t.pumpAndSettle();
       expect(find.text('صفحة ٣'), findsOneWidget);
+    },
+  );
+  testWidgets('review dialog keeps the opening date over midnight', (t) async {
+    final repo = MemoryWird()..seed();
+    addTearDown(repo.changes.close);
+    var now = DateTime(2026, 11, 30, 23, 59);
+    await t.pumpWidget(
+      MaterialApp(
+        home: WirdScreen(
+          repository: repo,
+          quran: words,
+          now: () => now,
+          onOpen: (_) {},
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.text('تسجيل المراجعة'));
+    await t.pumpAndSettle();
+    now = DateTime(2026, 12, 1);
+    await t.tap(find.text('تسجيل'));
+    await t.pumpAndSettle();
+    expect(repo.logs.single['date'], '2026-11-30');
+  });
+  testWidgets(
+    'showing extra uses the loaded snapshot without recalculating word progress',
+    (t) async {
+      final repo = MemoryWird()..seed();
+      addTearDown(repo.changes.close);
+      repo.logs.add({
+        'kind': 'hifz',
+        'date': '2026-11-30',
+        'data': {'start': '1:17:1', 'end': '1:18:1'},
+      });
+      final counting = CountingQuran(words.words);
+      await t.pumpWidget(
+        MaterialApp(
+          home: WirdScreen(
+            repository: repo,
+            quran: counting,
+            now: () => DateTime(2026, 11, 30),
+            onOpen: (_) {},
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      final reads = counting.reads;
+      await t.tap(find.text('زيادة'));
+      await t.pumpAndSettle();
+      expect(counting.reads, reads);
     },
   );
   testWidgets('empty plan, invalid overlapping ranges, save position', (

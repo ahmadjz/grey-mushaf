@@ -63,8 +63,13 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
   bool _loading = true, _busy = false, _extra = false;
   String? _error;
   int _revision = 0;
-  WirdPlanner get _planner => WirdPlanner(widget.quran, now: widget.now);
-  String get _date => localDate(widget.now());
+  List<int> _reviewTarget = [], _recentTarget = [], _promotedPages = [];
+  Portion? _todayPortion, _nextPortion;
+  final _portionLabels = <String, String>{};
+  WirdStats? _stats;
+  List<ReviewWeek> _weeks = [];
+  String? _loadedDate;
+  String get _date => _loadedDate ?? localDate(widget.now());
   @override
   void initState() {
     super.initState();
@@ -110,6 +115,9 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
 
   Future<void> _load() async {
     final revision = ++_revision;
+    final now = widget.now();
+    final planner = WirdPlanner(widget.quran, now: () => now);
+    final date = localDate(now);
     try {
       final plans = await widget.repository.read(SyncKind.plan);
       final rows = await widget.repository.read(SyncKind.dayLog);
@@ -150,7 +158,42 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
             logs.add(DayLog.recent(date, d['done'] as bool));
         }
       }
+      final promoted = hifz == null ? <int>[] : planner.promoted(hifz, logs);
+      final reviewTarget = review == null
+          ? <int>[]
+          : planner
+                .review(
+                  review,
+                  logs
+                      .where((l) => l.kind != 'review' || l.date != date)
+                      .toList(),
+                  promoted: promoted,
+                )
+                .pages;
+      final todayPortion = hifz == null ? null : planner.todayHifz(hifz, logs);
+      final nextPortion = hifz == null ? null : planner.nextHifz(hifz, logs);
+      final recent = hifz == null ? <int>[] : planner.recent(hifz, logs);
+      final stats = planner.stats(review, hifz, logs);
+      final weeks = planner.weeklyReviewed(logs);
+      final labels = <String, String>{};
+      for (final p in [todayPortion, nextPortion]) {
+        if (p != null) {
+          labels['${p.start}-${p.end}'] =
+              '${_ayahLabel(p.start)} – ${_ayahLabel(p.end)} · ${_pageLabel(widget.quran.pages(p))}';
+        }
+      }
       setState(() {
+        _loadedDate = date;
+        _reviewTarget = reviewTarget;
+        _promotedPages = promoted;
+        _todayPortion = todayPortion;
+        _nextPortion = nextPortion;
+        _recentTarget = recent;
+        _stats = stats;
+        _weeks = weeks;
+        _portionLabels
+          ..clear()
+          ..addAll(labels);
         _review = review;
         _hifz = hifz;
         _logs = logs;
@@ -190,10 +233,6 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
     return rows.isEmpty ? null : rows.last;
   }
 
-  List<DayLog> get _beforeReview =>
-      _logs.where((l) => l.kind != 'review' || l.date != _date).toList();
-  List<int> get _promoted =>
-      _hifz == null ? [] : _planner.promoted(_hifz!, _logs);
   Portion _pagesPortion(List<int> pages) {
     final words = widget.quran.words;
     return Portion(
@@ -260,27 +299,15 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
     ),
   );
   String _weekCount(String kind, int target) {
-    final now = widget.now();
-    final first = DateTime(
-      now.year,
-      now.month,
-      now.day - (now.weekday + 1) % 7,
-    );
-    final n = _logs
-        .where(
-          (l) =>
-              l.kind == kind &&
-              l.done &&
-              l.date.compareTo(localDate(first)) >= 0 &&
-              l.date.compareTo(_date) <= 0,
-        )
-        .length;
+    final n = kind == 'review' ? _stats!.thisWeek : _stats!.hifzThisWeek;
     return 'هذا الأسبوع ${arabicDigits(n)}/${arabicDigits(target)}';
   }
 
   Future<void> _logReview(List<int> target) async {
+    final date = localDate(widget.now());
     final plan = _review!;
-    final all = ({...rangePages(plan.ranges), ..._promoted}).toList()..sort();
+    final all = ({...rangePages(plan.ranges), ..._promotedPages}).toList()
+      ..sort();
     final start = target.first;
     var input = arabicDigits((_today('review')?.pages ?? target).last);
     String? error;
@@ -334,7 +361,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
       await _write(
         () => widget.repository.save(SyncKind.dayLog, 'review', {
           'pages': pages,
-        }, date: _date),
+        }, date: date),
       );
     }
   }
@@ -343,16 +370,10 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
     if (_review == null && _hifz == null) {
       return const Center(child: Text('أعدّ الخطة للبدء'));
     }
-    final review = _review == null
-        ? <int>[]
-        : _planner.review(_review!, _beforeReview, promoted: _promoted).pages;
+    final review = _reviewTarget;
     final completed = _today('hifz');
-    final portion = _hifz == null
-        ? null
-        : _extra
-        ? _planner.nextHifz(_hifz!, _logs)
-        : _planner.todayHifz(_hifz!, _logs);
-    final recent = _hifz == null ? <int>[] : _planner.recent(_hifz!, _logs);
+    final portion = _extra ? _nextPortion : _todayPortion;
+    final recent = _recentTarget;
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
@@ -380,9 +401,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
               TextButton(
                 key: const ValueKey('hifz-reference'),
                 onPressed: () => widget.onOpen(portion),
-                child: Text(
-                  '${_ayahLabel(portion.start)} – ${_ayahLabel(portion.end)} · ${_pageLabel(widget.quran.pages(portion))}',
-                ),
+                child: Text(_portionLabels['${portion.start}-${portion.end}']!),
               ),
               if (completed != null && !_extra) ...[
                 const Text('تم الحفظ ✓'),
@@ -434,48 +453,135 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
   }
 
   Widget _statsTab() {
-    final stats = _planner.stats(_review, _hifz, _logs);
-    final now = widget.now();
-    final week = DateTime(now.year, now.month, now.day - (now.weekday + 1) % 7);
-    return ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        Text('أسابيع متتالية: ${arabicDigits(stats.weekStreak)}'),
-        Text(_weekCount('review', _review?.daysPerWeek ?? 7)),
-        Text(_weekCount('hifz', _hifzDays)),
-        Text('صفحات المراجعة: ${arabicDigits(stats.pagesReviewed)}'),
-        Text('ختمات: ${arabicDigits(stats.reviewCycles)}'),
-        Text(
-          'الحفظ: ${arabicDigits(stats.memorizedPages)} / ${arabicDigits(stats.hifzPages)} صفحة (${arabicDigits(stats.hifzPages == 0 ? 0 : (100 * stats.memorizedPages / stats.hifzPages).round())}٪)',
-        ),
-        Text('مراجعات المحفوظ الجديد: ${arabicDigits(stats.recentDays)}'),
-        const SizedBox(height: 16),
-        const Text('صفحات المراجعة في الأسابيع الأخيرة'),
-        for (var i = 0; i < 8; i++)
-          Builder(
-            builder: (_) {
-              final first = week.subtract(Duration(days: i * 7)),
-                  last = week.subtract(Duration(days: (i - 1) * 7));
-              final count = _logs
-                  .where(
-                    (l) =>
-                        l.kind == 'review' &&
-                        l.date.compareTo(localDate(first)) >= 0 &&
-                        l.date.compareTo(localDate(last)) < 0 &&
-                        l.date.compareTo(_date) <= 0,
-                  )
-                  .fold(0, (n, l) => n + l.pages.length);
-              return ListTile(
-                title: Text(
-                  localDate(first)
-                      .split('-')
-                      .map((s) => arabicDigits(int.parse(s)))
-                      .join('/'),
-                ),
-                trailing: Text(arabicDigits(count)),
-              );
-            },
+    final stats = _stats!;
+    final ratio = stats.hifzPages == 0
+        ? 0.0
+        : (stats.memorizedPages / stats.hifzPages).clamp(0.0, 1.0);
+    final maxPages = _weeks.fold(1, (n, w) => w.pages > n ? w.pages : n);
+    Widget metric(String key, String label, String value, IconData icon) =>
+        Card(
+          key: ValueKey(key),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, size: 22),
+                const SizedBox(height: 8),
+                Text(value, style: Theme.of(context).textTheme.headlineSmall),
+                Text(label),
+              ],
+            ),
           ),
+        );
+    return ListView(
+      key: const ValueKey('stats-dashboard'),
+      padding: const EdgeInsets.all(12),
+      children: [
+        Card(
+          key: const ValueKey('stats-streak'),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '🔥 ${arabicDigits(stats.weekStreak)} أسابيع',
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+                const Text('سلسلة أسابيع المراجعة'),
+                const SizedBox(height: 12),
+                Text(
+                  'مراجعة · ${_weekCount('review', _review?.daysPerWeek ?? 7)}',
+                ),
+                Text('حفظ · ${_weekCount('hifz', _hifzDays)}'),
+              ],
+            ),
+          ),
+        ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: metric(
+                'stats-cycles',
+                'ختمات',
+                arabicDigits(stats.reviewCycles),
+                Icons.menu_book_outlined,
+              ),
+            ),
+            Expanded(
+              child: metric(
+                'stats-pages',
+                'صفحات المراجعة: ${arabicDigits(stats.pagesReviewed)}',
+                arabicDigits(stats.pagesReviewed),
+                Icons.auto_stories_outlined,
+              ),
+            ),
+          ],
+        ),
+        _card('تقدم الحفظ', [
+          Text(
+            'الحفظ: ${arabicDigits(stats.memorizedPages)} / ${arabicDigits(stats.hifzPages)} صفحة',
+          ),
+          const SizedBox(height: 8),
+          LinearProgressIndicator(
+            key: const ValueKey('hifz-progress'),
+            value: ratio,
+            minHeight: 10,
+            borderRadius: BorderRadius.circular(6),
+            semanticsLabel: 'تقدم الحفظ',
+            semanticsValue: '${(ratio * 100).round()}%',
+          ),
+          const SizedBox(height: 8),
+          Text('${arabicDigits((ratio * 100).round())}٪'),
+        ]),
+        metric(
+          'stats-recent',
+          'مراجعات المحفوظ الجديد',
+          arabicDigits(stats.recentDays),
+          Icons.done_all,
+        ),
+        _card('صفحات المراجعة في الأسابيع الأخيرة', [
+          for (var i = 0; i < _weeks.length; i++)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 7),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 92,
+                    child: Text(
+                      localDate(_weeks[i].first)
+                          .split('-')
+                          .map((s) => arabicDigits(int.parse(s)))
+                          .join('/'),
+                      style: Theme.of(context).textTheme.labelMedium,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: LinearProgressIndicator(
+                      key: ValueKey('week-bar-$i'),
+                      value: _weeks[i].pages / maxPages,
+                      minHeight: 8,
+                      borderRadius: BorderRadius.circular(4),
+                      semanticsLabel: 'صفحات الأسبوع',
+                      semanticsValue:
+                          '${(100 * _weeks[i].pages / maxPages).round()}%',
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    width: 32,
+                    child: Text(
+                      arabicDigits(_weeks[i].pages),
+                      textAlign: TextAlign.end,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ]),
       ],
     );
   }
@@ -507,7 +613,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
                     child: TabBarView(
                       children: [
                         _todayTab(),
-                        _statsTab(),
+                        _stats == null ? const SizedBox() : _statsTab(),
                         _PlanEditor(
                           key: ValueKey(
                             jsonEncode([

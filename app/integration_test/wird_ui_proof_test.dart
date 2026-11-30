@@ -163,6 +163,10 @@ void main() {
       await t.tap(find.text('الإحصائيات'));
       await t.pumpAndSettle();
       expect(find.text('صفحات المراجعة: ١٠'), findsOneWidget);
+      expect(find.byKey(const ValueKey('stats-streak')), findsOneWidget);
+      expect(find.byKey(const ValueKey('hifz-progress')), findsOneWidget);
+      expect(find.text('مراجعة · هذا الأسبوع ١/٥'), findsOneWidget);
+      expect(find.text('حفظ · هذا الأسبوع ١/٥'), findsOneWidget);
       assertions.add(
         'Today logged state and statistics verified ($phase process)',
       );

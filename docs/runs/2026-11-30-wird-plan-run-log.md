@@ -37,3 +37,12 @@ exit 0, 243 passed. P6 Medium_Phone write/read exit 0 with different processes (
 state survived and dedicated database cleaned. Two 720px screenshot previews saved.
 Evidence, initial failures, corrected drive flags and all local action identifiers:
 `2026-11-30-wird-plan-phase-b.md`. P7 and the two external reviews remain pending.
+
+## Review round 1 fixes (2026-11-30)
+
+Core commit a2dbe2d. Compact index, linear completion, cached view results, cross-device skew
+ordering, R113 selection, days validation, calendar weeks, bounded review targets and dashboard.
+Gates: analyze exit 0; heavy Flutter 251 passed; Python/PB 89 passed; Medium_Phone store/sync
+12 passed; P6 write/read exit 0 (8727 → 8936), cleanup verified. Two captures only.
+Evidence: `2026-11-30-wird-plan-review-1.md`. Open follow-up: same-day wrapped زيادة requires a
+log representation that can cover disjoint portions. External reviews and P7 not run.

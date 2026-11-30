@@ -1,5 +1,7 @@
 import 'dart:ui' as ui;
 
+import 'package:url_launcher/url_launcher.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:greymushaf/flat_ink.dart';
@@ -15,6 +17,54 @@ import 'sync_fakes.dart';
 void main() {
   late List<Map<String, dynamic>> pages;
   setUpAll(() async => pages = (await loadPages()).take(2).toList());
+  testWidgets('Settings ends with branded About and external developer link', (
+    tester,
+  ) async {
+    Uri? opened;
+    LaunchMode? mode;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Reader(
+          pages: pages,
+          store: MemoryRevealStore(),
+          websiteLauncher: (uri, launchMode) async {
+            opened = uri;
+            mode = launchMode;
+            return true;
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await openMenuItem(tester, 'Settings');
+    expect(find.text('مصحف التثبيت'), findsOneWidget);
+    expect(find.text('Thabit Mushaf'), findsOneWidget);
+    final icon = find.byWidgetPredicate(
+      (widget) =>
+          widget is Image &&
+          widget.image is AssetImage &&
+          (widget.image as AssetImage).assetName == 'assets/brand/icon.png',
+    );
+    expect(icon, findsOneWidget);
+    expect(
+      find.textContaining('تم التطوير من قبل أحمد جمعة زبادنة'),
+      findsOneWidget,
+    );
+    expect(find.text('ahmadjz.tech'), findsOneWidget);
+    final domain = tester.widget<Text>(find.text('ahmadjz.tech'));
+    expect(domain.textDirection, TextDirection.ltr);
+    final link = find.byKey(const ValueKey('developer-link'));
+    await tester.ensureVisible(link);
+    await tester.pumpAndSettle();
+    await tester.tap(link);
+    await tester.pumpAndSettle();
+    expect(opened.toString(), 'https://ahmadjz.tech');
+    expect(mode, LaunchMode.externalApplication);
+    expect(
+      tester.getTopLeft(link).dy,
+      greaterThan(tester.getBottomLeft(find.text('Thabit Mushaf')).dy),
+    );
+  });
   for (final dark in [false, true]) {
     for (final bw in [false, true]) {
       testWidgets(

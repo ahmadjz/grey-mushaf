@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -12,6 +13,7 @@ import 'package:sqflite/sqflite.dart' show databaseFactory;
 import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
 import 'account_screen.dart';
+import 'settings_about.dart';
 import 'bookmarks.dart';
 import 'flat_ink.dart';
 import 'page_ink.dart';
@@ -146,7 +148,9 @@ class Reader extends StatefulWidget {
     this.loadSearch,
     this.eInk = false,
     this.sync,
+    this.websiteLauncher,
   });
+  final WebsiteLauncher? websiteLauncher;
   final bool eInk;
   final SyncEngine? sync;
   final MushafBundle? bundle;
@@ -736,6 +740,10 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                               ],
                             ),
                           ),
+                          if (widget.websiteLauncher case final launcher?)
+                            SettingsAbout(launcher: launcher)
+                          else
+                            const SettingsAbout(),
                         ],
                       ),
                     ),

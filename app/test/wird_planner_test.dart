@@ -1,0 +1,225 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:greymushaf/wird_planner.dart';
+
+void main() {
+  final today = DateTime(2026, 11, 30);
+  List<PlannerWord> page(int n) => QuranWords.page(
+    jsonDecode(File('assets/mushaf/$n.json').readAsStringSync())
+        as Map<String, dynamic>,
+  );
+  final quran = QuranWords([
+    for (final p in [1, 2, 3, 48, 49, 50]) ...page(p),
+  ]);
+  test(
+    'review skips gaps, wraps, follows actual end and ignores missed days',
+    () {
+      final p = WirdPlanner(quran, now: () => today);
+      final plan = ReviewPlan([PageRange(1, 3), PageRange(48, 49)], 3, 5);
+      expect(p.review(plan, []).pages, [1, 2, 3]);
+      expect(
+        p.review(plan, [
+          DayLog.review('2026-11-28', [1, 2]),
+        ]).pages,
+        [3, 48, 49],
+      );
+      expect(
+        p.review(plan, [
+          DayLog.review('2026-11-29', [48, 49]),
+        ]).pages,
+        [1, 2, 3],
+      );
+      expect(
+        p.review(ReviewPlan([PageRange(2, 3)], 1, 5), [
+          DayLog.review('2026-11-29', [1, 2]),
+        ]).pages,
+        [3],
+      );
+    },
+  );
+  test(
+    'real half/quarter portions select nearest ayah end by word progress',
+    () {
+      final p = WirdPlanner(quran, now: () => today);
+      for (final n in [1, 2, 50]) {
+        for (final unit in [HifzUnit.half, HifzUnit.quarter]) {
+          final portion = p.nextHifz(HifzPlan([PageRange(n, n)], unit, 2), []);
+          final words = page(n);
+          final ends = [
+            for (var i = 0; i < words.length; i++)
+              if (i == words.length - 1 || words[i].ayah != words[i + 1].ayah)
+                i + 1,
+          ];
+          final target = words.length / (unit == HifzUnit.half ? 2 : 4);
+          ends.sort((a, b) {
+            final d = (a - target).abs().compareTo((b - target).abs());
+            return d == 0 ? a.compareTo(b) : d;
+          });
+          expect(portion!.end, words[ends.first - 1].location);
+        }
+      }
+      final long = p.nextHifz(
+        HifzPlan([PageRange(48, 48)], HifzUnit.quarter, 2),
+        [],
+      );
+      expect(long!.end, page(48).last.location); // all of 2:282
+    },
+  );
+  test(
+    'crossing fixture uses real words and keeps the whole ayah; ties earlier',
+    () {
+      final real = page(48);
+      final crossing = QuranWords([
+        for (var i = 0; i < real.length; i++)
+          PlannerWord(i < 20 ? 48 : 49, real[i].location),
+      ]);
+      final p = WirdPlanner(crossing, now: () => today);
+      expect(
+        p.nextHifz(HifzPlan([PageRange(48, 49)], HifzUnit.ayah, 2), [])!.end,
+        real.last.location,
+      );
+      final tie = WirdPlanner(
+        QuranWords([
+          PlannerWord(1, '1:1:1'),
+          PlannerWord(1, '1:2:1'),
+          PlannerWord(1, '1:2:2'),
+          PlannerWord(1, '1:3:1'),
+        ]),
+        now: () => today,
+      );
+      expect(
+        tie.nextHifz(HifzPlan([PageRange(1, 1)], HifzUnit.half, 1), [])!.end,
+        '1:1:1',
+      );
+    },
+  );
+  test(
+    'completion holds today, extra extends, next day advances by actual end',
+    () {
+      final p = WirdPlanner(quran, now: () => today);
+      final plan = HifzPlan([PageRange(1, 3)], HifzUnit.ayah, 1);
+      final first = p.nextHifz(plan, [])!;
+      final log = DayLog.hifz('2026-11-30', first);
+      expect(p.todayHifz(plan, [log])!.end, first.end);
+      final extra = p.nextHifz(plan, [log])!;
+      expect(extra.start, isNot(first.start));
+      final extended = log.extend(extra);
+      expect(extended.portion!.start, first.start);
+      expect(extended.portion!.end, extra.end);
+      final tomorrow = WirdPlanner(
+        quran,
+        now: () => today.add(const Duration(days: 1)),
+      );
+      expect(tomorrow.todayHifz(plan, [extended])!.start, isNot(first.start));
+      expect(
+        p.nextHifz(HifzPlan([PageRange(1, 3)], HifzUnit.twoAyahs, 1), [])!.end,
+        page(1).where((w) => w.ayah == '1:2').last.location,
+      );
+    },
+  );
+  test('recent grows, excludes today, promotes only when it leaves window', () {
+    final p = WirdPlanner(quran, now: () => today);
+    final logs = [
+      for (final n in [1, 2, 3])
+        DayLog.hifz(
+          '2026-11-${27 + n}',
+          Portion(page(n).first.location, page(n).last.location),
+        ),
+    ];
+    final plan = HifzPlan([PageRange(1, 3)], HifzUnit.page, 1);
+    expect(p.recent(plan, []), isEmpty);
+    expect(p.recent(plan, logs), [2]);
+    expect(p.promoted(plan, logs), [1]);
+    expect(
+      p
+          .review(
+            ReviewPlan([PageRange(48, 49)], 3, 5),
+            [],
+            promoted: p.promoted(plan, logs),
+          )
+          .pages,
+      [1, 48, 49],
+    );
+  });
+  test(
+    'replacement and old correction keep latest dated endpoint; Saturday weeks',
+    () {
+      final p = WirdPlanner(quran, now: () => today);
+      final logs = [
+        DayLog.review('2026-11-28', [1]),
+        DayLog.review('2026-11-29', [2]),
+        DayLog.review('2026-11-28', [48]),
+      ];
+      expect(p.review(ReviewPlan([PageRange(1, 3)], 1, 2), logs).pages, [3]);
+      final stats = p.stats(ReviewPlan([PageRange(1, 3)], 1, 2), null, logs);
+      expect(stats.thisWeek, 2);
+      expect(stats.weekStreak, 1);
+      expect(stats.pagesReviewed, 2);
+      expect(stats.reviewCycles, 0);
+      expect(
+        p.stats(ReviewPlan([PageRange(1, 3)], 1, 2), null, [
+          DayLog.review('2026-11-28', [1, 2, 3]),
+        ]).reviewCycles,
+        1,
+      );
+    },
+  );
+  test('partial pages enter recent only when complete; old corrections recalculate', () {
+    final p = WirdPlanner(quran, now: () => today);
+    final words = page(1);
+    final hifz = HifzPlan([PageRange(1, 3)], HifzUnit.quarter, 1);
+    final firstEnd = words.lastIndexWhere((w) => w.ayah == '1:2');
+    final first = DayLog.hifz(
+      '2026-11-27',
+      Portion(words.first.location, words[firstEnd].location),
+    );
+    final second = DayLog.hifz(
+      '2026-11-28',
+      Portion(words[firstEnd + 1].location, words.last.location),
+    );
+    expect(p.recent(hifz, [first]), isEmpty);
+    expect(p.recent(hifz, [first, second]), [1]);
+    final corrected = DayLog.hifz(
+      '2026-11-27',
+      Portion(words.first.location, words.first.location),
+    );
+    expect(p.recent(hifz, [first, second, corrected]), isEmpty);
+    expect(
+      p.nextHifz(hifz, [first, second, corrected])!.start,
+      page(2).first.location,
+    );
+    final edited = HifzPlan([PageRange(3, 3)], HifzUnit.page, 0);
+    expect(p.nextHifz(edited, [first, second])!.start, page(3).first.location);
+    final stats = p.stats(null, hifz, [
+      first,
+      second,
+      DayLog.recent('2026-11-29', true),
+    ]);
+    expect(stats.memorizedPages, 1);
+    expect(stats.hifzPages, 3);
+    expect(stats.recentDays, 1);
+  });
+  test('weekly streak survives current incomplete week but breaks on a missed week', () {
+    final p = WirdPlanner(quran, now: () => today);
+    final plan = ReviewPlan([PageRange(1, 3)], 1, 2);
+    final logs = [
+      for (final date in [
+        '2026-11-14',
+        '2026-11-15',
+        '2026-11-21',
+        '2026-11-22',
+        '2026-11-28',
+      ])
+        DayLog.review(date, [1]),
+    ];
+    expect(p.stats(plan, null, logs).weekStreak, 2);
+    expect(
+      p
+          .stats(plan, null, logs.where((l) => l.date != '2026-11-21').toList())
+          .weekStreak,
+      0,
+    );
+  });
+}

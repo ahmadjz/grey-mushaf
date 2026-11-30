@@ -29,7 +29,7 @@ void main() {
       'Downgrade proof identifiers: device=${store.deviceId}; action=${action.uuid}; word=${action.key}; metadata=device_id,identity_version',
     );
     final db = await openDatabase(filename);
-    await db.setVersion(5);
+    await db.setVersion(6);
     final beforeRows = <String, List<Map<String, Object?>>>{};
     for (final table in [
       'local_metadata',
@@ -40,6 +40,12 @@ void main() {
       'word_marks',
       'bookmark_actions',
       'bookmarks',
+      'word_action_times',
+      'uploaded_actions',
+      'plan_actions',
+      'plans',
+      'day_log_actions',
+      'day_logs',
     ]) {
       beforeRows[table] = await db.query(table);
     }
@@ -61,13 +67,13 @@ void main() {
     }
     await inspect.close();
     final afterBytes = await File(filename).readAsBytes();
-    expect(version, 5);
+    expect(version, 6);
     expect(afterRows, beforeRows);
     expect(afterBytes, beforeBytes);
     expect(failure, isA<StateError>());
     expect(
       failure.toString(),
-      contains('Database version 5 is newer than supported version 4'),
+      contains('Database version 6 is newer than supported version 5'),
     );
   });
 }

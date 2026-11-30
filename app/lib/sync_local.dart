@@ -1,7 +1,9 @@
 enum SyncKind {
   word('word_actions'),
   mark('mark_actions'),
-  bookmark('bookmark_actions');
+  bookmark('bookmark_actions'),
+  plan('plan_actions'),
+  dayLog('day_log_actions');
 
   const SyncKind(this.collection);
   final String collection;
@@ -25,10 +27,11 @@ class SyncRecord {
 }
 
 class SyncChange {
-  const SyncChange(this.words, this.bookmarks);
+  const SyncChange(this.words, this.bookmarks, {this.planner = false});
   final Set<String> words;
   final bool bookmarks;
-  bool get isEmpty => words.isEmpty && !bookmarks;
+  final bool planner;
+  bool get isEmpty => words.isEmpty && !bookmarks && !planner;
 }
 
 abstract class SyncLocal {

@@ -280,6 +280,15 @@ void main() {
       final db = await openDatabase(filename);
       await db.execute('DROP TABLE word_action_times');
       await db.execute('DROP TABLE uploaded_actions');
+      // Build an actual v3 fixture: neither v4 nor v5 tables existed then.
+      for (final table in [
+        'plans',
+        'day_logs',
+        'plan_actions',
+        'day_log_actions',
+      ]) {
+        await db.execute('DROP TABLE $table');
+      }
       await db.setVersion(3);
       await db.close();
 
@@ -312,6 +321,20 @@ void main() {
     await store.saveBookmarks([
       BookmarkAction(8, true, createdAt: 9000000000000),
     ]);
+    await store.saveWird(SyncKind.plan, 'review', {
+      'ranges': [
+        [1, 20],
+      ],
+      'amount': 2,
+      'days': 5,
+    }, createdAt: 9000000000000);
+    await store.saveWird(
+      SyncKind.dayLog,
+      'recent',
+      {'done': true},
+      date: '2026-11-30',
+      createdAt: 9000000000000,
+    );
     final changes = <SyncChange>[];
     final listening = store.remoteChanges.listen(changes.add);
     for (final kind in SyncKind.values) {
@@ -334,7 +357,44 @@ void main() {
         2000,
         {'page': 8, 'saved': false},
       ),
+      const SyncRecord(
+        SyncKind.plan,
+        'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+        'b',
+        2000,
+        {
+          'kind': 'review',
+          'data': {
+            'ranges': [
+              [1, 20],
+            ],
+            'amount': 3,
+            'days': 5,
+          },
+        },
+      ),
+      const SyncRecord(
+        SyncKind.dayLog,
+        'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+        'b',
+        2000,
+        {
+          'kind': 'recent',
+          'date': '2026-11-30',
+          'data': {'done': false},
+        },
+      ),
     ]);
+    expect((await store.wirdValues(SyncKind.plan)).single['data'], {
+      'ranges': [
+        [1, 20],
+      ],
+      'amount': 3,
+      'days': 5,
+    });
+    expect((await store.wirdValues(SyncKind.dayLog)).single['data'], {
+      'done': false,
+    });
     expect(store.state(key), (black: false, count: 1));
     expect(store.marks(key), noMarks);
     expect(store.bookmarkSavedAt, isEmpty);

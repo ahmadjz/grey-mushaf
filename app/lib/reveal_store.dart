@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ui';
 
 import 'bookmarks.dart';
 import 'reader_settings.dart';
 import 'sync_local.dart';
+import 'wird_data.dart';
 import 'word_marks.dart';
 
 import 'package:path/path.dart' as path;
@@ -75,6 +77,28 @@ Future<void> _createBookmarkTables(DatabaseExecutor db) async {
     saved_at INTEGER NOT NULL,
     last_action_uuid TEXT NOT NULL REFERENCES bookmark_actions(action_uuid))''',
   );
+}
+
+Future<void> _createWirdTables(DatabaseExecutor db) async {
+  for (final (actions, projection, daily) in [
+    ('plan_actions', 'plans', false),
+    ('day_log_actions', 'day_logs', true),
+  ]) {
+    final kinds = daily ? "'review','hifz','recent'" : "'review','hifz'";
+    await db.execute('''CREATE TABLE $actions (
+      local_seq INTEGER PRIMARY KEY AUTOINCREMENT,
+      action_uuid TEXT UNIQUE NOT NULL, device_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      kind TEXT NOT NULL CHECK(kind IN ($kinds)),
+      ${daily ? 'date TEXT NOT NULL,' : ''}
+      data TEXT NOT NULL)''');
+    await db.execute('''CREATE TABLE $projection (
+      kind TEXT NOT NULL CHECK(kind IN ($kinds)),
+      ${daily ? 'date TEXT NOT NULL,' : ''}
+      data TEXT NOT NULL,
+      last_action_uuid TEXT NOT NULL REFERENCES $actions(action_uuid),
+      PRIMARY KEY (${daily ? 'kind, date' : 'kind'}))''');
+  }
 }
 
 // Pre-v4 word actions have no time row and sort by local_seq, before any timed action.
@@ -329,7 +353,7 @@ class SqliteRevealStore
   static Future<SqliteRevealStore> open({String? databasePath}) async {
     final db = await openDatabase(
       databasePath ?? path.join(await getDatabasesPath(), 'reveals.db'),
-      version: 4,
+      version: 5,
       onDowngrade: (db, oldVersion, newVersion) {
         throw StateError(
           'Database version $oldVersion is newer than supported version $newVersion. '
@@ -372,11 +396,13 @@ class SqliteRevealStore
         await _createMarkTables(db);
         await _createBookmarkTables(db);
         await _createSyncTables(db);
+        await _createWirdTables(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) await _createMarkTables(db);
         if (oldVersion < 3) await _createBookmarkTables(db);
         if (oldVersion < 4) await _createSyncTables(db);
+        if (oldVersion < 5) await _createWirdTables(db);
       },
     );
     try {
@@ -722,12 +748,105 @@ class SqliteRevealStore
     }
   }
 
+  static bool _isWird(SyncKind kind) =>
+      kind == SyncKind.plan || kind == SyncKind.dayLog;
+  static String _wirdProjection(SyncKind kind) =>
+      kind == SyncKind.plan ? 'plans' : 'day_logs';
+
+  /// The action and its projection commit together; edits never delete history.
+  Future<void> saveWird(
+    SyncKind kind,
+    String planKind,
+    Map<String, Object?> data, {
+    String? date,
+    int? createdAt,
+  }) async {
+    final fields = <String, Object?>{
+      'kind': planKind,
+      'data': data,
+      'date': ?date,
+    };
+    if (!_isWird(kind) || !validWird(kind.collection, fields)) {
+      throw ArgumentError('planner action');
+    }
+    await _db.transaction((txn) async {
+      final latest = await _latest(
+        txn,
+        'SELECT MAX(created_at) AS latest FROM ${kind.collection} WHERE device_id = ?',
+        [deviceId],
+      );
+      await txn.insert(kind.collection, {
+        'action_uuid': const Uuid().v4(),
+        'device_id': deviceId,
+        'created_at': _after(
+          latest,
+          createdAt ?? DateTime.now().toUtc().millisecondsSinceEpoch,
+        ),
+        'kind': planKind,
+        if (kind == SyncKind.dayLog) 'date': date,
+        'data': jsonEncode(data),
+      });
+      await _settleWird(txn, kind, planKind, date);
+    });
+    _localChanges.add(null);
+  }
+
+  Future<List<Map<String, Object?>>> wirdValues(SyncKind kind) async {
+    if (!_isWird(kind)) throw ArgumentError('planner kind');
+    return [
+      for (final row in await _db.query(
+        _wirdProjection(kind),
+        orderBy: kind == SyncKind.plan ? 'kind' : 'date, kind',
+      ))
+        {
+          'kind': row['kind'],
+          if (kind == SyncKind.dayLog) 'date': row['date'],
+          'data': jsonDecode(row['data'] as String),
+        },
+    ];
+  }
+
+  static Future<void> _settleWird(
+    DatabaseExecutor txn,
+    SyncKind kind,
+    String planKind,
+    String? date,
+  ) async {
+    final daily = kind == SyncKind.dayLog;
+    final winner = (await txn.query(
+      kind.collection,
+      where: daily ? 'kind = ? AND date = ?' : 'kind = ?',
+      whereArgs: [planKind, if (daily) date],
+      orderBy: 'created_at DESC, action_uuid DESC',
+      limit: 1,
+    )).single;
+    await txn.insert(_wirdProjection(kind), {
+      'kind': planKind,
+      if (daily) 'date': date,
+      'data': winner['data'],
+      'last_action_uuid': winner['action_uuid'],
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
   @override
   Future<List<SyncRecord>> pendingUploads(
     SyncKind kind, {
     int limit = 200,
   }) async {
     switch (kind) {
+      case SyncKind.plan:
+      case SyncKind.dayLog:
+        return [
+          for (final row in await _db.rawQuery(
+            'SELECT * FROM ${kind.collection} a WHERE ${_notUploaded('a')} ORDER BY a.local_seq LIMIT ?',
+            [limit],
+          ))
+            _record(kind, row, {
+              'kind': row['kind'],
+              if (kind == SyncKind.dayLog) 'date': row['date'],
+              'data': jsonDecode(row['data'] as String),
+            }),
+        ];
       case SyncKind.word:
         final rows = await _db.rawQuery(
           'SELECT w.action_uuid, w.device_id, $_wordTime AS created_at, w.word_key, '
@@ -788,7 +907,7 @@ class SqliteRevealStore
   @override
   Future<int> pendingCount() async {
     var total = 0;
-    for (final table in ['word_actions', 'mark_actions', 'bookmark_actions']) {
+    for (final table in [for (final kind in SyncKind.values) kind.collection]) {
       total +=
           (await _db.rawQuery(
                 'SELECT COUNT(*) AS n FROM $table a WHERE ${_notUploaded('a')}',
@@ -804,6 +923,29 @@ class SqliteRevealStore
     SyncRecord record, {
     required int serverTime,
   }) async {
+    if (_isWird(record.kind)) {
+      await _db.transaction((txn) async {
+        await txn.insert('uploaded_actions', {
+          'action_uuid': record.uuid,
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+        await txn.update(
+          record.kind.collection,
+          {'created_at': serverTime},
+          where: 'action_uuid = ?',
+          whereArgs: [record.uuid],
+        );
+        await _settleWird(
+          txn,
+          record.kind,
+          record.fields['kind'] as String,
+          record.fields['date'] as String?,
+        );
+      });
+      if (serverTime != record.createdAt) {
+        _remoteChanges.add(const SyncChange({}, false, planner: true));
+      }
+      return;
+    }
     final adopt = serverTime != record.createdAt;
     final (states, marks, bookmarks) = await _db.transaction((txn) async {
       await txn.insert('uploaded_actions', {
@@ -815,6 +957,9 @@ class SqliteRevealStore
       if (!adopt) return (states, marks, bookmarks);
       final uuid = [record.uuid];
       switch (record.kind) {
+        case SyncKind.plan:
+        case SyncKind.dayLog:
+          throw StateError('handled above');
         case SyncKind.word:
           await txn.insert('word_action_times', {
             'action_uuid': record.uuid,
@@ -869,12 +1014,14 @@ class SqliteRevealStore
     List<SyncRecord> records, {
     Map<String, String?> metadata = const {},
   }) async {
+    var planner = false;
     final (words, marks, pages) = await _db.transaction((txn) async {
       final words = <String, bool>{};
       final marks = <String, Set<MarkKind>>{};
       final pages = <int>{};
       for (final record in records) {
         if (!await _insertRemote(txn, record, words, marks, pages)) continue;
+        planner = planner || _isWird(record.kind);
         await txn.insert('uploaded_actions', {
           'action_uuid': record.uuid,
         }, conflictAlgorithm: ConflictAlgorithm.ignore);
@@ -900,7 +1047,11 @@ class SqliteRevealStore
     marks.forEach(_applyMarks);
     _applyBookmarks(pages);
     _cacheSyncValues(metadata);
-    final change = SyncChange({...words.keys, ...marks.keys}, pages.isNotEmpty);
+    final change = SyncChange(
+      {...words.keys, ...marks.keys},
+      pages.isNotEmpty,
+      planner: planner,
+    );
     if (!change.isEmpty) _remoteChanges.add(change);
     return change;
   }
@@ -916,6 +1067,25 @@ class SqliteRevealStore
     final fields = record.fields;
     final base = {'action_uuid': record.uuid, 'device_id': record.device};
     switch (record.kind) {
+      case SyncKind.plan:
+      case SyncKind.dayLog:
+        if (!validWird(record.kind.collection, fields) ||
+            await _known(txn, record.kind.collection, record.uuid)) {
+          return false;
+        }
+        await txn.insert(record.kind.collection, {
+          ...base,
+          'created_at': record.createdAt,
+          'kind': fields['kind'],
+          if (record.kind == SyncKind.dayLog) 'date': fields['date'],
+          'data': jsonEncode(fields['data']),
+        });
+        await _settleWird(
+          txn,
+          record.kind,
+          fields['kind'] as String,
+          fields['date'] as String?,
+        );
       case SyncKind.word:
         final key = fields['word'], black = fields['black'];
         final counted = fields['counted'] == true;

@@ -58,7 +58,16 @@ class FakeLocal implements SyncLocal {
   }) async {
     applied.addAll(records);
     await saveSyncValues(metadata);
-    return SyncChange({for (final r in records) '${r.fields['word']}'}, false);
+    return SyncChange(
+      {
+        for (final r in records)
+          if (r.fields['word'] is String) r.fields['word'] as String,
+      },
+      records.any((r) => r.kind == SyncKind.bookmark),
+      planner: records.any(
+        (r) => r.kind == SyncKind.plan || r.kind == SyncKind.dayLog,
+      ),
+    );
   }
 
   final remote = StreamController<SyncChange>.broadcast();

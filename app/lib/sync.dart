@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'sync_local.dart';
+import 'wird_data.dart';
 
 const syncServer = String.fromEnvironment(
   'SYNC_URL',
@@ -196,9 +197,26 @@ class PocketBaseApi {
   static bool _samePayload(Map existing, Map<String, Object?> body) {
     for (final MapEntry(:key, :value) in body.entries) {
       if (key == 'created_at') continue;
-      if ((existing[key] ?? '') != (value ?? '')) return false;
+      if (!_sameValue(existing[key] ?? '', value ?? '')) return false;
     }
     return true;
+  }
+
+  static bool _sameValue(Object? a, Object? b) {
+    if (a is Map && b is Map) {
+      return a.length == b.length &&
+          a.keys.every(
+            (key) => b.containsKey(key) && _sameValue(a[key], b[key]),
+          );
+    }
+    if (a is List && b is List) {
+      if (a.length != b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (!_sameValue(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    return a == b;
   }
 
   Future<Map?> _find(String token, String collection, String uuid) async {
@@ -236,6 +254,16 @@ SyncRecord? parseRemote(SyncKind kind, Map item) {
   final uuid = item['uuid'], device = item['device'];
   final createdAt = item['created_at'];
   if (uuid is! String || device is! String || createdAt is! num) return null;
+  if (kind == SyncKind.plan || kind == SyncKind.dayLog) {
+    final fields = <String, Object?>{
+      'kind': item['kind'],
+      'data': item['data'],
+      if (kind == SyncKind.dayLog) 'date': item['date'],
+    };
+    return validWird(kind.collection, fields)
+        ? SyncRecord(kind, uuid, device, createdAt.toInt(), fields)
+        : null;
+  }
   final Map<String, Object?> fields = switch (kind) {
     SyncKind.word => {
       'word': item['word'],
@@ -248,6 +276,7 @@ SyncRecord? parseRemote(SyncKind kind, Map item) {
       'style': item['style'] ?? '',
       'color': item['color'] ?? '',
     },
+    SyncKind.plan || SyncKind.dayLog => throw StateError('handled above'),
     SyncKind.bookmark => {
       'page': item['page'] is num ? (item['page'] as num).toInt() : null,
       'saved': item['saved'] == true,

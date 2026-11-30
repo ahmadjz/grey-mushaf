@@ -1,4 +1,3 @@
-"""Regenerate all brand and launcher icons locally from the SVG master."""
 from math import hypot
 from pathlib import Path
 import re

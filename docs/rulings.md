@@ -419,6 +419,32 @@ Revealed words are weak spots and stay black, so over time the owner remembers w
 95. **Settings ends with the developer line from Sohba:** "تم التطوير من قبل أحمد جمعة زبادنة ·
     ahmadjz.tech". Tapping it opens https://ahmadjz.tech in the browser.
 
+## R96–R105 (2026-11-30, owner): review and memorization plan
+
+96. **مراجعة plan.** The owner enters the memorized page ranges (for example 1–404 and 515–537),
+    pages per day (for example 10) and days per week (for example 5). The days are flexible: any N
+    days in the week count. Every day the app shows "from page A to page B", skipping pages that are
+    not memorized and wrapping back to the first range after the last.
+97. **Logging what was read.** The owner logs how far they actually read. The log is pre-filled with
+    today's target and can be less or more.
+98. **Short and missed days.** The next day starts where the owner actually stopped. A missed day
+    piles nothing up; the plan simply continues.
+99. **حفظ جديد plan.** The owner enters the ranges to memorize (for example 405–514 and 538–604) and
+    the daily amount: one page, half a page, a quarter page, one ayah or two ayahs. The app shows
+    today's portion; tapping it opens the reader on that page with the portion shaded, as search does.
+100. **Half and quarter pages end at an ayah end,** the one nearest the exact half or quarter, never
+     in the middle of an ayah.
+101. **مراجعة المحفوظ الجديد.** Alongside new memorization the app shows the last N memorized pages to
+     read (N set by the owner, for example 10), not counting today's new portion. On the first day
+     there is nothing; the window grows to N pages and then moves forward with each memorized page.
+102. **A newly memorized page joins the big مراجعة only when it leaves the recent window,** so no page
+     is read twice on the same day.
+103. **Plans and logs sync to the account** through the server, like words, marks and bookmarks, so
+     the phone, Boox and web share them.
+104. **Statistics page,** like the habit tracker's dashboard: streaks, completion per week, pages
+     reviewed, completed review cycles (ختمات) and memorization progress.
+105. **No reminders or notifications for now.** They may be added later.
+
 ## Phases
 
 0. **Feasibility spike:** get the 1441 word data (QUL V4 layout plus words, and fonts if they can be

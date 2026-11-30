@@ -28,3 +28,12 @@ Sessions: exploration writer Sol thread 01a22b73 (now SOFT, rotated for implemen
 (Explore agent). Reports: `2026-11-30-wird-plan-{writer,sonnet}-exploration.md`, `…-reconciliation.md`.
 
 Next action: ask the owner R106+, commit rulings, open new Sol writer thread with handoff.
+
+## Phase B UI (completed 2026-11-30)
+
+UI/test commit ccbec95. Arabic RTL tabs, logging, plan validation, remote refresh and inclusive
+reader range shading implemented. Full gate: analyze exit 0; heavy flutter test --concurrency=2
+exit 0, 243 passed. P6 Medium_Phone write/read exit 0 with different processes (7628 → 7789),
+state survived and dedicated database cleaned. Two 720px screenshot previews saved.
+Evidence, initial failures, corrected drive flags and all local action identifiers:
+`2026-11-30-wird-plan-phase-b.md`. P7 and the two external reviews remain pending.

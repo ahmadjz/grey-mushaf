@@ -72,6 +72,7 @@ Future<void> main() async {
     });
     runApp(
       MaterialApp(
+        title: 'مصحف التثبيت · Thabit Mushaf',
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
           colorScheme: ColorScheme.fromSeed(seedColor: Colors.grey),
@@ -82,6 +83,7 @@ Future<void> main() async {
   } catch (error) {
     runApp(
       MaterialApp(
+        title: 'مصحف التثبيت · Thabit Mushaf',
         home: Scaffold(body: Center(child: Text('Cannot open reader: $error'))),
       ),
     );

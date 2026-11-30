@@ -1,5 +1,5 @@
 name: greymushaf
-description: Personal offline mushaf feasibility spike.
+description: Thabit Mushaf, a grey-text Quran memorization reader with words revealed by touch.
 publish_to: none
 version: 0.1.0+1
 environment:

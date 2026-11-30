@@ -1,11 +1,11 @@
 {
-    "name": "Grey mushaf",
-    "short_name": "Grey mushaf",
+    "name": "مصحف التثبيت · Thabit Mushaf",
+    "short_name": "مصحف التثبيت",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#FFFFFF",
     "theme_color": "#747474",
-    "description": "Grey mushaf",
+    "description": "Thabit Mushaf, a grey-text Quran memorization reader.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

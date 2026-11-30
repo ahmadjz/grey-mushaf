@@ -12,7 +12,7 @@ onRecordValidate((e) => {
     valid = Array.isArray(d.ranges) && d.ranges.length > 0 && d.ranges.every((a) => Array.isArray(a) && a.length === 2 && page(a[0]) && page(a[1]) && a[0] <= a[1]);
     valid = valid && (kind === "review"
       ? integer(d.amount, 1, 604) && integer(d.days, 1, 7)
-      : kind === "hifz" && ["page", "half", "quarter", "ayah", "twoAyahs"].includes(d.unit) && integer(d.recent, 0, 604));
+      : kind === "hifz" && ["page", "half", "quarter", "ayah", "twoAyahs"].includes(d.unit) && integer(d.recent, 0, 604) && (!("days" in d) || integer(d.days, 1, 7)));
   } else if (valid) {
     const date = r.getString("date");
     const parsed = new Date(date);

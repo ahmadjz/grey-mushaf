@@ -398,3 +398,13 @@ def test_planner_payload_validation(server, collection, kind, data, date):
     if date:
         body['date'] = date
     assert call(base, 'POST', f'/api/collections/{collection}/records', body, mine)[0] == 400
+
+
+@pytest.mark.parametrize('days', [None, 0, 8, 1.5, '5', True])
+def test_hifz_rejects_invalid_days(server, days):
+    base, admin = server
+    me, mine = sign_up(base, admin)
+    body = {'user': me, 'uuid': str(uuid.uuid4()), 'device': str(uuid.uuid4()),
+            'created_at': 1000, 'kind': 'hifz',
+            'data': {'ranges': [[1, 10]], 'unit': 'half', 'recent': 10, 'days': days}}
+    assert call(base, 'POST', '/api/collections/plan_actions/records', body, mine)[0] == 400

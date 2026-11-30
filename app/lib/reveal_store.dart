@@ -772,8 +772,9 @@ class SqliteRevealStore
     await _db.transaction((txn) async {
       final latest = await _latest(
         txn,
-        'SELECT MAX(created_at) AS latest FROM ${kind.collection} WHERE device_id = ?',
-        [deviceId],
+        'SELECT MAX(created_at) AS latest FROM ${kind.collection} '
+        'WHERE device_id = ? OR (kind = ?${kind == SyncKind.dayLog ? ' AND date = ?' : ''})',
+        [deviceId, planKind, if (kind == SyncKind.dayLog) date],
       );
       await txn.insert(kind.collection, {
         'action_uuid': const Uuid().v4(),

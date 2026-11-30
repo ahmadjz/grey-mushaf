@@ -23,6 +23,59 @@ const settings = {
 };
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets(
+    'skewed-clock corrections outrank pulled same-key planner actions',
+    (tester) async {
+      final store = await SqliteRevealStore.open(
+        databasePath: await fresh('wird-skew.db'),
+      );
+      try {
+        await store.applyRemote([
+          const SyncRecord(SyncKind.plan, 'skew-plan', 'ahead', 5000, {
+            'kind': 'review',
+            'data': settings,
+          }),
+          const SyncRecord(SyncKind.dayLog, 'skew-log', 'ahead', 6000, {
+            'kind': 'review',
+            'date': '2026-11-30',
+            'data': {
+              'pages': [1, 2],
+            },
+          }),
+        ]);
+        await store.saveWird(SyncKind.plan, 'review', {
+          ...settings,
+          'amount': 3,
+        }, createdAt: 100);
+        await store.saveWird(
+          SyncKind.dayLog,
+          'review',
+          {
+            'pages': [1],
+          },
+          date: '2026-11-30',
+          createdAt: 100,
+        );
+        expect((await store.wirdValues(SyncKind.plan)).single['data'], {
+          ...settings,
+          'amount': 3,
+        });
+        expect((await store.wirdValues(SyncKind.dayLog)).single['data'], {
+          'pages': [1],
+        });
+        expect(
+          (await store.pendingUploads(SyncKind.plan)).single.createdAt,
+          greaterThan(5000),
+        );
+        expect(
+          (await store.pendingUploads(SyncKind.dayLog)).single.createdAt,
+          greaterThan(6000),
+        );
+      } finally {
+        await store.close();
+      }
+    },
+  );
   testWidgets('v5 upgrade preserves v4 rows; fresh schema equals upgraded', (
     tester,
   ) async {

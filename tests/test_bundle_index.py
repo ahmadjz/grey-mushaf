@@ -84,3 +84,21 @@ def test_write_outputs_both_files(tmp_path, source, monkeypatch):
     module.write(src, imlaei, output, page_count=4)
     assert json.loads((output / 'index.json').read_text())['pages'][0] == [1, 1]
     assert json.loads((output / 'search.json').read_text(encoding='utf-8'))[0][3] == 'بسم الله'
+
+
+def test_compact_planner_preserves_every_layout_word_and_crossing_ayah(source):
+    src, _ = source
+    rows = module.build_planner(src, page_count=4)
+    assert rows == [[page, location] for page, ids in [(1, range(1, 6)), (2, range(6, 8)),
+                                                    (3, range(8, 10)), (4, range(10, 12))]
+                    for i, location, _ in WORDS if i in ids]
+    assert [r for r in rows if r[1].startswith('2:2:')] == [
+        [3, '2:2:1'], [3, '2:2:2'], [4, '2:2:3'], [4, '2:2:4']]
+
+
+def test_write_outputs_compact_planner(tmp_path, source, monkeypatch):
+    src, _ = source
+    monkeypatch.setattr(module, 'ROOT', tmp_path)
+    output = tmp_path / 'app/assets/index'
+    module.write(src, None, output, page_count=4)
+    assert json.loads((output / 'planner.json').read_text()) == module.build_planner(src, 4)

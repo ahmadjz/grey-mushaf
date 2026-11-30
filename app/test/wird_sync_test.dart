@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:greymushaf/wird_data.dart';
 import 'package:greymushaf/sync.dart';
 import 'package:greymushaf/sync_local.dart';
 import 'package:http/testing.dart';
@@ -6,6 +7,24 @@ import 'package:http/testing.dart';
 import 'sync_fakes.dart';
 
 void main() {
+  test('hifz days are optional for legacy plans but otherwise integer 1–7', () {
+    final data = <String, Object?>{
+      'ranges': [
+        [1, 10],
+      ],
+      'unit': 'half',
+      'recent': 10,
+    };
+    bool valid(Map<String, Object?> d) =>
+        validWird('plan_actions', {'kind': 'hifz', 'data': d});
+    expect(valid(data), isTrue);
+    for (final days in [1, 7]) {
+      expect(valid({...data, 'days': days}), isTrue);
+    }
+    for (final days in [null, 0, 8, 1.5, '5', true]) {
+      expect(valid({...data, 'days': days}), isFalse, reason: '$days');
+    }
+  });
   test(
     'planner edits upload and pull with separate cursors and change flag',
     () async {

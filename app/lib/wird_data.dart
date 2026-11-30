@@ -34,7 +34,8 @@ bool validWird(String collection, Map<String, Object?> fields) {
               'ayah',
               'twoAyahs',
             ].contains(data['unit']) &&
-            integer(data['recent'], 0, 604),
+            integer(data['recent'], 0, 604) &&
+            (!data.containsKey('days') || integer(data['days'], 1, 7)),
       _ => false,
     };
   }

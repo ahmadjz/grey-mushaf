@@ -379,14 +379,11 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
 
   Future<QuranWords> _loadWirdWords() async {
     if (widget.loadWird != null) return widget.loadWird!();
-    final words = <PlannerWord>[];
-    for (var page = 1; page <= 604; page++) {
-      final data = jsonDecode(
-        await rootBundle.loadString('assets/mushaf/$page.json', cache: false),
-      ) as Map<String, dynamic>;
-      words.addAll(QuranWords.page(data));
-    }
-    return QuranWords(words);
+    return QuranWords.fromCompact(
+      jsonDecode(
+        await rootBundle.loadString('assets/index/planner.json', cache: false),
+      ) as List,
+    );
   }
 
   Future<void> _openWird() async {

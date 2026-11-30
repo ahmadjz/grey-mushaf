@@ -49,8 +49,19 @@ class QuranWords {
   QuranWords(List<PlannerWord> words) : words = List.unmodifiable(words) {
     for (var i = 0; i < words.length; i++) {
       indices[words[i].location] = i;
+      final page = words[i].page;
+      pageWordCounts[page] = (pageWordCounts[page] ?? 0) + 1;
+      pageFirst.putIfAbsent(page, () => i);
+      pageLast[page] = i;
     }
   }
+  factory QuranWords.fromCompact(List rows) => QuranWords([
+    for (final row in rows)
+      PlannerWord((row as List)[0] as int, row[1] as String),
+  ]);
+  final pageWordCounts = <int, int>{};
+  final pageFirst = <int, int>{};
+  final pageLast = <int, int>{};
   final List<PlannerWord> words;
   final indices = <String, int>{};
   static List<PlannerWord> page(Map<String, dynamic> json) => [
@@ -104,6 +115,12 @@ class ReviewPortion {
   final List<int> pages;
 }
 
+class ReviewWeek {
+  const ReviewWeek(this.first, this.pages);
+  final DateTime first;
+  final int pages;
+}
+
 class WirdStats {
   WirdStats(
     this.thisWeek,
@@ -112,8 +129,10 @@ class WirdStats {
     this.reviewCycles,
     this.memorizedPages,
     this.hifzPages,
-    this.recentDays,
-  );
+    this.recentDays, {
+    this.hifzThisWeek = 0,
+  });
+  final int hifzThisWeek;
   final int thisWeek,
       weekStreak,
       pagesReviewed,
@@ -152,7 +171,7 @@ class WirdPlanner {
     var start = pages.indexWhere((p) => p > end);
     if (start < 0) start = 0;
     return ReviewPortion([
-      for (var i = 0; i < plan.pagesPerDay; i++)
+      for (var i = 0; i < plan.pagesPerDay && i < pages.length; i++)
         pages[(start + i) % pages.length],
     ]);
   }
@@ -170,22 +189,24 @@ class WirdPlanner {
         ? -1
         : quran.index(completed.last.portion!.end);
     final allowed = rangePages(plan.ranges).toSet();
+    final covered = _progress(logs).covered;
+    bool pending(int i) =>
+        allowed.contains(quran.words[i].page) && !covered.contains(i);
     var start = after + 1;
-    while (start < quran.words.length &&
-        !allowed.contains(quran.words[start].page)) {
+    while (start < quran.words.length && !pending(start)) {
       start++;
+    }
+    if (start == quran.words.length) {
+      start = 0;
+      while (start < quran.words.length && !pending(start)) {
+        start++;
+      }
     }
     if (start == quran.words.length) return null;
     final words = quran.words;
     final page = words[start].page;
-    var pageEnd = start;
-    while (pageEnd + 1 < words.length && words[pageEnd + 1].page == page) {
-      pageEnd++;
-    }
-    var pageStart = start;
-    while (pageStart > 0 && words[pageStart - 1].page == page) {
-      pageStart--;
-    }
+    final pageEnd = quran.pageLast[page]!;
+    final pageStart = quran.pageFirst[page]!;
     int ayahEnd(int i) {
       while (i + 1 < words.length && words[i + 1].ayah == words[i].ayah) {
         i++;
@@ -217,47 +238,36 @@ class WirdPlanner {
     return Portion(words[start].location, words[end].location);
   }
 
-  Set<int> _memorized(List<DayLog> logs, {bool beforeToday = false}) {
-    final covered = <int>{};
+  // Each word contributes at most once, even when corrected logs overlap.
+  // Page counts are built once by QuranWords, not on every historical prefix.
+  ({Set<int> covered, Set<int> memorized, List<int> order}) _progress(
+    List<DayLog> logs,
+  ) {
+    final covered = <int>{}, memorized = <int>{};
+    final counts = <int, int>{};
+    final order = <int>[];
     final today = localDate(now());
     for (final log in _logs(logs)) {
-      if (log.kind != 'hifz' ||
-          log.portion == null ||
-          (beforeToday && log.date == today)) {
-        continue;
+      if (log.kind != 'hifz' || log.portion == null) continue;
+      final newly = <int>[];
+      final end = quran.index(log.portion!.end);
+      for (var i = quran.index(log.portion!.start); i <= end; i++) {
+        if (!covered.add(i)) continue;
+        final page = quran.words[i].page;
+        final count = (counts[page] ?? 0) + 1;
+        counts[page] = count;
+        if (count == quran.pageWordCounts[page]) {
+          memorized.add(page);
+          if (log.date != today) newly.add(page);
+        }
       }
-      for (
-        var i = quran.index(log.portion!.start);
-        i <= quran.index(log.portion!.end);
-        i++
-      ) {
-        covered.add(i);
-      }
+      newly.sort();
+      order.addAll(newly);
     }
-    final pages = <int, List<int>>{};
-    for (var i = 0; i < quran.words.length; i++) {
-      (pages[quran.words[i].page] ??= []).add(i);
-    }
-    return {
-      for (final e in pages.entries)
-        if (e.value.every(covered.contains)) e.key,
-    };
+    return (covered: covered, memorized: memorized, order: order);
   }
 
-  List<int> _completionOrder(List<DayLog> logs) {
-    final order = <int>[];
-    final seen = <int>{};
-    final prior = <DayLog>[];
-    for (final log in _logs(
-      logs,
-    ).where((l) => l.kind == 'hifz' && l.date != localDate(now()))) {
-      prior.add(log);
-      final newly = _memorized(prior).difference(seen).toList()..sort();
-      order.addAll(newly);
-      seen.addAll(newly);
-    }
-    return order;
-  }
+  List<int> _completionOrder(List<DayLog> logs) => _progress(logs).order;
 
   List<int> recent(HifzPlan plan, List<DayLog> logs) {
     final order = _completionOrder(logs);
@@ -281,6 +291,26 @@ class WirdPlanner {
           order.length > plan.recentPages ? order.length - plan.recentPages : 0,
         )
         .toList();
+  }
+
+  List<ReviewWeek> weeklyReviewed(List<DayLog> logs, {int count = 8}) {
+    final week = _week(now());
+    final totals = <String, int>{};
+    for (final log in _logs(logs)) {
+      if (log.kind != 'review') continue;
+      final key = localDate(_week(DateTime.parse(log.date)));
+      totals[key] = (totals[key] ?? 0) + log.pages.length;
+    }
+    return [
+      for (var i = 0; i < count; i++)
+        ReviewWeek(
+          DateTime(week.year, week.month, week.day - i * 7),
+          totals[localDate(
+                DateTime(week.year, week.month, week.day - i * 7),
+              )] ??
+              0,
+        ),
+    ];
   }
 
   WirdStats stats(
@@ -322,7 +352,7 @@ class WirdPlanner {
       streak++;
       week = DateTime(week.year, week.month, week.day - 7);
     }
-    final memorized = _memorized(logs);
+    final memorized = _progress(logs).memorized;
     return WirdStats(
       thisWeek,
       streak,
@@ -331,6 +361,16 @@ class WirdPlanner {
       memorized.length,
       hifzPlan == null ? 0 : rangePages(hifzPlan.ranges).length,
       recentDays,
+      hifzThisWeek: entries
+          .where(
+            (l) =>
+                l.kind == 'hifz' &&
+                l.done &&
+                _week(DateTime.parse(l.date)) == current,
+          )
+          .map((l) => l.date)
+          .toSet()
+          .length,
     );
   }
 }

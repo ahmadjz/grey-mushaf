@@ -54,6 +54,29 @@ def build_index(source: Path, page_count: int = 604) -> dict:
     return {'surahs': surahs, 'pages': [list(page_starts[p]) for p in range(1, page_count + 1)]}
 
 
+def build_planner(source: Path, page_count: int = 604) -> list:
+    """Only page and stable word location; no outlines, glyphs or font metrics."""
+    with _read_only(source / LAYOUT) as layout, _read_only(source / WORDS) as words:
+        locations = dict(words.execute('SELECT id, location FROM words'))
+        rows = layout.execute(
+            "SELECT page_number, first_word_id, last_word_id FROM pages "
+            "WHERE line_type = 'ayah' ORDER BY page_number, line_number").fetchall()
+    result = []
+    pages = set()
+    for page, first, last in rows:
+        if not 1 <= page <= page_count:
+            continue
+        for word in range(int(first), int(last) + 1):
+            if word not in locations:
+                raise ValueError(f'Unknown word {word} on page {page}')
+            result.append([page, locations[word]])
+            pages.add(page)
+    for page in range(1, page_count + 1):
+        if page not in pages:
+            raise ValueError(f'No ayah words on page {page}')
+    return result
+
+
 def build_search(imlaei: Path, index: dict) -> list:
     texts: dict[tuple[int, int], list[str]] = {}
     with _read_only(imlaei) as db:
@@ -76,8 +99,10 @@ def write(source: Path, imlaei: Path | None, output: Path, page_count: int = 604
     if '..' in output.parts or output.absolute() != allowed:
         raise ValueError(f'Output must be {allowed}')
     index = build_index(source, page_count)
+    planner = build_planner(source, page_count)
     search = build_search(imlaei, index) if imlaei else None
     output.mkdir(parents=True, exist_ok=True)
+    (output / 'planner.json').write_text(json.dumps(planner, separators=(',', ':')))
     (output / 'index.json').write_text(json.dumps(index, separators=(',', ':')))
     if search is not None:
         (output / 'search.json').write_text(

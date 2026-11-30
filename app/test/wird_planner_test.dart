@@ -13,6 +13,89 @@ void main() {
   final quran = QuranWords([
     for (final p in [1, 2, 3, 48, 49, 50]) ...page(p),
   ]);
+  test('compact index reconstructs exact ordered word locations', () {
+    final compact = QuranWords.fromCompact([
+      [1, '1:1:1'],
+      [1, '1:1:2'],
+      [2, '1:1:3'],
+    ]);
+    expect(compact.pages(const Portion('1:1:1', '1:1:3')), [1, 2]);
+    expect(compact.words[1].location, '1:1:2');
+  });
+  test('weekly buckets use Saturday calendar midnights across DST', () {
+    final p = WirdPlanner(quran, now: () => DateTime(2026, 3, 14));
+    final weeks = p.weeklyReviewed([
+      DayLog.review('2026-03-06', [1]),
+      DayLog.review('2026-03-07', [1, 2]),
+    ]);
+    expect(localDate(weeks[1].first), '2026-03-07');
+    expect(weeks[1].first.hour, 0);
+    expect(weeks[1].pages, 2);
+  });
+  test('review caps the target at available distinct pages', () {
+    expect(
+      WirdPlanner(
+        quran,
+        now: () => today,
+      ).review(ReviewPlan([PageRange(1, 2)], 10, 5), []).pages,
+      [1, 2],
+    );
+  });
+  test('R113 wraps to unmemorized words behind the pointer and completes only after all words', () {
+    final p = WirdPlanner(quran, now: () => today);
+    final plan = HifzPlan([PageRange(1, 2)], HifzUnit.page, 10);
+    final logs = [
+      DayLog.hifz(
+        '2026-11-28',
+        Portion(page(2).first.location, page(2).last.location),
+      ),
+    ];
+    expect(p.nextHifz(plan, logs)!.start, page(1).first.location);
+    logs.add(
+      DayLog.hifz(
+        '2026-11-29',
+        Portion(page(1).first.location, page(1).last.location),
+      ),
+    );
+    expect(p.nextHifz(plan, logs), isNull);
+    final partial = [
+      DayLog.hifz(
+        '2026-11-28',
+        Portion(page(1)[3].location, page(2).last.location),
+      ),
+    ];
+    expect(p.nextHifz(plan, partial)!.start, page(1).first.location);
+  });
+  test('1200 half-page logs compute recent, promotion and statistics under one second', () {
+    final words = QuranWords([
+      for (var page = 1; page <= 600; page++)
+        for (var word = 1; word <= 120; word++)
+          PlannerWord(
+            page,
+            '${(page - 1) ~/ 6 + 1}:${(page - 1) % 6 * 2 + (word <= 60 ? 1 : 2)}:${(word - 1) % 60 + 1}',
+          ),
+    ]);
+    final logs = [
+      for (var i = 0; i < 1200; i++)
+        DayLog.hifz(
+          localDate(DateTime(2020, 1, 1 + i)),
+          Portion(
+            words.words[i * 60].location,
+            words.words[i * 60 + 59].location,
+          ),
+        ),
+    ];
+    final p = WirdPlanner(words, now: () => DateTime(2026, 11, 30));
+    final plan = HifzPlan([PageRange(1, 600)], HifzUnit.half, 10);
+    final watch = Stopwatch()..start();
+    expect(p.recent(plan, logs), List.generate(10, (i) => 591 + i));
+    expect(p.promoted(plan, logs).length, 590);
+    expect(p.stats(null, plan, logs).memorizedPages, 600);
+    watch.stop();
+    // ignore: avoid_print
+    print('WIRD_1200_LOGS_MS=${watch.elapsedMilliseconds}');
+    expect(watch.elapsedMilliseconds, lessThan(1000));
+  });
   test(
     'review skips gaps, wraps, follows actual end and ignores missed days',
     () {

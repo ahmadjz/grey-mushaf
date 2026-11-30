@@ -19,4 +19,6 @@ onRecordCreate(
   "word_actions",
   "mark_actions",
   "bookmark_actions",
+  "plan_actions",
+  "day_log_actions",
 );

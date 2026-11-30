@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import shutil
 import subprocess
 import time
 import urllib.error
@@ -29,7 +30,16 @@ def call(base, method, path, body=None, token=None):
     try:
         with urllib.request.urlopen(request) as response:
             raw = response.read()
-            return response.status, json.loads(raw) if raw else None
+            result = json.loads(raw) if raw else None
+            proof = os.environ.get('PROOF_IDENTIFIERS')
+            if proof and method == 'POST' and isinstance(result, dict):
+                identifier = result.get('id') or result.get('record', {}).get('id')
+                if identifier:
+                    with open(proof, 'a') as log:
+                        log.write(json.dumps({'endpoint': path, 'id': identifier,
+                                              'uuid': result.get('uuid'),
+                                              'cleanup': 'temporary PocketBase data directory removed after server stops'}) + '\n')
+            return response.status, result
     except urllib.error.HTTPError as error:
         raw = error.read()
         return error.code, json.loads(raw) if raw else None
@@ -71,6 +81,8 @@ def server(tmp_path_factory):
     assert settings['rateLimits']['enabled'] is True
     labels = {rule['label']: rule['maxRequests'] for rule in settings['rateLimits']['rules']}
     assert labels['word_actions:create'] == 300
+    assert labels['plan_actions:create'] == 300
+    assert labels['day_log_actions:create'] == 300
     assert '*:auth' in labels
     assert settings['meta']['appURL'] == 'https://mushaf.ahmadjz.tech'
     assert settings['batch']['enabled'] is False
@@ -79,6 +91,8 @@ def server(tmp_path_factory):
     yield base, auth['token']
     process.terminate()
     process.wait()
+    shutil.rmtree(data)
+    shutil.rmtree(web)
 
 
 def sign_up(base, admin, verified=True):
@@ -331,3 +345,56 @@ def test_the_cookie_ends_when_the_token_does(server):
     _, token = sign_up(base, admin)
     cookie = session_cookie(fetch(base, 'POST', '/api/mushaf/session', token=token)[1])
     assert 0 < int(cookie['max-age']) <= 604800
+
+
+@pytest.mark.parametrize('collection,kind,data,date', [
+    ('plan_actions', 'review', {'ranges': [[1, 10]], 'amount': 2, 'days': 5}, None),
+    ('plan_actions', 'hifz', {'ranges': [[11, 20]], 'unit': 'half', 'recent': 10}, None),
+    ('day_log_actions', 'review', {'pages': [1, 2]}, '2026-11-30'),
+    ('day_log_actions', 'hifz', {'start': '2:1:1', 'end': '2:2:5'}, '2026-11-30'),
+    ('day_log_actions', 'recent', {'done': True}, '2026-11-30'),
+])
+def test_planner_actions_owner_only_immutable_and_sequenced(server, collection, kind, data, date):
+    base, admin = server
+    me, mine = sign_up(base, admin)
+    other, theirs = sign_up(base, admin)
+    path = f'/api/collections/{collection}/records'
+    body = {'user': me, 'uuid': str(uuid.uuid4()), 'device': str(uuid.uuid4()),
+            'created_at': 9999999999999, 'kind': kind, 'data': data}
+    if date:
+        body['date'] = date
+    status, record = call(base, 'POST', path, body, mine)
+    assert status == 200, record
+    assert record['seq'] == 1 and record['created_at'] < body['created_at']
+    assert call(base, 'POST', path, body, mine)[0] == 400
+    body['uuid'] = str(uuid.uuid4())
+    assert call(base, 'POST', path, body, mine)[1]['seq'] == 2
+    assert call(base, 'GET', path, None, theirs)[1]['items'] == []
+    assert call(base, 'GET', f'{path}/{record["id"]}', None, theirs)[0] == 404
+    assert call(base, 'GET', path)[1]['items'] == []
+    assert call(base, 'POST', path, body, theirs)[0] in (400, 403)
+    assert call(base, 'POST', path, body)[0] in (400, 403)
+    assert call(base, 'PATCH', f'{path}/{record["id"]}', {'data': {}}, mine)[0] in (403, 404)
+    assert call(base, 'DELETE', f'{path}/{record["id"]}', None, mine)[0] in (403, 404)
+    body.update(uuid=str(uuid.uuid4()), kind='invalid')
+    assert call(base, 'POST', path, body, mine)[0] == 400
+
+
+@pytest.mark.parametrize('collection,kind,data,date', [
+    ('plan_actions', 'review', {}, None),
+    ('plan_actions', 'review', {'ranges': [[10, 1]], 'amount': 2, 'days': 5}, None),
+    ('plan_actions', 'review', {'ranges': [[1, 10]], 'amount': 0, 'days': 5}, None),
+    ('plan_actions', 'hifz', {'ranges': [[1, 10]], 'unit': 'bad', 'recent': 1}, None),
+    ('day_log_actions', 'recent', {'done': True}, '2026-02-30'),
+    ('day_log_actions', 'recent', {'done': 1}, '2026-11-30'),
+    ('day_log_actions', 'review', {'pages': [605]}, '2026-11-30'),
+    ('day_log_actions', 'hifz', {'start': '2:3:1', 'end': '2:2:1'}, '2026-11-30'),
+])
+def test_planner_payload_validation(server, collection, kind, data, date):
+    base, admin = server
+    me, mine = sign_up(base, admin)
+    body = {'user': me, 'uuid': str(uuid.uuid4()), 'device': str(uuid.uuid4()),
+            'created_at': 1000, 'kind': kind, 'data': data}
+    if date:
+        body['date'] = date
+    assert call(base, 'POST', f'/api/collections/{collection}/records', body, mine)[0] == 400

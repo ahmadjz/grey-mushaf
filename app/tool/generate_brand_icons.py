@@ -24,7 +24,6 @@ with tempfile.TemporaryDirectory() as temporary:
 
 app = brand.parents[1]
 subprocess.run(['dart', 'run', 'flutter_launcher_icons'], cwd=app, check=True)
-# Keep the complete book inside the central maskable safe zone.
 for size in (192, 512):
     subprocess.run(['magick', str(brand / 'icon.png'), '-resize', '82%',
                     '-background', 'white', '-gravity', 'center', '-extent', '1024x1024',

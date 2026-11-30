@@ -1,5 +1,3 @@
-# Regenerate everything: python3 tool/generate_brand_icons.py
-# Resolve dependencies first with flutter pub get --offline.
 flutter_launcher_icons:
   android: true
   ios: false

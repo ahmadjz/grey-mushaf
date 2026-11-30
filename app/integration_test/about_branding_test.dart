@@ -2,14 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:greymushaf/main.dart';
 import 'package:greymushaf/mushaf_bundle.dart';
+import 'package:greymushaf/settings_about.dart';
 import 'package:integration_test/integration_test.dart';
 
 import '../test/memory_reveal_store.dart';
+import '../test/reader_chrome_test.dart' show TestSettings;
 import '../test/word_target.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  testWidgets('Settings branding and real external website launch', (
+  testWidgets('Dark Settings branding and real external website launch', (
     tester,
   ) async {
     final bundle = await MushafBundle.open();
@@ -20,6 +22,7 @@ void main() {
           pages: bundle.pages,
           bundle: bundle,
           store: MemoryRevealStore(),
+          settings: TestSettings()..darkMode = true,
         ),
       ),
     );
@@ -31,7 +34,15 @@ void main() {
     expect(find.text('مصحف التثبيت').hitTestable(), findsOneWidget);
     expect(find.text('Thabit Mushaf').hitTestable(), findsOneWidget);
     expect(find.text('ahmadjz.tech').hitTestable(), findsOneWidget);
-    debugPrint('ABOUT_SHOT ready');
+    expect(Theme.of(tester.element(link)).brightness, Brightness.dark);
+    expect(
+      find.descendant(
+        of: find.byType(SettingsAbout),
+        matching: find.byType(ColorFiltered),
+      ),
+      findsOneWidget,
+    );
+    debugPrint('ABOUT_DARK_SHOT ready');
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(seconds: 15)),
     );
@@ -43,7 +54,7 @@ void main() {
     expect(find.text('Could not open website'), findsNothing);
     binding.reportData = {
       'assertions': [
-        'About names and developer link visible',
+        'Dark About names, transparent inverted icon and developer link visible',
         'real launcher returned without failure',
       ],
       'cleanup': 'in-memory reveal store; no accounts, tokens or database records created',

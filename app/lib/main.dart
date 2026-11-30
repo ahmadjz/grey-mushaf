@@ -1,5 +1,4 @@
 import 'dart:async';
-
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -13,7 +12,6 @@ import 'package:sqflite/sqflite.dart' show databaseFactory;
 import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
 import 'account_screen.dart';
-import 'settings_about.dart';
 import 'bookmarks.dart';
 import 'flat_ink.dart';
 import 'page_ink.dart';
@@ -27,6 +25,7 @@ import 'quick_jump.dart';
 import 'quran_index.dart';
 import 'reveal_store.dart';
 import 'search_screen.dart';
+import 'settings_about.dart';
 import 'sync.dart';
 import 'sync_local.dart';
 import 'reader_settings.dart';
@@ -742,10 +741,11 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                               ],
                             ),
                           ),
-                          if (widget.websiteLauncher case final launcher?)
-                            SettingsAbout(launcher: launcher)
-                          else
-                            const SettingsAbout(),
+                          SettingsAbout(
+                            launcher:
+                                widget.websiteLauncher ??
+                                defaultWebsiteLauncher,
+                          ),
                         ],
                       ),
                     ),

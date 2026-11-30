@@ -1,18 +1,17 @@
 import 'dart:ui' as ui;
 
-import 'package:url_launcher/url_launcher.dart';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:greymushaf/flat_ink.dart';
-import 'package:greymushaf/sync.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:greymushaf/flat_ink.dart';
 import 'package:greymushaf/main.dart';
+import 'package:greymushaf/sync.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'memory_reveal_store.dart';
 import 'reader_chrome_test.dart' show TestSettings;
-import 'word_target.dart';
 import 'sync_fakes.dart';
+import 'word_target.dart';
 
 void main() {
   late List<Map<String, dynamic>> pages;
@@ -63,6 +62,63 @@ void main() {
     expect(
       tester.getTopLeft(link).dy,
       greaterThan(tester.getBottomLeft(find.text('Thabit Mushaf')).dy),
+    );
+  });
+  for (final throws in [false, true]) {
+    testWidgets('Website launch failure shows SnackBar throws=$throws', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Reader(
+            pages: pages,
+            store: MemoryRevealStore(),
+            websiteLauncher: (_, _) async {
+              if (throws) throw StateError('No browser');
+              return false;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await openMenuItem(tester, 'Settings');
+      final link = find.byKey(const ValueKey('developer-link'));
+      await tester.ensureVisible(link);
+      await tester.pumpAndSettle();
+      await tester.tap(link);
+      await tester.pumpAndSettle();
+      expect(
+        find.widgetWithText(SnackBar, 'Could not open website'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+  testWidgets('Dark About icon uses transparent artwork with inverted ink', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Reader(
+          pages: pages,
+          store: MemoryRevealStore(),
+          settings: TestSettings()..darkMode = true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await openMenuItem(tester, 'Settings');
+    final icon = find.byWidgetPredicate(
+      (widget) =>
+          widget is Image &&
+          widget.image is AssetImage &&
+          (widget.image as AssetImage).assetName ==
+              'assets/brand/foreground.png',
+    );
+    expect(icon, findsOneWidget);
+    expect(
+      find.ancestor(of: icon, matching: find.byType(ColorFiltered)),
+      findsOneWidget,
     );
   });
   for (final dark in [false, true]) {

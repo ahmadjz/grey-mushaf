@@ -508,3 +508,20 @@ Claude's defaults (2026-12-01): a review day log saved on the same date as the s
 if it was saved after the start page; correcting a day before that date does not move the position.
 A plan edit on a device that has not yet received another device's start page wins as the latest
 edit, so that start page is dropped.
+
+## R120–R125 (2026-12-01, owner): hide the parts of a plan that are not set up
+
+120. **A review-only plan is valid;** saving الخطة with empty memorization fields works.
+121. **With no memorization plan, اليوم shows only the مراجعة card.** The حفظ جديد and مراجعة المحفوظ
+     الجديد cards do not appear (no "أعدّ خطة الحفظ").
+122. **With no memorization plan, الإحصائيات shows only review figures:** week streak, "مراجعة · هذا
+     الأسبوع x/N", ختمات, pages reviewed and the weekly bars. No "حفظ · هذا الأسبوع", no memorization
+     progress card and no new-pages review count.
+123. **In a review-only plan the streak depends only on the review days.**
+124. **الخطة still shows the memorization section** so it can be filled in later. Once a memorization
+     plan is saved its cards and figures appear right away, and on other devices after sync.
+125. **The same holds the other way:** a memorization-only plan hides the مراجعة card and the review
+     figures.
+
+Claude's default (2026-12-01): in a memorization-only plan the week-streak card keeps only
+"حفظ · هذا الأسبوع x/N", since the streak counts review weeks (R108).

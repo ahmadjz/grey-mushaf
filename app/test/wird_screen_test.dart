@@ -69,6 +69,49 @@ final words = QuranWords([
     for (var a = 1; a <= 4; a++) PlannerWord(p, '1:${(p - 1) * 4 + a}:1'),
 ]);
 void main() {
+  testWidgets('review start hint follows a partial log saved today', (t) async {
+    final repo = MemoryWird()..seed();
+    addTearDown(repo.changes.close);
+    final now = DateTime(2026, 12, 1, 12);
+    repo.plans.first['data'] = {
+      'ranges': [
+        [1, 404],
+        [515, 537],
+      ],
+      'amount': 10,
+      'days': 5,
+      'start': 201,
+      'startDate': '2026-12-01',
+      'startAt': now.millisecondsSinceEpoch - 1000,
+    };
+    await t.pumpWidget(
+      MaterialApp(
+        home: WirdScreen(
+          repository: repo,
+          quran: words,
+          now: () => now,
+          onOpen: (_) {},
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('صفحة ٢٠١–٢١٠'), findsOneWidget);
+    await t.tap(find.text('تسجيل المراجعة'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('review-end')), '205');
+    await t.tap(find.text('تسجيل'));
+    await t.pumpAndSettle();
+    expect((repo.logs.single['data'] as Map)['pages'], [
+      201,
+      202,
+      203,
+      204,
+      205,
+    ]);
+    await t.tap(find.text('الخطة'));
+    await t.pumpAndSettle();
+    expect(find.text('الموضع الحالي ٢٠٦'), findsOneWidget);
+  });
   testWidgets('review start validates, clears and survives an empty re-save', (
     t,
   ) async {

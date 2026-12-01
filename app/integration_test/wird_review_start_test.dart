@@ -93,10 +93,6 @@ void main() {
         await open();
         expect(find.text('صفحة ٢١١–٢٢٠'), findsOneWidget);
         assertions.add('Tomorrow 211–220 after same-day log saved after start');
-        debugPrint('REVIEW_START_SCREENSHOT_READY');
-        await t.runAsync(
-          () => Future<void>.delayed(const Duration(seconds: 30)),
-        );
       } finally {
         await t.pumpWidget(const SizedBox());
         await store.close();

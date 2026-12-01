@@ -63,6 +63,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
   bool _loading = true, _busy = false, _extra = false;
   String? _error;
   int _revision = 0;
+  int? _reviewPosition;
   List<int> _reviewTarget = [], _recentTarget = [], _promotedPages = [];
   Portion? _todayPortion, _nextPortion;
   bool _canExtend = false;
@@ -184,6 +185,9 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
                   promoted: promoted,
                 )
                 .pages;
+      final reviewPosition = review == null
+          ? null
+          : planner.review(review, logs, promoted: promoted).pages.first;
       final todayPortion = hifz == null ? null : planner.todayHifz(hifz, logs);
       final nextPortion = hifz == null ? null : planner.nextHifz(hifz, logs);
       final canExtend =
@@ -202,6 +206,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
       setState(() {
         _loadedDate = date;
         _reviewTarget = reviewTarget;
+        _reviewPosition = reviewPosition;
         _promotedPages = promoted;
         _todayPortion = todayPortion;
         _nextPortion = nextPortion;
@@ -662,7 +667,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
                           ),
                           review: _review,
                           now: widget.now,
-                          currentPage: _reviewTarget.firstOrNull,
+                          currentPage: _reviewPosition,
                           hifz: _hifz,
                           hifzDays: _hifzDays,
                           busy: _busy,

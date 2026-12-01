@@ -69,6 +69,80 @@ final words = QuranWords([
     for (var a = 1; a <= 4; a++) PlannerWord(p, '1:${(p - 1) * 4 + a}:1'),
 ]);
 void main() {
+  testWidgets('review start validates, clears and survives an empty re-save', (
+    t,
+  ) async {
+    final repo = MemoryWird()..seed();
+    addTearDown(repo.changes.close);
+    final now = DateTime(2026, 12, 1, 12);
+    await t.pumpWidget(
+      MaterialApp(
+        home: WirdScreen(
+          repository: repo,
+          quran: words,
+          now: () => now,
+          onOpen: (_) {},
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.text('الخطة'));
+    await t.pumpAndSettle();
+    Future<void> reveal(Finder finder, double delta) async {
+      await t.scrollUntilVisible(
+        finder,
+        delta,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView).last,
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await t.pumpAndSettle();
+    }
+
+    Future<void> save() async {
+      await t.pump(const Duration(seconds: 4));
+      await t.pumpAndSettle();
+      await reveal(find.text('حفظ الخطة'), 250);
+      await t.tap(find.text('حفظ الخطة'));
+      await t.pumpAndSettle();
+    }
+
+    await t.enterText(find.byKey(const ValueKey('review-start')), '5');
+    await save();
+    await reveal(find.byKey(const ValueKey('review-start')), -250);
+    expect(find.text('اختر صفحة من نطاق المراجعة'), findsOneWidget);
+    await reveal(find.byKey(const ValueKey('review-start')), -250);
+    await t.enterText(find.byKey(const ValueKey('review-start')), '3');
+    await save();
+    final data = Map.of(
+      repo.plans.firstWhere((r) => r['kind'] == 'review')['data'] as Map,
+    );
+    expect(data['start'], 3);
+    expect(data['startDate'], '2026-12-01');
+    expect(data['startAt'], now.millisecondsSinceEpoch);
+    await reveal(find.byKey(const ValueKey('review-start')), -250);
+    final field = t.widget<TextFormField>(
+      find.byKey(const ValueKey('review-start')),
+    );
+    expect(field.controller!.text, isEmpty);
+    expect(find.text('الموضع الحالي ٣'), findsOneWidget);
+    await t.enterText(find.byKey(const ValueKey('review-amount')), '1');
+    await save();
+    expect(repo.plans.firstWhere((r) => r['kind'] == 'review')['data'], {
+      ...data,
+      'amount': 1,
+    });
+    await t.tap(find.text('اليوم'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('تسجيل المراجعة'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('تسجيل'));
+    await t.pumpAndSettle();
+    expect((repo.logs.single['data'] as Map)['at'], now.millisecondsSinceEpoch);
+  });
   for (final dark in [false, true]) {
     for (final bw in [false, true]) {
       testWidgets('tabs, logs, extra, references dark=$dark bw=$bw', (t) async {

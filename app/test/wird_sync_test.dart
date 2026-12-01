@@ -7,6 +7,50 @@ import 'package:http/testing.dart';
 import 'sync_fakes.dart';
 
 void main() {
+  test('review start and log timestamps validate optional wire fields', () {
+    final data = <String, Object?>{
+      'ranges': [
+        [1, 10],
+      ],
+      'amount': 2,
+      'days': 5,
+    };
+    bool valid(Map<String, Object?> d) =>
+        validWird('plan_actions', {'kind': 'review', 'data': d});
+    final start = {
+      ...data,
+      'start': 3,
+      'startDate': '2026-12-01',
+      'startAt': 100,
+    };
+    expect(valid(data), isTrue);
+    expect(valid(start), isTrue);
+    for (final key in ['start', 'startDate', 'startAt']) {
+      expect(valid(Map.of(start)..remove(key)), isFalse);
+    }
+    for (final value in [0, 605, '3', null]) {
+      expect(valid({...start, 'start': value}), isFalse);
+    }
+    for (final value in ['2026-02-30', '2026-1-01', null]) {
+      expect(valid({...start, 'startDate': value}), isFalse);
+    }
+    for (final value in [-1, 1.5, null]) {
+      expect(valid({...start, 'startAt': value}), isFalse);
+    }
+    for (final at in [1.5, '100', null]) {
+      expect(
+        validWird('day_log_actions', {
+          'kind': 'review',
+          'date': '2026-12-01',
+          'data': {
+            'pages': [3],
+            'at': at,
+          },
+        }),
+        isFalse,
+      );
+    }
+  });
   test('hifz days are optional for legacy plans but otherwise integer 1–7', () {
     final data = <String, Object?>{
       'ranges': [
@@ -49,12 +93,18 @@ void main() {
             ],
             'amount': 2,
             'days': 5,
+            'start': 3,
+            'startDate': '2026-12-01',
+            'startAt': 100,
           },
         }),
         const SyncRecord(SyncKind.dayLog, 'log-1', fakeDevice, 200, {
-          'kind': 'recent',
-          'date': '2026-11-30',
-          'data': {'done': true},
+          'kind': 'review',
+          'date': '2026-12-01',
+          'data': {
+            'pages': [3, 4],
+            'at': 101,
+          },
         }),
       ]);
       await engine.signIn('a@x', 'right-password');
@@ -65,6 +115,12 @@ void main() {
         SyncKind.plan,
         SyncKind.dayLog,
       });
+      for (final record in a.pending) {
+        expect(
+          a.applied.firstWhere((r) => r.kind == record.kind).fields,
+          record.fields,
+        );
+      }
       expect(a.values['cursor_plan'], '1');
       expect(a.values['cursor_dayLog'], '1');
       final change = await a.applyRemote(a.pending);

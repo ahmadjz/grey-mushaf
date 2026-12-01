@@ -132,7 +132,14 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
             PageRange((r as List)[0] as int, r[1] as int),
         ];
         if (row['kind'] == 'review') {
-          review = ReviewPlan(ranges, d['amount'] as int, d['days'] as int);
+          review = ReviewPlan(
+            ranges,
+            d['amount'] as int,
+            d['days'] as int,
+            start: d['start'] as int?,
+            startDate: d['startDate'] as String?,
+            startAt: d['startAt'] as int?,
+          );
         } else if (row['kind'] == 'hifz') {
           hifz = HifzPlan(
             ranges,
@@ -147,7 +154,13 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
         final d = row['data'] as Map, date = row['date'] as String;
         switch (row['kind']) {
           case 'review':
-            logs.add(DayLog.review(date, (d['pages'] as List).cast<int>()));
+            logs.add(
+              DayLog.review(
+                date,
+                (d['pages'] as List).cast<int>(),
+                at: d['at'] as int?,
+              ),
+            );
           case 'hifz':
             logs.add(
               DayLog.hifz(
@@ -367,6 +380,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
       await _write(
         () => widget.repository.save(SyncKind.dayLog, 'review', {
           'pages': pages,
+          'at': widget.now().millisecondsSinceEpoch,
         }, date: date),
       );
     }
@@ -633,6 +647,9 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
                                 ],
                               _review?.pagesPerDay,
                               _review?.daysPerWeek,
+                              _review?.start,
+                              _review?.startDate,
+                              _review?.startAt,
                               if (_hifz != null)
                                 [
                                   for (final r in _hifz!.ranges)
@@ -644,6 +661,8 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
                             ]),
                           ),
                           review: _review,
+                          now: widget.now,
+                          currentPage: _reviewTarget.firstOrNull,
                           hifz: _hifz,
                           hifzDays: _hifzDays,
                           busy: _busy,
@@ -678,12 +697,16 @@ class _PlanEditor extends StatefulWidget {
   const _PlanEditor({
     super.key,
     required this.review,
+    required this.now,
+    required this.currentPage,
     required this.hifz,
     required this.hifzDays,
     required this.busy,
     required this.save,
   });
   final ReviewPlan? review;
+  final DateTime Function() now;
+  final int? currentPage;
   final HifzPlan? hifz;
   final int hifzDays;
   final bool busy;
@@ -696,6 +719,7 @@ class _PlanEditor extends StatefulWidget {
 class _PlanEditorState extends State<_PlanEditor> {
   final _form = GlobalKey<FormState>();
   late final TextEditingController _review,
+      _start,
       _amount,
       _days,
       _hifz,
@@ -710,6 +734,7 @@ class _PlanEditorState extends State<_PlanEditor> {
   @override
   void initState() {
     super.initState();
+    _start = TextEditingController();
     _review = TextEditingController(text: ranges(widget.review?.ranges));
     _hifz = TextEditingController(text: ranges(widget.hifz?.ranges));
     _amount = TextEditingController(
@@ -727,7 +752,15 @@ class _PlanEditorState extends State<_PlanEditor> {
 
   @override
   void dispose() {
-    for (final c in [_review, _amount, _days, _hifz, _recent, _hifzDays]) {
+    for (final c in [
+      _review,
+      _start,
+      _amount,
+      _days,
+      _hifz,
+      _recent,
+      _hifzDays,
+    ]) {
       c.dispose();
     }
     super.dispose();
@@ -784,6 +817,28 @@ class _PlanEditorState extends State<_PlanEditor> {
           _review,
           ranges: true,
         ),
+        TextFormField(
+          key: const ValueKey('review-start'),
+          controller: _start,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(
+            labelText: 'أبدأ المراجعة من صفحة',
+            hintText: widget.currentPage == null
+                ? null
+                : 'الموضع الحالي ${arabicDigits(widget.currentPage!)}',
+          ),
+          validator: (value) {
+            if (value!.trim().isEmpty) return null;
+            final page = readNumber(value);
+            final ranges = parseRanges(_review.text);
+            return page != null &&
+                    ranges != null &&
+                    rangePages([for (final r in ranges) PageRange(r[0], r[1])])
+                        .contains(page)
+                ? null
+                : 'اختر صفحة من نطاق المراجعة';
+          },
+        ),
         field('review-amount', 'صفحات في اليوم', _amount),
         field('review-days', 'أيام المراجعة في الأسبوع', _days, max: 7),
         const SizedBox(height: 20),
@@ -819,6 +874,8 @@ class _PlanEditorState extends State<_PlanEditor> {
                   if (!_form.currentState!.validate()) return;
                   final review = parseRanges(_review.text)!,
                       hifz = parseRanges(_hifz.text)!;
+                  final now = widget.now();
+                  final start = readNumber(_start.text);
                   final saved = await widget.save(
                     review.isEmpty
                         ? null
@@ -826,6 +883,15 @@ class _PlanEditorState extends State<_PlanEditor> {
                             'ranges': review,
                             'amount': readNumber(_amount.text)!,
                             'days': readNumber(_days.text)!,
+                            if (start != null) ...{
+                              'start': start,
+                              'startDate': localDate(now),
+                              'startAt': now.millisecondsSinceEpoch,
+                            } else if (widget.review?.start != null) ...{
+                              'start': widget.review!.start,
+                              'startDate': widget.review!.startDate,
+                              'startAt': widget.review!.startAt,
+                            },
                           },
                     hifz.isEmpty
                         ? null
@@ -837,6 +903,7 @@ class _PlanEditorState extends State<_PlanEditor> {
                           },
                   );
                   if (saved && context.mounted) {
+                    _start.clear();
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(content: Text('حُفظت الخطة')),
                     );

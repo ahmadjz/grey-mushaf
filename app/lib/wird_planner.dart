@@ -17,7 +17,14 @@ List<int> rangePages(List<PageRange> ranges) => ({
 enum HifzUnit { page, half, quarter, ayah, twoAyahs }
 
 class ReviewPlan {
-  ReviewPlan(this.ranges, this.pagesPerDay, this.daysPerWeek) {
+  ReviewPlan(
+    this.ranges,
+    this.pagesPerDay,
+    this.daysPerWeek, {
+    this.start,
+    this.startDate,
+    this.startAt,
+  }) {
     if (ranges.isEmpty ||
         pagesPerDay < 1 ||
         daysPerWeek < 1 ||
@@ -27,6 +34,13 @@ class ReviewPlan {
   }
   final List<PageRange> ranges;
   final int pagesPerDay, daysPerWeek;
+  final int? start, startAt;
+  final String? startDate;
+
+  bool afterStart(DayLog log) =>
+      start == null ||
+      log.date.compareTo(startDate!) > 0 ||
+      (log.date == startDate && log.at != null && log.at! > startAt!);
 }
 
 class HifzPlan {
@@ -83,20 +97,23 @@ class Portion {
 }
 
 class DayLog {
-  DayLog.review(this.date, List<int> pages)
+  DayLog.review(this.date, List<int> pages, {this.at})
     : kind = 'review',
       pages = List.unmodifiable(pages),
       portion = null,
       done = true;
   DayLog.hifz(this.date, this.portion)
-    : kind = 'hifz',
+    : at = null,
+      kind = 'hifz',
       pages = const [],
       done = true;
   DayLog.recent(this.date, this.done)
-    : kind = 'recent',
+    : at = null,
+      kind = 'recent',
       pages = const [],
       portion = null;
   final String date, kind;
+  final int? at;
   final List<int> pages;
   final Portion? portion;
   final bool done;
@@ -165,10 +182,13 @@ class WirdPlanner {
     List<int> promoted = const [],
   }) {
     final pages = ({...rangePages(plan.ranges), ...promoted}).toList()..sort();
-    final read = _logs(logs)
-        .where((l) => l.kind == 'review' && l.pages.isNotEmpty);
+    final read = _logs(logs).where(
+      (l) => l.kind == 'review' && l.pages.isNotEmpty && plan.afterStart(l),
+    );
     final end = read.isEmpty ? 0 : read.last.pages.last;
-    var start = pages.indexWhere((p) => p > end);
+    var start = read.isEmpty && plan.start != null
+        ? pages.indexWhere((p) => p >= plan.start!)
+        : pages.indexWhere((p) => p > end);
     if (start < 0) start = 0;
     return ReviewPortion([
       for (var i = 0; i < plan.pagesPerDay && i < pages.length; i++)
@@ -330,9 +350,14 @@ class WirdPlanner {
       if (hifzPlan != null) ...promoted(hifzPlan, logs),
     };
     final pass = <int>{};
+    var reset = false;
     for (final l in entries) {
       if (!l.done) continue;
       if (l.kind == 'review' && l.pages.isNotEmpty) {
+        if (!reset && reviewPlan?.start != null && reviewPlan!.afterStart(l)) {
+          pass.clear();
+          reset = true;
+        }
         (weeks[localDate(_week(DateTime.parse(l.date)))] ??= {}).add(l.date);
         reviewed += l.pages.length;
         for (final page in l.pages) {

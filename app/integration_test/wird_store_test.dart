@@ -185,6 +185,9 @@ void main() {
       await b.saveWird(SyncKind.plan, 'review', {
         ...settings,
         'amount': 3,
+        'start': 3,
+        'startDate': '2026-11-30',
+        'startAt': 200,
       }, createdAt: 200);
       await a.saveWird(
         SyncKind.dayLog,
@@ -200,6 +203,7 @@ void main() {
         'review',
         {
           'pages': [1, 2, 3],
+          'at': 400,
         },
         date: '2026-11-30',
         createdAt: 400,
@@ -222,6 +226,7 @@ void main() {
       );
       expect((await a.wirdValues(SyncKind.dayLog)).single['data'], {
         'pages': [1, 2, 3],
+        'at': 400,
       });
       expect((await a.applyRemote(br)).isEmpty, isTrue);
       await b.markUploaded(br.last, serverTime: 250);
@@ -249,6 +254,14 @@ void main() {
       final reopened = await SqliteRevealStore.open(databasePath: file);
       expect((await reopened.wirdValues(SyncKind.dayLog)).single['data'], {
         'pages': [1, 2, 3],
+        'at': 400,
+      });
+      expect((await reopened.wirdValues(SyncKind.plan)).single['data'], {
+        ...settings,
+        'amount': 3,
+        'start': 3,
+        'startDate': '2026-11-30',
+        'startAt': 200,
       });
       expect(await reopened.pendingCount(), 0);
       await expectLater(

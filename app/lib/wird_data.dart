@@ -9,6 +9,20 @@ bool validWird(String collection, Map<String, Object?> fields) {
       RegExp(r'^\d{1,3}:\d{1,3}:\d{1,3}$').hasMatch(n) &&
       n.split(':').every((v) => int.parse(v) > 0) &&
       int.parse(n.split(':').first) <= 114;
+  bool date(Object? value) {
+    if (value is! String || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) {
+      return false;
+    }
+    final parsed = DateTime.tryParse(value);
+    return parsed != null && parsed.toIso8601String().substring(0, 10) == value;
+  }
+
+  bool start(Map data) =>
+      !['start', 'startDate', 'startAt'].any(data.containsKey) ||
+      (page(data['start']) &&
+          date(data['startDate']) &&
+          data['startAt'] is int &&
+          data['startAt'] >= 0);
   if (collection == 'plan_actions') {
     final ranges = data['ranges'];
     if (ranges is! List ||
@@ -25,7 +39,9 @@ bool validWird(String collection, Map<String, Object?> fields) {
     }
     return switch (kind) {
       'review' =>
-        integer(data['amount'], 1, 604) && integer(data['days'], 1, 7),
+        integer(data['amount'], 1, 604) &&
+            integer(data['days'], 1, 7) &&
+            start(data),
       'hifz' =>
         [
               'page',
@@ -40,19 +56,13 @@ bool validWird(String collection, Map<String, Object?> fields) {
     };
   }
   if (collection != 'day_log_actions') return false;
-  final date = fields['date'];
-  if (date is! String || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date)) {
-    return false;
-  }
-  final parsed = DateTime.tryParse(date);
-  if (parsed == null || parsed.toIso8601String().substring(0, 10) != date) {
-    return false;
-  }
+  if (!date(fields['date'])) return false;
   return switch (kind) {
     'review' =>
       data['pages'] is List &&
           (data['pages'] as List).isNotEmpty &&
-          (data['pages'] as List).every(page),
+          (data['pages'] as List).every(page) &&
+          (!data.containsKey('at') || data['at'] is int),
     'hifz' =>
       location(data['start']) &&
           location(data['end']) &&

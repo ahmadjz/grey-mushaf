@@ -13,6 +13,80 @@ void main() {
   final quran = QuranWords([
     for (final p in [1, 2, 3, 48, 49, 50]) ...page(p),
   ]);
+  test('review start ignores earlier logs and survives plan edits', () {
+    final planner = WirdPlanner(quran, now: () => DateTime(2026, 12, 2));
+    final ranges = [PageRange(1, 404), PageRange(515, 537)];
+    ReviewPlan plan([int amount = 10]) => ReviewPlan(
+      ranges,
+      amount,
+      5,
+      start: 201,
+      startDate: '2026-12-01',
+      startAt: 100,
+    );
+    final target = List.generate(10, (i) => 201 + i);
+    expect(planner.review(plan(), []).pages, target);
+    for (final at in [null, 99, 100]) {
+      expect(
+        planner.review(plan(), [
+          DayLog.review('2026-12-01', [300], at: at),
+        ]).pages,
+        target,
+      );
+    }
+    final logs = [DayLog.review('2026-12-01', target, at: 101)];
+    expect(
+      planner.review(plan(), logs).pages,
+      List.generate(10, (i) => 211 + i),
+    );
+    expect(planner.review(plan(2), logs).pages, [211, 212]);
+    logs.add(DayLog.review('2026-11-30', [400], at: 200));
+    expect(planner.review(plan(), logs).pages.first, 211);
+    final stats = planner.stats(plan(), null, []);
+    expect(stats.pagesReviewed, 0);
+    expect(stats.thisWeek, 0);
+  });
+  test('review cycle resets its partial pass at the start', () {
+    final planner = WirdPlanner(quran, now: () => DateTime(2026, 12, 3));
+    final ranges = [PageRange(1, 404), PageRange(515, 537)];
+    final plan = ReviewPlan(
+      ranges,
+      10,
+      5,
+      start: 201,
+      startDate: '2026-12-01',
+      startAt: 100,
+    );
+    final logs = [
+      DayLog.review('2026-11-30', [for (var p = 1; p <= 200; p++) p]),
+      DayLog.review('2026-12-01', [
+        for (final p in rangePages(ranges))
+          if (p >= 201) p,
+      ], at: 101),
+    ];
+    expect(planner.stats(plan, null, logs).reviewCycles, 0);
+    logs.add(DayLog.review('2026-12-02', [for (var p = 1; p <= 199; p++) p]));
+    expect(planner.stats(plan, null, logs).reviewCycles, 0);
+    logs.add(DayLog.review('2026-12-03', [200]));
+    expect(planner.stats(plan, null, logs).reviewCycles, 1);
+    expect(
+      planner
+          .review(
+            ReviewPlan(
+              [PageRange(1, 2)],
+              2,
+              5,
+              start: 201,
+              startDate: '2026-12-01',
+              startAt: 100,
+            ),
+            [],
+            promoted: [202],
+          )
+          .pages,
+      [202, 1],
+    );
+  });
   test('extra hifz must be contiguous: reject wrap, forward gap and no next portion', () {
     final p = WirdPlanner(
       QuranWords([

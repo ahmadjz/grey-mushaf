@@ -399,4 +399,20 @@ void main() {
       0,
     );
   });
+  test('hifz logs never contribute to the review week streak', () {
+    final planner = WirdPlanner(quran, now: () => today);
+    final review = ReviewPlan([PageRange(1, 3)], 1, 2);
+    final hifz = HifzPlan([PageRange(1, 2)], HifzUnit.page, 10);
+    final logs = [
+      DayLog.review('2026-11-28', [1]),
+    ];
+    final portion = Portion(page(1).first.location, page(1).last.location);
+    expect(planner.stats(review, hifz, logs).weekStreak, 0);
+    logs.add(DayLog.hifz('2026-11-29', portion));
+    expect(planner.stats(review, hifz, logs).weekStreak, 0);
+    logs.add(DayLog.review('2026-11-29', [2]));
+    expect(planner.stats(review, hifz, logs).weekStreak, 1);
+    logs.add(DayLog.hifz('2026-11-30', portion));
+    expect(planner.stats(review, hifz, logs).weekStreak, 1);
+  });
 }

@@ -488,3 +488,23 @@ Revealed words are weak spots and stay black, so over time the owner remembers w
 2. **Sync and export,** plus accounts and the web page for privacy, account deletion and donations.
 3. ~~**Play release**~~: dropped by R16. Friends install the APK directly.
 4. **Handwriting, stats, search by text.**
+
+## R114–R119 (2026-12-01, owner): start review from a page
+
+114. **"أبدأ المراجعة من صفحة"** is an optional field in الخطة under the review ranges. It must be a
+     page inside the review ranges being saved; otherwise it shows "اختر صفحة من نطاق المراجعة".
+115. **Saving it sets where the next مراجعة portion starts** (for example 201 after reaching 200). It
+     is not a reading log: it does not count in pages reviewed, the weekly bars, the streak or
+     "this week x/N".
+116. **It moves the position once, when saved.** Day logs saved after it move the position as usual
+     (R97/R98); a later plan edit without a new start page keeps the position (R109).
+117. **A ختمة counts from the start page:** wrapping past the last memorized page and back to the
+     start page completes one cycle.
+118. **The field is empty after saving** (it may show the current position as a hint), so re-saving
+     the plan for other changes does not jump back.
+119. **It syncs with the plan (R103); the latest edit wins across devices.**
+
+Claude's defaults (2026-12-01): a review day log saved on the same date as the start page counts only
+if it was saved after the start page; correcting a day before that date does not move the position.
+A plan edit on a device that has not yet received another device's start page wins as the latest
+edit, so that start page is dropped.

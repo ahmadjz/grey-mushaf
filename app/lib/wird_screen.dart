@@ -128,6 +128,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
       HifzPlan? hifz;
       for (final row in plans) {
         final d = row['data'] as Map;
+        if (d['removed'] == true) continue;
         final ranges = [
           for (final r in d['ranges'] as List)
             PageRange((r as List)[0] as int, r[1] as int),
@@ -648,51 +649,67 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
                       children: [
                         _todayTab(),
                         _stats == null ? const SizedBox() : _statsTab(),
-                        _PlanEditor(
-                          key: ValueKey(
-                            jsonEncode([
-                              if (_review != null)
-                                [
-                                  for (final r in _review!.ranges)
-                                    [r.first, r.last],
-                                ],
-                              _review?.pagesPerDay,
-                              _review?.daysPerWeek,
-                              _review?.start,
-                              _review?.startDate,
-                              _review?.startAt,
-                              if (_hifz != null)
-                                [
-                                  for (final r in _hifz!.ranges)
-                                    [r.first, r.last],
-                                ],
-                              _hifz?.unit.name,
-                              _hifz?.recentPages,
-                              _hifzDays,
-                            ]),
+                        SingleChildScrollView(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _PlanCard.review(
+                                key: ValueKey(
+                                  jsonEncode([
+                                    if (_review != null)
+                                      [
+                                        for (final r in _review!.ranges)
+                                          [r.first, r.last],
+                                      ],
+                                    _review?.pagesPerDay,
+                                    _review?.daysPerWeek,
+                                    _review?.start,
+                                    _review?.startDate,
+                                    _review?.startAt,
+                                  ]),
+                                ),
+                                review: _review,
+                                now: widget.now,
+                                currentPage: _reviewPosition,
+                                quran: widget.quran,
+                                busy: _busy,
+                                save: (data) => _write(
+                                  () => widget.repository.save(
+                                    SyncKind.plan,
+                                    'review',
+                                    data,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              _PlanCard.hifz(
+                                key: ValueKey(
+                                  jsonEncode([
+                                    if (_hifz != null)
+                                      [
+                                        for (final r in _hifz!.ranges)
+                                          [r.first, r.last],
+                                      ],
+                                    _hifz?.unit.name,
+                                    _hifz?.recentPages,
+                                    _hifzDays,
+                                  ]),
+                                ),
+                                hifz: _hifz,
+                                hifzDays: _hifzDays,
+                                quran: widget.quran,
+                                busy: _busy,
+                                save: (data) => _write(
+                                  () => widget.repository.save(
+                                    SyncKind.plan,
+                                    'hifz',
+                                    data,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                          review: _review,
-                          now: widget.now,
-                          currentPage: _reviewPosition,
-                          hifz: _hifz,
-                          hifzDays: _hifzDays,
-                          busy: _busy,
-                          save: (review, hifz) => _write(() async {
-                            if (review != null) {
-                              await widget.repository.save(
-                                SyncKind.plan,
-                                'review',
-                                review,
-                              );
-                            }
-                            if (hifz != null) {
-                              await widget.repository.save(
-                                SyncKind.plan,
-                                'hifz',
-                                hifz,
-                              );
-                            }
-                          }),
                         ),
                       ],
                     ),
@@ -704,245 +721,370 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
   );
 }
 
-class _PlanEditor extends StatefulWidget {
-  const _PlanEditor({
+class _PlanCard extends StatefulWidget {
+  const _PlanCard.review({
     super.key,
     required this.review,
-    required this.now,
+    required DateTime Function() this.now,
     required this.currentPage,
-    required this.hifz,
-    required this.hifzDays,
+    required this.quran,
     required this.busy,
     required this.save,
-  });
+  }) : hifz = null,
+       hifzDays = 5,
+       isReview = true;
+  const _PlanCard.hifz({
+    super.key,
+    required this.hifz,
+    required this.hifzDays,
+    required this.quran,
+    required this.busy,
+    required this.save,
+  }) : review = null,
+       now = null,
+       currentPage = null,
+       isReview = false;
+  final bool isReview;
   final ReviewPlan? review;
-  final DateTime Function() now;
+  final DateTime Function()? now;
   final int? currentPage;
   final HifzPlan? hifz;
   final int hifzDays;
+  final QuranWords quran;
   final bool busy;
-  final Future<bool> Function(Map<String, Object?>?, Map<String, Object?>?)
-  save;
+  final Future<bool> Function(Map<String, Object?>) save;
   @override
-  State<_PlanEditor> createState() => _PlanEditorState();
+  State<_PlanCard> createState() => _PlanCardState();
 }
 
-class _PlanEditorState extends State<_PlanEditor> {
+typedef _RangeRow = ({TextEditingController from, TextEditingController to});
+
+class _PlanCardState extends State<_PlanCard> {
   final _form = GlobalKey<FormState>();
-  late final TextEditingController _review,
-      _start,
-      _amount,
-      _days,
-      _hifz,
-      _recent,
-      _hifzDays;
+  final _rows = <_RangeRow>[];
+  final _start = TextEditingController();
+  late final TextEditingController _amount, _recent;
+  late int _days;
   late HifzUnit _unit;
-  String ranges(List<PageRange>? r) =>
-      r
-          ?.map((r) => '${arabicDigits(r.first)}-${arabicDigits(r.last)}')
-          .join('، ') ??
-      '';
+  String get _kind => widget.isReview ? 'review' : 'hifz';
+  bool get _exists =>
+      widget.isReview ? widget.review != null : widget.hifz != null;
+  String get _name => widget.isReview ? 'خطة المراجعة' : 'خطة الحفظ';
+
   @override
   void initState() {
     super.initState();
-    _start = TextEditingController();
-    _review = TextEditingController(text: ranges(widget.review?.ranges));
-    _hifz = TextEditingController(text: ranges(widget.hifz?.ranges));
+    final ranges = widget.review?.ranges ?? widget.hifz?.ranges ?? [];
+    for (final r in ranges) {
+      _addRow(arabicDigits(r.first), arabicDigits(r.last));
+    }
+    if (_rows.isEmpty) _addRow('', '');
     _amount = TextEditingController(
       text: arabicDigits(widget.review?.pagesPerDay ?? 10),
-    );
-    _days = TextEditingController(
-      text: arabicDigits(widget.review?.daysPerWeek ?? 5),
     );
     _recent = TextEditingController(
       text: arabicDigits(widget.hifz?.recentPages ?? 10),
     );
-    _hifzDays = TextEditingController(text: arabicDigits(widget.hifzDays));
+    _days = widget.isReview ? widget.review?.daysPerWeek ?? 5 : widget.hifzDays;
     _unit = widget.hifz?.unit ?? HifzUnit.half;
+  }
+
+  void _addRow(String from, String to) => _rows.add((
+    from: TextEditingController(text: from),
+    to: TextEditingController(text: to),
+  ));
+
+  void _removeRow(_RangeRow row) {
+    setState(() => _rows.remove(row));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      row.from.dispose();
+      row.to.dispose();
+    });
   }
 
   @override
   void dispose() {
-    for (final c in [
-      _review,
-      _start,
-      _amount,
-      _days,
-      _hifz,
-      _recent,
-      _hifzDays,
-    ]) {
+    for (final row in _rows) {
+      row.from.dispose();
+      row.to.dispose();
+    }
+    for (final c in [_start, _amount, _recent]) {
       c.dispose();
     }
     super.dispose();
   }
 
-  List<List<int>>? parseRanges(String text) {
-    if (text.trim().isEmpty) return [];
-    final result = <List<int>>[];
-    for (final part in text.split(RegExp('[,،]'))) {
-      final ends = part.trim().split(RegExp('[-–]'));
-      if (ends.length != 2) return null;
-      final a = readNumber(ends[0].trim()), b = readNumber(ends[1].trim());
-      if (a == null || b == null || a < 1 || b > 604 || a > b) return null;
-      if (result.any((r) => a <= r[1] && b >= r[0])) return null;
-      result.add([a, b]);
-    }
-    return result;
+  static int? _page(String text) {
+    final n = readNumber(text);
+    return n == null || n < 1 || n > 604 ? null : n;
   }
 
-  Widget field(
-    String key,
-    String label,
-    TextEditingController c, {
-    bool ranges = false,
-    TextEditingController? planRanges,
-    int min = 1,
-    int max = 604,
-  }) => TextFormField(
-    key: ValueKey(key),
-    controller: c,
-    keyboardType: ranges ? TextInputType.text : TextInputType.number,
-    decoration: InputDecoration(labelText: label),
-    validator: (v) {
-      if (ranges) {
-        return parseRanges(v!) == null
-            ? 'نطاقات من ١ إلى ٦٠٤ دون تداخل، مثل ١-٤٠٤، ٥١٥-٥٣٧'
-            : null;
+  List<List<int>> _ranges() => [
+    for (final row in _rows)
+      if (_page(row.from.text) case final a?)
+        if (_page(row.to.text) case final b? when a <= b) [a, b],
+  ];
+
+  String? _surah(String text, {required bool end}) {
+    final page = _page(text);
+    if (page == null) return null;
+    final index = (end ? widget.quran.pageLast : widget.quran.pageFirst)[page];
+    if (index == null) return null;
+    final surah = int.parse(widget.quran.words[index].location.split(':')[0]);
+    return surahNames[surah - 1];
+  }
+
+  String? _pageError(String text) {
+    if (text.trim().isEmpty) return 'أدخل رقم الصفحة';
+    return _page(text) == null ? 'من ١ إلى ٦٠٤' : null;
+  }
+
+  String? _endError(int i) {
+    final row = _rows[i];
+    final error = _pageError(row.to.text);
+    if (error != null) return error;
+    final a = _page(row.from.text), b = _page(row.to.text)!;
+    if (a == null) return null;
+    if (b < a) return 'لا تقل عن صفحة البداية';
+    for (final other in _rows.take(i)) {
+      final x = _page(other.from.text), y = _page(other.to.text);
+      if (x != null && y != null && a <= y && b >= x) {
+        return 'يتداخل مع نطاق آخر';
       }
-      if (planRanges?.text.trim().isEmpty ?? false) return null;
-      final n = readNumber(v!);
-      return n == null || n < min || n > max
-          ? 'من ${arabicDigits(min)} إلى ${arabicDigits(max)}'
-          : null;
+    }
+    return null;
+  }
+
+  Widget _rangeRow(int i) {
+    final row = _rows[i];
+    Widget end(String key, String label, TextEditingController c, bool last) =>
+        Expanded(
+          child: TextFormField(
+            key: ValueKey('$_kind-$key-$i'),
+            controller: c,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+              labelText: label,
+              helperText: _surah(c.text, end: last) ?? ' ',
+            ),
+            onChanged: (_) => setState(() {}),
+            validator: (v) => last ? _endError(i) : _pageError(v!),
+          ),
+        );
+    return KeyedSubtree(
+      key: ObjectKey(row),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          end('from', 'من صفحة', row.from, false),
+          const SizedBox(width: 12),
+          end('to', 'إلى صفحة', row.to, true),
+          if (_rows.length > 1)
+            IconButton(
+              key: ValueKey('$_kind-remove-$i'),
+              tooltip: 'حذف النطاق',
+              icon: const Icon(Icons.close),
+              onPressed: () => _removeRow(row),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _number(String key, String label, TextEditingController c, int min) =>
+      TextFormField(
+        key: ValueKey(key),
+        controller: c,
+        keyboardType: TextInputType.number,
+        decoration: InputDecoration(labelText: label),
+        validator: (v) {
+          final n = readNumber(v!);
+          return n == null || n < min || n > 604
+              ? 'من ${arabicDigits(min)} إلى ٦٠٤'
+              : null;
+        },
+      );
+
+  Widget _startField() => TextFormField(
+    key: const ValueKey('review-start'),
+    controller: _start,
+    keyboardType: TextInputType.number,
+    decoration: InputDecoration(
+      labelText: 'أبدأ المراجعة من صفحة (اختياري)',
+      hintText: widget.currentPage == null
+          ? null
+          : 'الموضع الحالي ${arabicDigits(widget.currentPage!)}',
+    ),
+    validator: (value) {
+      if (value!.trim().isEmpty) return null;
+      final page = readNumber(value);
+      return page != null && _ranges().any((r) => r[0] <= page && page <= r[1])
+          ? null
+          : 'اختر صفحة من نطاق المراجعة';
     },
   );
-  @override
-  Widget build(BuildContext context) => Form(
-    key: _form,
-    child: ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        const Text('مراجعة'),
-        field(
-          'review-ranges',
-          'نطاقات المراجعة (من-إلى، من-إلى)',
-          _review,
-          ranges: true,
-        ),
-        TextFormField(
-          key: const ValueKey('review-start'),
-          controller: _start,
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(
-            labelText: 'أبدأ المراجعة من صفحة',
-            hintText: widget.currentPage == null
-                ? null
-                : 'الموضع الحالي ${arabicDigits(widget.currentPage!)}',
-          ),
-          validator: (value) {
-            if (value!.trim().isEmpty) return null;
-            final page = readNumber(value);
-            final ranges = parseRanges(_review.text);
-            return page != null &&
-                    ranges != null &&
-                    rangePages([for (final r in ranges) PageRange(r[0], r[1])])
-                        .contains(page)
-                ? null
-                : 'اختر صفحة من نطاق المراجعة';
-          },
-        ),
-        field('review-amount', 'صفحات في اليوم', _amount, planRanges: _review),
-        field(
-          'review-days',
-          'أيام المراجعة في الأسبوع',
-          _days,
-          max: 7,
-          planRanges: _review,
-        ),
-        const SizedBox(height: 20),
-        const Text('حفظ جديد'),
-        field(
-          'hifz-ranges',
-          'نطاقات الحفظ (من-إلى، من-إلى)',
-          _hifz,
-          ranges: true,
-        ),
-        DropdownButtonFormField<HifzUnit>(
-          initialValue: _unit,
-          decoration: const InputDecoration(labelText: 'مقدار الحفظ'),
-          items: [
-            for (final (i, label) in [
-              'صفحة',
-              'نصف صفحة',
-              'ربع صفحة',
-              'آية',
-              'آيتان',
-            ].indexed)
-              DropdownMenuItem(value: HifzUnit.values[i], child: Text(label)),
-          ],
-          onChanged: (v) => _unit = v!,
-        ),
-        field(
-          'hifz-window',
-          'نافذة المراجعة (صفحات)',
-          _recent,
-          min: 0,
-          planRanges: _hifz,
-        ),
-        field(
-          'hifz-days',
-          'أيام الحفظ في الأسبوع',
-          _hifzDays,
-          max: 7,
-          planRanges: _hifz,
-        ),
-        const SizedBox(height: 20),
-        FilledButton(
-          onPressed: widget.busy
-              ? null
-              : () async {
-                  if (!_form.currentState!.validate()) return;
-                  final review = parseRanges(_review.text)!,
-                      hifz = parseRanges(_hifz.text)!;
-                  final now = widget.now();
-                  final start = readNumber(_start.text);
-                  final saved = await widget.save(
-                    review.isEmpty
-                        ? null
-                        : {
-                            'ranges': review,
-                            'amount': readNumber(_amount.text)!,
-                            'days': readNumber(_days.text)!,
-                            if (start != null) ...{
-                              'start': start,
-                              'startDate': localDate(now),
-                              'startAt': now.millisecondsSinceEpoch,
-                            } else if (widget.review?.start != null) ...{
-                              'start': widget.review!.start,
-                              'startDate': widget.review!.startDate,
-                              'startAt': widget.review!.startAt,
-                            },
-                          },
-                    hifz.isEmpty
-                        ? null
-                        : {
-                            'ranges': hifz,
-                            'unit': _unit.name,
-                            'recent': readNumber(_recent.text)!,
-                            'days': readNumber(_hifzDays.text)!,
-                          },
-                  );
-                  if (saved && context.mounted) {
-                    _start.clear();
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('حُفظت الخطة')),
-                    );
-                  }
-                },
-          child: const Text('حفظ الخطة'),
-        ),
-      ],
-    ),
+
+  Widget _unitField() => DropdownButtonFormField<HifzUnit>(
+    initialValue: _unit,
+    decoration: const InputDecoration(labelText: 'مقدار الحفظ'),
+    items: [
+      for (final (i, label) in [
+        'صفحة',
+        'نصف صفحة',
+        'ربع صفحة',
+        'آية',
+        'آيتان',
+      ].indexed)
+        DropdownMenuItem(value: HifzUnit.values[i], child: Text(label)),
+    ],
+    onChanged: (v) => _unit = v!,
   );
+
+  Widget _daysField() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text('أيام في الأسبوع', style: Theme.of(context).textTheme.bodySmall),
+      const SizedBox(height: 4),
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (var d = 1; d <= 7; d++)
+            ChoiceChip(
+              key: ValueKey('$_kind-day-$d'),
+              label: Text(arabicDigits(d)),
+              selected: _days == d,
+              showCheckmark: false,
+              onSelected: (_) => setState(() => _days = d),
+            ),
+        ],
+      ),
+    ],
+  );
+
+  Map<String, Object?> _data() {
+    final ranges = _ranges();
+    if (!widget.isReview) {
+      return {
+        'ranges': ranges,
+        'unit': _unit.name,
+        'recent': readNumber(_recent.text)!,
+        'days': _days,
+      };
+    }
+    final review = widget.review;
+    final start = readNumber(_start.text);
+    final now = widget.now!();
+    return {
+      'ranges': ranges,
+      'amount': readNumber(_amount.text)!,
+      'days': _days,
+      if (start != null) ...{
+        'start': start,
+        'startDate': localDate(now),
+        'startAt': now.millisecondsSinceEpoch,
+      } else if (review?.start != null) ...{
+        'start': review!.start,
+        'startDate': review.startDate,
+        'startAt': review.startAt,
+      },
+    };
+  }
+
+  Future<void> _save() async {
+    if (!_form.currentState!.validate()) return;
+    final messenger = ScaffoldMessenger.of(context);
+    if (await widget.save(_data()) && mounted) {
+      _start.clear();
+      messenger.showSnackBar(const SnackBar(content: Text('حُفظت الخطة')));
+    }
+  }
+
+  Future<void> _remove() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text('حذف $_name؟'),
+        content: const Text('يبقى سجل الأيام السابقة كما هو.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('إلغاء'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) await widget.save({'removed': true});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final error = Theme.of(context).colorScheme.error;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Form(
+          key: _form,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                widget.isReview ? 'مراجعة' : 'حفظ جديد',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                widget.isReview ? 'نطاقات المراجعة' : 'نطاقات الحفظ',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              for (var i = 0; i < _rows.length; i++) _rangeRow(i),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  key: ValueKey('$_kind-add-range'),
+                  onPressed: () => setState(() => _addRow('', '')),
+                  icon: const Icon(Icons.add),
+                  label: const Text('إضافة نطاق'),
+                ),
+              ),
+              if (widget.isReview) ...[
+                _startField(),
+                _number('review-amount', 'صفحات في اليوم', _amount, 1),
+              ] else ...[
+                _unitField(),
+                _number('hifz-window', 'نافذة المراجعة (صفحات)', _recent, 0),
+              ],
+              const SizedBox(height: 12),
+              _daysField(),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton(
+                      key: ValueKey('$_kind-save'),
+                      onPressed: widget.busy ? null : _save,
+                      child: Text('حفظ $_name'),
+                    ),
+                  ),
+                  if (_exists) ...[
+                    const SizedBox(width: 12),
+                    OutlinedButton(
+                      key: ValueKey('$_kind-delete'),
+                      onPressed: widget.busy ? null : _remove,
+                      style: OutlinedButton.styleFrom(foregroundColor: error),
+                      child: Text('حذف $_name'),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -50,7 +50,7 @@ void main() {
             250,
             scrollable: find
                 .descendant(
-                  of: find.byType(ListView).last,
+                  of: find.byType(SingleChildScrollView).last,
                   matching: find.byType(Scrollable),
                 )
                 .first,
@@ -60,28 +60,31 @@ void main() {
           await t.pumpAndSettle();
         }
 
-        Future<void> save() async {
+        Future<void> save(String kind) async {
           await t.scrollUntilVisible(
-            find.text('حفظ الخطة'),
+            find.byKey(ValueKey('$kind-save')),
             250,
             scrollable: find
                 .descendant(
-                  of: find.byType(ListView).last,
+                  of: find.byType(SingleChildScrollView).last,
                   matching: find.byType(Scrollable),
                 )
                 .first,
           );
-          await t.tap(find.text('حفظ الخطة'));
+          await t.tap(find.byKey(ValueKey('$kind-save')));
           await t.pumpAndSettle();
         }
 
         await tab('الخطة');
-        await field('review-ranges', '1-404,515-537');
+        await field('review-from-0', '1');
+        await field('review-to-0', '404');
+        await t.ensureVisible(find.byKey(const ValueKey('review-add-range')));
+        await t.tap(find.byKey(const ValueKey('review-add-range')));
+        await t.pumpAndSettle();
+        await field('review-from-1', '515');
+        await field('review-to-1', '537');
         await field('review-amount', '10');
-        await field('review-days', '5');
-        await field('hifz-window', '');
-        await field('hifz-days', '');
-        await save();
+        await save('review');
         expect(
           (await store.wirdValues(SyncKind.plan)).single['kind'],
           'review',
@@ -107,10 +110,10 @@ void main() {
           await binding.takeScreenshot('hide-unset-review-only-raw');
         }
         await tab('الخطة');
-        await field('hifz-ranges', '405-514');
+        await field('hifz-from-0', '405');
+        await field('hifz-to-0', '514');
         await field('hifz-window', '10');
-        await field('hifz-days', '5');
-        await save();
+        await save('hifz');
         expect(await store.wirdValues(SyncKind.plan), hasLength(2));
         await tab('اليوم');
         expect(find.byType(Card), findsNWidgets(3));

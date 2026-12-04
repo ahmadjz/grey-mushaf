@@ -118,29 +118,28 @@ void main() {
       expect(find.text('أعدّ الخطة للبدء'), findsOneWidget);
       await tab(t, 'الخطة');
       Future<void> field(String key, String value) async {
+        await t.ensureVisible(find.byKey(ValueKey(key)));
         await t.enterText(find.byKey(ValueKey(key)), value);
       }
 
-      Future<void> save() async {
-        await t.ensureVisible(find.text('حفظ الخطة'));
-        await t.tap(find.text('حفظ الخطة'));
+      Future<void> save(String kind) async {
+        await t.ensureVisible(find.byKey(ValueKey('$kind-save')));
+        await t.tap(find.byKey(ValueKey('$kind-save')));
         await t.pumpAndSettle();
       }
 
-      await field('review-ranges', '1-4');
+      await field('review-from-0', '1');
+      await field('review-to-0', '4');
       await field('review-amount', '2');
-      await field('hifz-window', '');
-      await field('hifz-days', '');
-      await save();
+      await save('review');
       expect(repo.plans.single['kind'], 'review');
       await tab(t, 'اليوم');
       expect(find.byType(Card), findsOneWidget);
       await tab(t, 'الخطة');
-      expect(find.byKey(const ValueKey('hifz-ranges')), findsOneWidget);
-      await field('hifz-ranges', '5-6');
+      await field('hifz-from-0', '5');
+      await field('hifz-to-0', '6');
       await field('hifz-window', '10');
-      await field('hifz-days', '5');
-      await save();
+      await save('hifz');
       expect(repo.plans, hasLength(2));
       await tab(t, 'اليوم');
       expect(find.byType(Card), findsNWidgets(3));

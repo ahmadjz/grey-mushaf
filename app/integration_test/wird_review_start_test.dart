@@ -54,12 +54,17 @@ void main() {
           await t.pumpAndSettle();
         }
 
-        await field('review-ranges', '1-404,515-537');
+        await field('review-from-0', '1');
+        await field('review-to-0', '404');
+        await t.ensureVisible(find.byKey(const ValueKey('review-add-range')));
+        await t.tap(find.byKey(const ValueKey('review-add-range')));
+        await t.pumpAndSettle();
+        await field('review-from-1', '515');
+        await field('review-to-1', '537');
         await field('review-amount', '10');
-        await field('review-days', '5');
         await field('review-start', '201');
-        await t.ensureVisible(find.text('حفظ الخطة'));
-        await t.tap(find.text('حفظ الخطة'));
+        await t.ensureVisible(find.byKey(const ValueKey('review-save')));
+        await t.tap(find.byKey(const ValueKey('review-save')));
         await t.pumpAndSettle();
         await t.tap(find.text('اليوم'));
         await t.pumpAndSettle();

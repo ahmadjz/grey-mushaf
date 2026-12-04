@@ -137,7 +137,7 @@ void main() {
         delta,
         scrollable: find
             .descendant(
-              of: find.byType(ListView).last,
+              of: find.byType(SingleChildScrollView).last,
               matching: find.byType(Scrollable),
             )
             .first,
@@ -148,8 +148,8 @@ void main() {
     Future<void> save() async {
       await t.pump(const Duration(seconds: 4));
       await t.pumpAndSettle();
-      await reveal(find.text('حفظ الخطة'), 250);
-      await t.tap(find.text('حفظ الخطة'));
+      await reveal(find.byKey(const ValueKey('review-save')), 250);
+      await t.tap(find.byKey(const ValueKey('review-save')));
       await t.pumpAndSettle();
     }
 
@@ -279,7 +279,7 @@ void main() {
         expect(find.byKey(const ValueKey('week-bar-0')), findsOneWidget);
         await t.tap(find.text('الخطة'));
         await t.pumpAndSettle();
-        expect(find.byKey(const ValueKey('review-ranges')), findsOneWidget);
+        expect(find.byKey(const ValueKey('review-from-0')), findsOneWidget);
         repo.plans.first['data'] = {
           'ranges': [
             [2, 4],
@@ -291,10 +291,9 @@ void main() {
         await t.pumpAndSettle();
         expect(
           t
-              .widget<TextFormField>(find.byKey(const ValueKey('review-days')))
-              .controller!
-              .text,
-          '٣',
+              .widget<ChoiceChip>(find.byKey(const ValueKey('review-day-3')))
+              .selected,
+          isTrue,
         );
         await t.pumpAndSettle();
         await t.tap(find.text('اليوم'));
@@ -370,7 +369,7 @@ void main() {
       await t.tap(find.text('الخطة'));
       await t.pumpAndSettle();
       await t.enterText(find.byKey(const ValueKey('review-amount')), '1');
-      await t.tap(find.text('حفظ الخطة'));
+      await t.tap(find.byKey(const ValueKey('review-save')));
       await t.pumpAndSettle();
       expect(repo.logs.single['date'], '2026-11-29');
       expect((repo.logs.single['data'] as Map)['pages'], [1, 2]);
@@ -503,21 +502,35 @@ void main() {
     expect(find.text('أعدّ الخطة للبدء'), findsOneWidget);
     await t.tap(find.text('الخطة'));
     await t.pumpAndSettle();
-    await t.enterText(find.byKey(const ValueKey('review-ranges')), '1-4,3-5');
-    await t.ensureVisible(find.text('حفظ الخطة'));
+    Future<void> type(String key, String value) async {
+      await t.ensureVisible(find.byKey(ValueKey(key)));
+      await t.enterText(find.byKey(ValueKey(key)), value);
+    }
+
+    Future<void> save(String kind) async {
+      await t.ensureVisible(find.byKey(ValueKey('$kind-save')));
+      await t.tap(find.byKey(ValueKey('$kind-save')));
+      await t.pumpAndSettle();
+    }
+
+    await type('review-from-0', '1');
+    await type('review-to-0', '4');
+    await t.tap(find.byKey(const ValueKey('review-add-range')));
     await t.pumpAndSettle();
-    await t.tap(find.text('حفظ الخطة'));
-    await t.pumpAndSettle();
-    expect(find.textContaining('دون تداخل'), findsWidgets);
+    await type('review-from-1', '3');
+    await type('review-to-1', '5');
+    await save('review');
+    expect(find.text('يتداخل مع نطاق آخر'), findsOneWidget);
     expect(repo.plans, isEmpty);
-    await t.enterText(find.byKey(const ValueKey('review-ranges')), '0-605');
-    await t.tap(find.text('حفظ الخطة'));
-    await t.pumpAndSettle();
+    await type('review-to-1', '605');
+    await save('review');
     expect(repo.plans, isEmpty);
-    await t.enterText(find.byKey(const ValueKey('review-ranges')), '1-4');
-    await t.enterText(find.byKey(const ValueKey('hifz-ranges')), '5-6');
-    await t.tap(find.text('حفظ الخطة'));
+    await t.tap(find.byKey(const ValueKey('review-remove-1')));
     await t.pumpAndSettle();
+    await save('review');
+    await type('hifz-from-0', '5');
+    await type('hifz-to-0', '6');
+    await save('hifz');
     expect(repo.plans.length, 2);
   });
 }

@@ -128,6 +128,21 @@ void main() {
         assertions.add('Saving memorization shows its Stats immediately');
         await tab('اليوم');
         if (capture) await binding.takeScreenshot('hide-unset-with-hifz-raw');
+        await tab('الخطة');
+        await t.tap(find.byKey(const ValueKey('review-delete')));
+        await t.pumpAndSettle();
+        await t.tap(find.widgetWithText(TextButton, 'حذف'));
+        await t.pumpAndSettle();
+        expect(
+          (await store.wirdValues(SyncKind.plan))
+              .firstWhere((p) => p['kind'] == 'review')['data'],
+          {'removed': true},
+        );
+        await tab('اليوم');
+        expect(find.byType(Card), findsNWidgets(2));
+        assertions.add('Deleting review leaves the two memorization cards');
+        await tab('الخطة');
+        if (capture) await binding.takeScreenshot('plan-cards-raw');
       } finally {
         await t.pumpWidget(const SizedBox());
         await store.close();

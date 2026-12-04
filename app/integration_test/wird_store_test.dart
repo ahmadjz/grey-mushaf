@@ -171,6 +171,54 @@ void main() {
     );
     await db.close();
   });
+  testWidgets('a removed plan keeps logs, converges and can be re-created', (
+    tester,
+  ) async {
+    final a = await SqliteRevealStore.open(
+      databasePath: await fresh('wird-remove-a.db'),
+    );
+    final b = await SqliteRevealStore.open(
+      databasePath: await fresh('wird-remove-b.db'),
+    );
+    try {
+      await a.saveWird(SyncKind.plan, 'review', settings, createdAt: 100);
+      await a.saveWird(
+        SyncKind.dayLog,
+        'review',
+        {
+          'pages': [1, 2],
+        },
+        date: '2026-11-30',
+        createdAt: 150,
+      );
+      await b.applyRemote([
+        for (final k in [SyncKind.plan, SyncKind.dayLog])
+          ...await a.pendingUploads(k),
+      ]);
+      await b.saveWird(SyncKind.plan, 'review', {
+        'removed': true,
+      }, createdAt: 300);
+      await a.saveWird(SyncKind.plan, 'review', {
+        ...settings,
+        'amount': 4,
+      }, createdAt: 200);
+      final fromA = await a.pendingUploads(SyncKind.plan);
+      await a.applyRemote(await b.pendingUploads(SyncKind.plan));
+      await b.applyRemote(fromA);
+      for (final store in [a, b]) {
+        expect((await store.wirdValues(SyncKind.plan)).single['data'], {
+          'removed': true,
+        });
+        expect(await store.wirdValues(SyncKind.dayLog), hasLength(1));
+      }
+      await a.saveWird(SyncKind.plan, 'review', settings, createdAt: 400);
+      await b.applyRemote(await a.pendingUploads(SyncKind.plan));
+      expect((await b.wirdValues(SyncKind.plan)).single['data'], settings);
+    } finally {
+      await a.close();
+      await b.close();
+    }
+  });
   testWidgets(
     'plan and daily edits converge, replace, replay and adopt server time',
     (tester) async {

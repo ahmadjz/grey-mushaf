@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:greymushaf/flat_ink.dart';
 import 'package:greymushaf/reader_settings.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:greymushaf/main.dart';
@@ -57,6 +58,46 @@ void main() {
         .where((page) => [1, 2, 47, 48, 50].contains(page['page']))
         .toList(),
   );
+  testWidgets('Arabic chrome preserves physical arrow and swipe directions', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(411, 914);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('ar')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: Reader(pages: pages, store: MemoryRevealStore()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final view = find.byType(PageView);
+    final controller = tester.widget<PageView>(view).controller!;
+    expect(Directionality.of(tester.element(view)), TextDirection.ltr);
+    final next = find.byKey(const ValueKey('arrow-next'));
+    final previous = find.byKey(const ValueKey('arrow-previous'));
+    expect(tester.getCenter(next).dx, lessThan(tester.getCenter(previous).dx));
+    final nextIcon = tester.widget<Icon>(
+      find.descendant(of: next, matching: find.byType(Icon)),
+    );
+    expect(nextIcon.icon, Icons.chevron_left);
+    expect(nextIcon.textDirection, TextDirection.ltr);
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(controller.page, 1);
+    await tester.tap(previous);
+    await tester.pumpAndSettle();
+    expect(controller.page, 0);
+    await tester.drag(view, const Offset(300, 0));
+    await tester.pumpAndSettle();
+    expect(controller.page, 1);
+    await tester.drag(view, const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    expect(controller.page, 0);
+  });
   testWidgets(
     'blank taps toggle overlay bars without moving text; words retain gestures',
     (tester) async {
@@ -110,13 +151,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         testSemantics(tester, word).label,
-        contains('; revealed; reveals 1'),
+        contains('; ظاهر; مرات الإظهار 1'),
       );
       await tapTarget(tester, word);
       await tester.pumpAndSettle();
       expect(
         testSemantics(tester, word).label,
-        contains('; unrevealed; reveals 1'),
+        contains('; مخفي; مرات الإظهار 1'),
       );
       await tester.tapAt(const Offset(3, 450));
       await tester.pumpAndSettle();
@@ -146,7 +187,7 @@ void main() {
     expect(find.byKey(const ValueKey('top-bar')), findsOneWidget);
     final word = WordTarget.key(const ValueKey('word-1'));
     final before = testRect(tester, word);
-    await openMenuItem(tester, 'Settings');
+    await openMenuItem(tester, 'الإعدادات');
     var slider = tester.widget<Slider>(find.byType(Slider));
     expect(slider.min, 0);
     expect(slider.max, 255);
@@ -172,7 +213,7 @@ void main() {
               )) {
         expect((heading.widget as FlatInk).color, Colors.black);
       }
-      await openMenuItem(tester, 'Settings');
+      await openMenuItem(tester, 'الإعدادات');
       slider = tester.widget<Slider>(find.byType(Slider));
       expect(settings.greyLevel, value.toInt());
       expect(tester.widget<Slider>(find.byType(Slider)).value, 255 - value);

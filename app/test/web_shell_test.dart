@@ -50,7 +50,7 @@ void main() {
       find.byKey(const ValueKey('account-password')),
       'right-password',
     );
-    await tester.tap(find.text('Sign in'));
+    await tester.tap(find.text('تسجيل الدخول'));
     await tester.pumpAndSettle();
   }
 
@@ -132,9 +132,9 @@ void main() {
     server.sessionStatus = 503;
     await show(tester);
     expect(find.text('reader'), findsNothing);
-    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('إعادة المحاولة'), findsOneWidget);
     server.sessionStatus = 204;
-    await tester.tap(find.text('Retry'));
+    await tester.tap(find.text('إعادة المحاولة'));
     await tester.pumpAndSettle();
     expect(find.text('reader'), findsOneWidget);
   });
@@ -145,9 +145,9 @@ void main() {
     await local.saveSyncValues({'token': 'old', 'owner': 'user-a'});
     failReaderLoads = 1;
     await show(tester);
-    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('إعادة المحاولة'), findsOneWidget);
     expect(find.text('reader'), findsNothing);
-    await tester.tap(find.text('Retry'));
+    await tester.tap(find.text('إعادة المحاولة'));
     await tester.pumpAndSettle();
     expect(find.text('reader'), findsOneWidget);
   });
@@ -191,7 +191,7 @@ void main() {
       find.byKey(const ValueKey('account-password')),
       'right-password',
     );
-    await tester.tap(find.text('Sign in'));
+    await tester.tap(find.text('تسجيل الدخول'));
     await tester.pump();
     await tester.pump();
     expect(server.sessions, ['DELETE null']);
@@ -258,7 +258,7 @@ void main() {
     await local.saveSyncValues({'token': 'old', 'owner': 'user-a'});
     server.sessionStatus = 503;
     await show(tester);
-    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('إعادة المحاولة'), findsOneWidget);
     await engine.signOut();
     await tester.pumpAndSettle();
     server.sessionStatus = 204;
@@ -287,7 +287,7 @@ void main() {
     local.failSaves = true;
     await show(tester);
     expect(tester.takeException(), isNull);
-    expect(find.text('Sign in again'), findsOneWidget);
+    expect(find.text('سجّل الدخول مجددًا'), findsOneWidget);
     local.failSaves = false;
     await engine.signOut();
     await tester.pumpAndSettle();

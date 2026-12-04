@@ -85,7 +85,7 @@ void main() {
 
   bool blackWhiteSwitch(WidgetTester tester) => tester
       .widget<SwitchListTile>(
-        find.widgetWithText(SwitchListTile, 'Black & white'),
+        find.widgetWithText(SwitchListTile, 'أبيض وأسود'),
       )
       .value;
 
@@ -105,7 +105,7 @@ void main() {
     expect(find.byKey(const ValueKey('colour-red')), findsOneWidget);
     await tester.tapAt(const Offset(200, 450));
     await tester.pumpAndSettle();
-    await openMenuItem(tester, 'Settings');
+    await openMenuItem(tester, 'الإعدادات');
     expect(blackWhiteSwitch(tester), isFalse);
   });
 
@@ -114,19 +114,19 @@ void main() {
   ) async {
     final settings = BlackWhiteSettings();
     await open(tester, eInk: true, settings: settings);
-    await openMenuItem(tester, 'Settings');
+    await openMenuItem(tester, 'الإعدادات');
     expect(blackWhiteSwitch(tester), isTrue);
-    final scheme = Theme.of(tester.element(find.text('Black & white')))
+    final scheme = Theme.of(tester.element(find.text('أبيض وأسود')))
         .colorScheme;
     expect(isGrey(scheme.primary), isTrue);
     expect(isGrey(scheme.secondaryContainer), isTrue);
-    await tester.tap(find.text('Black & white'));
+    await tester.tap(find.text('أبيض وأسود'));
     await tester.pumpAndSettle();
     expect(settings.blackWhite, isFalse);
     expect(blackWhiteSwitch(tester), isFalse);
     expect(
       isGrey(
-        Theme.of(tester.element(find.text('Black & white')))
+        Theme.of(tester.element(find.text('أبيض وأسود')))
             .colorScheme
             .primary,
       ),
@@ -245,8 +245,8 @@ void main() {
 
   testWidgets('B/W errors are not red', (tester) async {
     await open(tester, eInk: true);
-    await openMenuItem(tester, 'Settings');
-    final scheme = Theme.of(tester.element(find.text('Black & white')))
+    await openMenuItem(tester, 'الإعدادات');
+    final scheme = Theme.of(tester.element(find.text('أبيض وأسود')))
         .colorScheme;
     for (final colour in [
       scheme.error,
@@ -303,7 +303,7 @@ void main() {
     tester,
   ) async {
     await open(tester, eInk: true);
-    await openMenuItem(tester, 'Dark mode');
+    await openMenuItem(tester, 'الوضع الليلي');
     final painter =
         tester
                 .widget<CustomPaint>(

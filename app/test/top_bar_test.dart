@@ -125,10 +125,13 @@ void main() {
     expect(find.text('صفحة ٢١٥، جزء ١١'), findsOneWidget);
     expect(
       tester.getRect(find.text('صفحة ٢١٥، جزء ١١')).right,
-      greaterThan(914 - 40),
+      lessThan(tester.getRect(find.byTooltip('القائمة')).left),
     );
-    expect(tester.getRect(find.byTooltip('Menu')).left, lessThan(30 + 40));
-    expect(find.text('Settings'), findsNothing);
+    expect(
+      tester.getRect(find.byTooltip('القائمة')).right,
+      greaterThan(914 - 70),
+    );
+    expect(find.text('الإعدادات'), findsNothing);
   });
 
   testWidgets('the bar title follows the page after a swipe', (tester) async {
@@ -169,14 +172,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tapAt(const Offset(3, 450));
     await tester.pumpAndSettle();
-    await openMenuItem(tester, 'Dark mode');
+    await openMenuItem(tester, 'الوضع الليلي');
     expect(
       tester.widget<Scaffold>(find.byType(Scaffold).first).backgroundColor,
       Colors.black,
     );
-    await openMenuItem(tester, 'Settings');
-    expect(find.text('Dark mode'), findsNothing);
-    final arrows = find.widgetWithText(SwitchListTile, 'Page-turn arrows');
+    await openMenuItem(tester, 'الإعدادات');
+    expect(find.text('الوضع الليلي'), findsNothing);
+    final arrows = find.widgetWithText(SwitchListTile, 'أسهم تقليب الصفحات');
     expect(tester.widget<SwitchListTile>(arrows).value, isTrue);
     await tapTarget(tester, arrows);
     await tester.pumpAndSettle();
@@ -385,7 +388,7 @@ void main() {
     expect(shown(tester, 1, 10), [2]);
     assets.failOnce.add('7.json');
     await next();
-    expect(find.text("Couldn't load page"), findsOneWidget);
+    expect(find.text("تعذر تحميل الصفحة"), findsOneWidget);
     expect(shown(tester, 1, 10), [3]);
     ScaffoldMessenger.of(tester.element(find.byType(PageView)))
         .hideCurrentSnackBar();

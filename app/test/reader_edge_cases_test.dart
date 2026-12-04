@@ -99,7 +99,7 @@ void main() {
         for (final word in [r, l]) {
           expect(
             testSemantics(tester, WordTarget(word.id)).label,
-            contains('; unrevealed; reveals 0'),
+            contains('; مخفي; مرات الإظهار 0'),
           );
           expect(
             await wordColor(tester, WordTarget(word.id)),
@@ -134,7 +134,7 @@ void main() {
       expect(store.states, isEmpty);
       expect(
         testSemantics(tester, target).label,
-        contains('; unrevealed; reveals 0'),
+        contains('; مخفي; مرات الإظهار 0'),
       );
       await tester.longPressAt(
         Offset(rect.right + em * .079999, rect.center.dy),
@@ -143,7 +143,7 @@ void main() {
       expect(store.state(wordKey('1:1:1')), (black: true, count: 1));
       expect(
         testSemantics(tester, target).label,
-        contains('; revealed; reveals 1'),
+        contains('; ظاهر; مرات الإظهار 1'),
       );
       expect(await wordColor(tester, target), Colors.black);
     },
@@ -193,7 +193,7 @@ void main() {
     for (final w in [a, b]) {
       expect(
         testSemantics(tester, WordTarget(w.id)).label,
-        contains('; revealed; reveals 1'),
+        contains('; ظاهر; مرات الإظهار 1'),
       );
     }
     await tester.tapAt(blank);
@@ -259,7 +259,7 @@ void main() {
     expect(identical(target.resolve(tester).model, old), isFalse);
     expect(
       testSemantics(tester, target).label,
-      contains('; revealed; reveals 1'),
+      contains('; ظاهر; مرات الإظهار 1'),
     );
     expect(await wordColor(tester, target), Colors.black);
     expect(tester.takeException(), isNull);

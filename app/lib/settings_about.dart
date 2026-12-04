@@ -22,7 +22,7 @@ class SettingsAbout extends StatelessWidget {
     if (!opened && context.mounted) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('Could not open website')));
+      ).showSnackBar(const SnackBar(content: Text('تعذر فتح الموقع')));
     }
   }
 
@@ -80,7 +80,6 @@ class SettingsAbout extends StatelessWidget {
                     textDirection: TextDirection.rtl,
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
-                  const Text('Thabit Mushaf', textDirection: TextDirection.ltr),
                 ],
               ),
             ),

@@ -68,8 +68,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await openMenuItem(tester, 'Dark mode');
-      await openMenuItem(tester, 'Settings');
+      await openMenuItem(tester, 'الوضع الليلي');
+      await openMenuItem(tester, 'الإعدادات');
       var slider = tester.widget<Slider>(find.byType(Slider));
       slider.onChanged!(32);
       slider.onChangeEnd!(32);
@@ -86,22 +86,22 @@ void main() {
       expect(identical(settings.pending, first), false);
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
-      await openMenuItem(tester, 'Dark mode');
-      await openMenuItem(tester, 'Settings');
+      await openMenuItem(tester, 'الوضع الليلي');
+      await openMenuItem(tester, 'الإعدادات');
       settings.pending!.completeError(StateError('dark save failure'));
       await tester.pumpAndSettle();
       expect(
-        find.text("Couldn't save dark level").hitTestable(),
+        find.text("تعذر حفظ درجة النص الليلي").hitTestable(),
         findsOneWidget,
       );
       expect(tester.widget<Slider>(find.byType(Slider)).value, 79);
-      await tester.tap(find.text('Retry'));
+      await tester.tap(find.text('إعادة المحاولة'));
       await tester.pump();
       settings.pending!.complete();
       await tester.pumpAndSettle();
       expect(settings.darkLevel, 128);
       expect(settings.greyLevel, 176);
-      expect(find.text("Couldn't save dark level"), findsNothing);
+      expect(find.text("تعذر حفظ درجة النص الليلي"), findsNothing);
     },
   );
 
@@ -123,7 +123,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await openMenuItem(tester, 'Settings');
+      await openMenuItem(tester, 'الإعدادات');
       final slider = tester.widget<Slider>(find.byType(Slider));
       slider.onChanged!(31);
       slider.onChangeEnd!(31);
@@ -133,9 +133,9 @@ void main() {
       final sheet = find.byType(Scaffold).last;
       final error = find.descendant(
         of: sheet,
-        matching: find.text("Couldn't save grey level"),
+        matching: find.text("تعذر حفظ درجة النص الرمادي"),
       );
-      final retry = find.descendant(of: sheet, matching: find.text('Retry'));
+      final retry = find.descendant(of: sheet, matching: find.text('إعادة المحاولة'));
       expect(error.hitTestable(), findsOneWidget);
       expect(retry.hitTestable(), findsOneWidget);
       expect(settings.greyLevel, 176);
@@ -158,10 +158,10 @@ void main() {
       settings.pending!.completeError(StateError('late write failure'));
       await tester.pumpAndSettle();
       expect(
-        find.text("Couldn't save grey level").hitTestable(),
+        find.text("تعذر حفظ درجة النص الرمادي").hitTestable(),
         findsOneWidget,
       );
-      await tester.tap(find.text('Retry').hitTestable());
+      await tester.tap(find.text('إعادة المحاولة').hitTestable());
       await tester.pump();
       settings.pending!.complete();
       await tester.pumpAndSettle();

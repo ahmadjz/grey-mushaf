@@ -42,9 +42,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Menu'));
+      await tester.tap(find.byTooltip('القائمة'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Settings'));
+      await tester.tap(find.text('الإعدادات'));
       await tester.pumpAndSettle();
       for (final value in [128.0, 224.0]) {
         final slider = tester.widget<Slider>(find.byType(Slider));

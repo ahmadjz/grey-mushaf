@@ -62,9 +62,9 @@ void main() {
     await controller.pending;
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('page-604')), findsOneWidget);
-    expect(find.text("Couldn't load page"), findsOneWidget);
+    expect(find.text("تعذر تحميل الصفحة"), findsOneWidget);
     await binding.takeScreenshot('2026-10-23-all-pages-load-retry');
-    await tester.tap(find.text('Retry'));
+    await tester.tap(find.text('إعادة المحاولة'));
     await controller.pending;
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('page-450')), findsOneWidget);

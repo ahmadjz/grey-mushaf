@@ -34,7 +34,7 @@ class _AccountScreenState extends State<AccountScreen> {
 
   Future<void> _run(Future<String?> Function() action) async {
     if (_address.isEmpty) {
-      setState(() => _message = 'Enter your email');
+      setState(() => _message = 'أدخل بريدك الإلكتروني');
       return;
     }
     setState(() {
@@ -47,7 +47,7 @@ class _AccountScreenState extends State<AccountScreen> {
     } on SyncProblem catch (error) {
       message = error.message;
     } catch (_) {
-      message = 'Sign-in failed, try again';
+      message = 'تعذر تسجيل الدخول، حاول مجددًا';
     }
     if (!mounted) return;
     setState(() {
@@ -64,7 +64,7 @@ class _AccountScreenState extends State<AccountScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Account')),
+    appBar: AppBar(title: const Text('الحساب')),
     body: SafeArea(
       child: ListView(
         padding: const EdgeInsets.all(16),
@@ -75,7 +75,7 @@ class _AccountScreenState extends State<AccountScreen> {
             enabled: !_busy,
             keyboardType: TextInputType.emailAddress,
             autofillHints: const [AutofillHints.email],
-            decoration: const InputDecoration(labelText: 'Email'),
+            decoration: const InputDecoration(labelText: 'البريد الإلكتروني'),
           ),
           const SizedBox(height: 12),
           TextField(
@@ -84,7 +84,7 @@ class _AccountScreenState extends State<AccountScreen> {
             enabled: !_busy,
             obscureText: true,
             autofillHints: const [AutofillHints.password],
-            decoration: const InputDecoration(labelText: 'Password'),
+            decoration: const InputDecoration(labelText: 'كلمة المرور'),
             onSubmitted: (_) => unawaited(_signIn()),
           ),
           const SizedBox(height: 16),
@@ -98,7 +98,7 @@ class _AccountScreenState extends State<AccountScreen> {
             ),
           FilledButton(
             onPressed: _busy ? null : _signIn,
-            child: const Text('Sign in'),
+            child: const Text('تسجيل الدخول'),
           ),
           const SizedBox(height: 8),
           if (_busy) const LinearProgressIndicator(),
@@ -113,28 +113,28 @@ String syncSummary(SyncEngine engine, DateTime now) {
   String time(DateTime t) =>
       '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
   const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
+    'يناير',
+    'فبراير',
+    'مارس',
+    'أبريل',
+    'مايو',
+    'يونيو',
+    'يوليو',
+    'أغسطس',
+    'سبتمبر',
+    'أكتوبر',
+    'نوفمبر',
+    'ديسمبر',
   ];
   final when = last == null
-      ? 'Not synced yet'
+      ? 'لم تتم المزامنة بعد'
       : last.year == now.year && last.month == now.month && last.day == now.day
-      ? 'Last sync ${time(last)}'
-      : 'Last sync ${last.day} ${months[last.month - 1]} ${time(last)}';
+      ? 'آخر مزامنة ${time(last)}'
+      : 'آخر مزامنة ${last.day} ${months[last.month - 1]} ${time(last)}';
   final waiting = switch (engine.waiting) {
-    0 => 'no changes waiting',
-    1 => '1 change waiting',
-    final n => '$n changes waiting',
+    0 => 'لا توجد تغييرات معلقة',
+    1 => 'تغيير واحد معلق',
+    final n => '$n تغييرات معلقة',
   };
   return '$when · $waiting';
 }
@@ -153,8 +153,8 @@ class SyncSettings extends StatelessWidget {
         return ListTile(
           key: const ValueKey('account-row'),
           leading: const Icon(Icons.account_circle_outlined),
-          title: const Text('Account'),
-          subtitle: Text(problem ?? 'Not signed in · sync is off'),
+          title: const Text('الحساب'),
+          subtitle: Text(problem ?? 'لم تسجل الدخول · المزامنة متوقفة'),
           onTap: () => Navigator.push(
             context,
             MaterialPageRoute<void>(
@@ -171,17 +171,17 @@ class SyncSettings extends StatelessWidget {
           ListTile(
             key: const ValueKey('account-row'),
             leading: const Icon(Icons.account_circle),
-            title: const Text('Account'),
+            title: const Text('الحساب'),
             subtitle: Text(engine.email ?? ''),
             trailing: TextButton(
               onPressed: () => unawaited(engine.signOut()),
-              child: const Text('Sign out'),
+              child: const Text('تسجيل الخروج'),
             ),
           ),
           ListTile(
             key: const ValueKey('sync-now'),
             leading: const Icon(Icons.sync),
-            title: const Text('Sync now'),
+            title: const Text('مزامنة الآن'),
             subtitle: Text(
               [syncSummary(engine, DateTime.now()), ?problem].join('\n'),
             ),

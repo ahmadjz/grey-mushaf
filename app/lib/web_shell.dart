@@ -84,7 +84,7 @@ class _WebShellState extends State<WebShell> {
         try {
           await widget.engine.signOut();
         } on Object {
-          if (mounted) setState(() => _problem = 'Sign in again');
+          if (mounted) setState(() => _problem = 'سجّل الدخول مجددًا');
         }
         return;
       } on SyncProblem catch (problem) {
@@ -112,7 +112,7 @@ class _WebShellState extends State<WebShell> {
         if (!mounted || _readerLoad != load) return;
         setState(() {
           _readerLoad = null;
-          _problem = "Couldn't load the mushaf";
+          _problem = "تعذر تحميل المصحف";
         });
       },
     );
@@ -137,7 +137,7 @@ class _WebShellState extends State<WebShell> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(problem),
-              TextButton(onPressed: _retry, child: const Text('Retry')),
+              TextButton(onPressed: _retry, child: const Text('إعادة المحاولة')),
             ],
           ),
         ),

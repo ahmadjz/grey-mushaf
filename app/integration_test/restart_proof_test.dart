@@ -45,7 +45,7 @@ void main() {
       expect(store.state(wordKey('1:1:1')), (black: true, count: 1));
       expect(
         testSemantics(tester, word).label,
-        contains('; revealed; reveals 1'),
+        contains('; ظاهر; مرات الإظهار 1'),
       );
       final db = await openDatabase(filename);
       binding.reportData = {

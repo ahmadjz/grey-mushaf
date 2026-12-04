@@ -22,22 +22,20 @@ sealed class SyncProblem implements Exception {
 }
 
 class Offline extends SyncProblem {
-  const Offline() : super('No connection');
+  const Offline() : super('لا يوجد اتصال');
 }
 
 class SignedOut extends SyncProblem {
-  const SignedOut() : super('Signed out, sign in again');
+  const SignedOut() : super('انتهت الجلسة، سجّل الدخول مجددًا');
 }
 
 class NotVerified extends SyncProblem {
-  const NotVerified() : super('This account is not verified yet');
+  const NotVerified() : super('لم يتم تفعيل هذا الحساب بعد');
 }
 
 class OtherAccount extends SyncProblem {
   const OtherAccount()
-    : super(
-        "This device holds another account's words. Sign in with that account.",
-      );
+    : super("يحتوي هذا الجهاز على كلمات حساب آخر. سجّل الدخول بذلك الحساب.");
 }
 
 class _Stale implements Exception {
@@ -92,7 +90,7 @@ class PocketBaseApi {
     } on TimeoutException {
       throw const Offline();
     } on FormatException {
-      throw const Refused('The server sent something unexpected');
+      throw const Refused('أرسل الخادم استجابة غير متوقعة');
     }
   }
 
@@ -102,7 +100,9 @@ class PocketBaseApi {
         ..body = request.body;
 
   static String? _message(Object? body) =>
-      body is Map && body['message'] is String
+      body is Map &&
+          body['message'] is String &&
+          !RegExp(r'[A-Za-z]').hasMatch(body['message'] as String)
       ? body['message'] as String
       : null;
 
@@ -124,8 +124,10 @@ class PocketBaseApi {
     );
     if (status == 200) return _session(body);
     if (status == 403) throw const NotVerified();
-    if (status == 400) throw const Refused('Wrong email or password');
-    throw Refused(_message(body) ?? 'Sign-in failed ($status)');
+    if (status == 400) {
+      throw const Refused('البريد الإلكتروني أو كلمة المرور غير صحيحة');
+    }
+    throw Refused(_message(body) ?? 'تعذر تسجيل الدخول ($status)');
   }
 
   Future<void> openWebSession(String token) async {
@@ -137,7 +139,7 @@ class PocketBaseApi {
     );
     if (status == 204) return;
     if (status == 401 || status == 403) throw const SignedOut();
-    throw Refused(_message(body) ?? 'Server error ($status)');
+    throw Refused(_message(body) ?? 'خطأ في الخادم ($status)');
   }
 
   Future<void> closeWebSession() async {
@@ -147,7 +149,7 @@ class PocketBaseApi {
       timeout: null,
     );
     if (status != 204) {
-      throw Refused(_message(body) ?? 'Server error ($status)');
+      throw Refused(_message(body) ?? 'خطأ في الخادم ($status)');
     }
   }
 
@@ -161,7 +163,7 @@ class PocketBaseApi {
     if (status == 401 || status == 403 || status == 404) {
       throw const SignedOut();
     }
-    throw Refused(_message(body) ?? 'Server error ($status)');
+    throw Refused(_message(body) ?? 'خطأ في الخادم ($status)');
   }
 
   Future<int> create(
@@ -185,7 +187,7 @@ class PocketBaseApi {
         }
         if (existing == null && attempt < 2) continue;
       }
-      throw Refused(_message(response) ?? 'Server refused a change ($status)');
+      throw Refused(_message(response) ?? 'رفض الخادم تغييرًا ($status)');
     }
   }
 
@@ -244,7 +246,7 @@ class PocketBaseApi {
     );
     if (status == 401 || status == 403) throw const SignedOut();
     if (status != 200) {
-      throw Refused(_message(body) ?? 'Server error ($status)');
+      throw Refused(_message(body) ?? 'خطأ في الخادم ($status)');
     }
     return ((body as Map)['items'] as List).cast<Map>();
   }
@@ -446,7 +448,7 @@ class SyncEngine extends ChangeNotifier {
       if (generation == _generation) problem = error;
     } catch (_) {
       if (generation == _generation) {
-        problem = const Refused('Sync failed, will try again');
+        problem = const Refused('تعذرت المزامنة، ستتم المحاولة مجددًا');
       }
     } finally {
       syncing = false;

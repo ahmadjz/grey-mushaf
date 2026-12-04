@@ -41,11 +41,11 @@ void main() {
       );
       await t.pumpAndSettle();
       Future<void> open() async {
-        if (find.byTooltip('Menu').evaluate().isEmpty) {
+        if (find.byTooltip('القائمة').evaluate().isEmpty) {
           await t.tapAt(const Offset(3, 450));
           await t.pumpAndSettle();
         }
-        await t.tap(find.byTooltip('Menu'));
+        await t.tap(find.byTooltip('القائمة'));
         await t.pumpAndSettle();
         await t.tap(find.text('الورد'));
         await t.pumpAndSettle(

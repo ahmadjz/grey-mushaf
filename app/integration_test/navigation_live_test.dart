@@ -47,9 +47,9 @@ void main() {
     final size = tester.getSize(find.byType(Reader));
     await tester.tapAt(Offset(3, size.height / 2));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Menu'));
+    await tester.tap(find.byTooltip('القائمة'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Search'));
+    await tester.tap(find.text('بحث'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('search-field')),
@@ -81,11 +81,11 @@ void main() {
     await hold(tester, 'shade');
     await tester.tapAt(Offset(3, size.height / 2));
     await tester.pumpAndSettle();
-    if (find.byTooltip('Bookmark page').evaluate().isEmpty) {
+    if (find.byTooltip('وضع علامة على الصفحة').evaluate().isEmpty) {
       await tester.tapAt(Offset(3, size.height / 2));
       await tester.pumpAndSettle();
     }
-    await tester.tap(find.byTooltip('Bookmark page'));
+    await tester.tap(find.byTooltip('وضع علامة على الصفحة'));
     await tester.pumpAndSettle();
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(seconds: 1)),

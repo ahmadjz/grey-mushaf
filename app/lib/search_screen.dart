@@ -145,7 +145,7 @@ class _SearchScreenState extends State<SearchScreen> {
           actions: [
             if (query.isNotEmpty)
               IconButton(
-                tooltip: 'Clear search',
+                tooltip: 'مسح البحث',
                 icon: const Icon(Icons.close),
                 onPressed: () => setState(() {
                   _query.clear();
@@ -176,7 +176,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       key: ValueKey('search-unavailable'),
                       title: Text('البحث في النص غير متاح'),
                       subtitle: Text(
-                        'Word text not installed: run scripts/bundle_index.py',
+                        'البحث في نص الآيات غير متاح حاليًا',
                       ),
                     ),
                   for (final ayah in hits.take(suggestionCount))

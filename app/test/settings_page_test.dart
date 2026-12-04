@@ -35,9 +35,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await openMenuItem(tester, 'Settings');
+    await openMenuItem(tester, 'الإعدادات');
     expect(find.text('مصحف التثبيت'), findsOneWidget);
-    expect(find.text('Thabit Mushaf'), findsOneWidget);
+    expect(find.text('Thabit Mushaf'), findsNothing);
     final icon = find.byWidgetPredicate(
       (widget) =>
           widget is Image &&
@@ -61,7 +61,7 @@ void main() {
     expect(mode, LaunchMode.externalApplication);
     expect(
       tester.getTopLeft(link).dy,
-      greaterThan(tester.getBottomLeft(find.text('Thabit Mushaf')).dy),
+      greaterThan(tester.getBottomLeft(find.text('مصحف التثبيت')).dy),
     );
   });
   for (final throws in [false, true]) {
@@ -81,14 +81,14 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await openMenuItem(tester, 'Settings');
+      await openMenuItem(tester, 'الإعدادات');
       final link = find.byKey(const ValueKey('developer-link'));
       await tester.ensureVisible(link);
       await tester.pumpAndSettle();
       await tester.tap(link);
       await tester.pumpAndSettle();
       expect(
-        find.widgetWithText(SnackBar, 'Could not open website'),
+        find.widgetWithText(SnackBar, 'تعذر فتح الموقع'),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);
@@ -107,7 +107,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await openMenuItem(tester, 'Settings');
+    await openMenuItem(tester, 'الإعدادات');
     final icon = find.byWidgetPredicate(
       (widget) =>
           widget is Image &&
@@ -142,7 +142,7 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
-          await openMenuItem(tester, 'Settings');
+          await openMenuItem(tester, 'الإعدادات');
           for (final value in [128.0, 0.0, 255.0]) {
             tester.widget<Slider>(find.byType(Slider)).onChanged!(value);
             await tester.pumpAndSettle();
@@ -208,10 +208,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await openMenuItem(tester, 'Settings');
+    await openMenuItem(tester, 'الإعدادات');
     tester.view.physicalSize = const Size(800, 300);
     await tester.pumpAndSettle();
-    expect(find.text('Account'), findsOneWidget);
+    expect(find.text('الحساب'), findsOneWidget);
     final scroll = tester
         .state<ScrollableState>(find.byType(Scrollable).last)
         .position;
@@ -246,11 +246,11 @@ void main() {
     final reader = tester.state(find.byType(Reader));
     await tester.tapAt(const Offset(3, 300));
     await tester.pumpAndSettle();
-    await openMenuItem(tester, 'Settings');
+    await openMenuItem(tester, 'الإعدادات');
     expect(find.byType(BottomSheet), findsNothing);
     expect(find.byType(BackButton), findsOneWidget);
     expect(find.byType(SingleChildScrollView), findsOneWidget);
-    await tester.tap(find.text('Page-turn arrows'));
+    await tester.tap(find.text('أسهم تقليب الصفحات'));
     await tester.pumpAndSettle();
     expect(settings.arrowsShown, false);
     await tester.pageBack();

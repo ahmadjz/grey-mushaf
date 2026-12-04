@@ -168,7 +168,7 @@ Future<void> openMenuItem(WidgetTester tester, String label) async {
     await tester.tapAt(const Offset(3, 450));
     await tester.pumpAndSettle();
   }
-  await tester.tap(find.byTooltip('Menu'));
+  await tester.tap(find.byTooltip('القائمة'));
   await tester.pumpAndSettle();
   await tester.tap(find.text(label).last);
   await tester.pumpAndSettle();

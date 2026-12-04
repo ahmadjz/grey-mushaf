@@ -136,7 +136,7 @@ void main() {
       expect(model.words.single.box, const Rect.fromLTWH(85, 0, 30, 40));
       final semantic = testSemantics(tester, const WordTarget(1));
       expect(semantic.identifier, 'word-1');
-      expect(semantic.label, '1:1:1; unrevealed; reveals 0');
+      expect(semantic.label, '1:1:1; مخفي; مرات الإظهار 0');
       expect(
         model
             .hitAt(

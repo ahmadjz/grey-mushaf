@@ -17,7 +17,7 @@ void main() {
     final bundle = await MushafBundle.open();
     await tester.pumpWidget(
       MaterialApp(
-        title: 'مصحف التثبيت · Thabit Mushaf',
+        title: 'مصحف التثبيت',
         home: Reader(
           pages: bundle.pages,
           bundle: bundle,
@@ -27,12 +27,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await openMenuItem(tester, 'Settings');
+    await openMenuItem(tester, 'الإعدادات');
     final link = find.byKey(const ValueKey('developer-link'));
     await tester.ensureVisible(link);
     await tester.pumpAndSettle();
     expect(find.text('مصحف التثبيت').hitTestable(), findsOneWidget);
-    expect(find.text('Thabit Mushaf').hitTestable(), findsOneWidget);
+    expect(find.text('Thabit Mushaf'), findsNothing);
     expect(find.text('ahmadjz.tech').hitTestable(), findsOneWidget);
     expect(Theme.of(tester.element(link)).brightness, Brightness.dark);
     expect(
@@ -51,7 +51,7 @@ void main() {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(seconds: 5)),
     );
-    expect(find.text('Could not open website'), findsNothing);
+    expect(find.text('تعذر فتح الموقع'), findsNothing);
     binding.reportData = {
       'assertions': [
         'Dark About names, transparent inverted icon and developer link visible',

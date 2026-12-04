@@ -148,10 +148,10 @@ class PageInkController extends ChangeNotifier {
   String label(InkWord word) {
     final saved = store.state(wordKey(word.location));
     final marks = store.marks(wordKey(word.location));
-    return '${word.location}; ${saved.black ? 'revealed' : 'unrevealed'}; reveals ${saved.count}'
+    return '${word.location}; ${saved.black ? 'ظاهر' : 'مخفي'}; مرات الإظهار ${saved.count}'
         '${[
           for (final mark in [marks.line, marks.shape])
-            if (mark != null) '; ${mark.style.name} ${mark.color.name}',
+            if (mark != null) '; ${mark.style.arabicLabel} ${mark.color.arabicLabel}',
         ].join()}';
   }
 

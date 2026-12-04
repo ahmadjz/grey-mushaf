@@ -290,14 +290,14 @@ void main() {
     await show(store);
     expect(
       testSemantics(tester, word).label,
-      endsWith('; revealed; reveals 1; doubleLine green; rectangle green'),
+      endsWith('; ظاهر; مرات الإظهار 1; خطان أخضر; مستطيل أخضر'),
     );
     final key = wordKey(
       testSemantics(tester, word).label.split(';').first.trim(),
     );
     await tapTarget(tester, word);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('mark-row-Double line')));
+    await tester.tap(find.byKey(const ValueKey('mark-row-خطان')));
     for (var i = 0; i < 50 && store.marks(key).line != null; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
@@ -308,7 +308,7 @@ void main() {
     await show(store);
     expect(
       testSemantics(tester, word).label,
-      endsWith('; revealed; reveals 1; rectangle green'),
+      endsWith('; ظاهر; مرات الإظهار 1; rectangle green'),
     );
     await tester.pumpWidget(const SizedBox());
     final db = await openDatabase(filename);

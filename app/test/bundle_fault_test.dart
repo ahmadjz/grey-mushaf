@@ -192,10 +192,10 @@ void main() {
     });
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('page-1')), findsOneWidget);
-    expect(find.text("Couldn't load page"), findsOneWidget);
+    expect(find.text("تعذر تحميل الصفحة"), findsOneWidget);
     tester.view.physicalSize = const Size(866, 411);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Retry'));
+    await tester.tap(find.text('إعادة المحاولة'));
     await tester.runAsync(() => controller.pending);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('page-187')), findsOneWidget);
@@ -236,7 +236,7 @@ void main() {
     });
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('page-3')), findsOneWidget);
-    expect(find.text("Couldn't load page"), findsOneWidget);
+    expect(find.text("تعذر تحميل الصفحة"), findsOneWidget);
     // The next approach also retries, with an awaitable controller load.
     final controller =
         tester.widget<PageView>(find.byType(PageView)).controller!
@@ -247,7 +247,7 @@ void main() {
     });
     await tester.pumpAndSettle();
     final oldReads = assets.calls['3.json'];
-    await tester.tap(find.text('Retry'));
+    await tester.tap(find.text('إعادة المحاولة'));
     expect(
       assets.calls['3.json'],
       oldReads,

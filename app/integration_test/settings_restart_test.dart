@@ -68,7 +68,7 @@ void main() {
       );
       assertions.add('startup theme restored');
       if (phase == 'write') {
-        await openMenuItem(tester, 'Settings');
+        await openMenuItem(tester, 'الإعدادات');
         expect(find.byType(BottomSheet), findsNothing);
         expect(find.byType(BackButton), findsOneWidget);
         expect(find.byType(SingleChildScrollView), findsOneWidget);
@@ -105,16 +105,16 @@ void main() {
             () => Future<void>.delayed(const Duration(seconds: 20)),
           );
         }
-        await tester.tap(find.text('Page-turn arrows'));
-        await tester.tap(find.text('Black & white'));
+        await tester.tap(find.text('أسهم تقليب الصفحات'));
+        await tester.tap(find.text('أبيض وأسود'));
         await tester.pumpAndSettle();
         await tester.pageBack();
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('page-1')), findsOneWidget);
         expect(await wordColor(tester, const WordTarget(1)), Colors.white);
         assertions.add('zero visibility matches background; Back retains page');
-        await openMenuItem(tester, 'Dark mode');
-        await openMenuItem(tester, 'Settings');
+        await openMenuItem(tester, 'الوضع الليلي');
+        await openMenuItem(tester, 'الإعدادات');
         final darkSlider = tester.widget<Slider>(find.byType(Slider));
         expect(darkSlider.value, 80);
         darkSlider.onChanged!(0);
@@ -133,7 +133,7 @@ void main() {
         assertions.add('theme and independent levels saved through UI');
       } else {
         expect(await wordColor(tester, const WordTarget(1)), Colors.black);
-        await openMenuItem(tester, 'Dark mode');
+        await openMenuItem(tester, 'الوضع الليلي');
         expect(await wordColor(tester, const WordTarget(1)), Colors.white);
         assertions.add('both modes render persisted invisible endpoint');
       }

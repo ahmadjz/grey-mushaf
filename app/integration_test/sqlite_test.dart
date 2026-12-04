@@ -59,21 +59,21 @@ void main() {
     final second = WordTarget.key(const ValueKey('word-2'));
     String label() => testSemantics(tester, second).label;
     await longPressTarget(tester, second);
-    for (var i = 0; i < 50 && find.text('Retry').evaluate().isEmpty; i++) {
+    for (var i = 0; i < 50 && find.text('إعادة المحاولة').evaluate().isEmpty; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(label(), contains('; unrevealed; reveals 0'));
-    expect(find.text("Couldn't save"), findsOneWidget);
+    expect(label(), contains('; مخفي; مرات الإظهار 0'));
+    expect(find.text("تعذر الحفظ"), findsOneWidget);
     expect((await db.query('reveal_events')).length, 2);
     expect((await db.query('word_actions')).length, 5);
     await db.execute('DROP TRIGGER fail_reveal');
     await tester.pumpAndSettle();
-    expect(find.text('Retry').hitTestable(), findsOneWidget);
-    await tapTarget(tester, find.text('Retry'));
-    for (var i = 0; i < 50 && !label().contains('; revealed;'); i++) {
+    expect(find.text('إعادة المحاولة').hitTestable(), findsOneWidget);
+    await tapTarget(tester, find.text('إعادة المحاولة'));
+    for (var i = 0; i < 50 && !label().contains('; ظاهر;'); i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(label(), contains('; revealed; reveals 1'));
+    expect(label(), contains('; ظاهر; مرات الإظهار 1'));
     expect((await db.query('reveal_events')).length, 3);
     await tester.pumpWidget(const SizedBox());
     debugPrint(

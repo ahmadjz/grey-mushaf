@@ -116,7 +116,7 @@ void main() {
 
   Future<void> menu(WidgetTester tester, String label) async {
     await showBars(tester);
-    await tester.tap(find.byTooltip('Menu'));
+    await tester.tap(find.byTooltip('القائمة'));
     await tester.pumpAndSettle();
     await tester.tap(find.text(label).last);
     await tester.pumpAndSettle();
@@ -151,7 +151,7 @@ void main() {
   ) async {
     await open(tester);
     await showBars(tester);
-    await tester.tap(find.byTooltip('Surah list'));
+    await tester.tap(find.byTooltip('قائمة السور'));
     await tester.pumpAndSettle();
     expect(find.text('سورة الفاتحة'), findsOneWidget);
     expect(find.text('مكية - ٧ آيات'), findsOneWidget);
@@ -188,17 +188,17 @@ void main() {
         navigation: MemoryNavigation(lastPage: 50),
       );
       await showBars(tester);
-      await tester.tap(find.byTooltip('Bookmark page'));
+      await tester.tap(find.byTooltip('وضع علامة على الصفحة'));
       await tester.pumpAndSettle();
       expect(store.saved.keys, [50]);
-      expect(find.byTooltip('Remove bookmark'), findsOneWidget);
-      await tester.tap(find.byTooltip('Surah list'));
+      expect(find.byTooltip('إزالة العلامة'), findsOneWidget);
+      await tester.tap(find.byTooltip('قائمة السور'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('العلامات'));
       await tester.pumpAndSettle();
       expect(find.text('صفحة ٥٠'), findsOneWidget);
       expect(find.text('سورة آل عمران، جزء ٣'), findsOneWidget);
-      await tester.tap(find.byTooltip('Remove bookmark'));
+      await tester.tap(find.byTooltip('إزالة العلامة'));
       await tester.pumpAndSettle();
       expect(store.saved, isEmpty);
       expect(find.text('لا توجد علامات'), findsOneWidget);
@@ -212,17 +212,17 @@ void main() {
           await open(tester, navigation: MemoryNavigation(lastPage: 50))
             ..fail = true;
       await showBars(tester);
-      await tester.tap(find.byTooltip('Bookmark page'));
+      await tester.tap(find.byTooltip('وضع علامة على الصفحة'));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Bookmark page'), findsOneWidget);
-      expect(find.text("Couldn't save bookmark"), findsOneWidget);
+      expect(find.byTooltip('وضع علامة على الصفحة'), findsOneWidget);
+      expect(find.text("تعذر حفظ العلامة"), findsOneWidget);
       store.fail = false;
-      await tester.tap(find.text('Retry'));
+      await tester.tap(find.text('إعادة المحاولة'));
       await tester.pumpAndSettle();
       expect(store.saved.keys, [50]);
       expect(store.attempts, hasLength(2));
       expect(store.attempts[1], store.attempts[0]);
-      expect(find.byTooltip('Remove bookmark'), findsOneWidget);
+      expect(find.byTooltip('إزالة العلامة'), findsOneWidget);
     },
   );
 
@@ -235,10 +235,10 @@ void main() {
         size: const Size(914, 411),
       );
       await showBars(tester);
-      await tester.tap(find.byTooltip('Bookmark page'));
+      await tester.tap(find.byTooltip('وضع علامة على الصفحة'));
       await tester.pumpAndSettle();
       expect(store.saved.keys, [21]);
-      await tester.tap(find.byTooltip('Remove bookmark'));
+      await tester.tap(find.byTooltip('إزالة العلامة'));
       await tester.pumpAndSettle();
       expect(store.saved, isEmpty);
 
@@ -246,7 +246,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await open(tester, navigation: both, size: const Size(914, 411));
       await showBars(tester);
-      await tester.tap(find.byTooltip('Remove bookmark'));
+      await tester.tap(find.byTooltip('إزالة العلامة'));
       await tester.pumpAndSettle();
       expect(both.saved, isEmpty);
       expect(both.attempts.single, hasLength(2));
@@ -257,13 +257,13 @@ void main() {
     tester,
   ) async {
     await open(tester);
-    await menu(tester, 'Quick jump');
+    await menu(tester, 'انتقال سريع');
     await tester.enterText(find.byKey(const ValueKey('jump-page')), '٣٠٠');
     await tester.tap(find.byKey(const ValueKey('jump-go')));
     await settleJump(tester);
     expect(shown(300), isTrue);
 
-    await menu(tester, 'Quick jump');
+    await menu(tester, 'انتقال سريع');
     await tester.enterText(find.byKey(const ValueKey('jump-page')), '700');
     await tester.tap(find.byKey(const ValueKey('jump-go')));
     await tester.pumpAndSettle();
@@ -271,7 +271,7 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('jump-page')), '22');
     await tester.tap(find.byKey(const ValueKey('jump-go')));
     await settleJump(tester);
-    await menu(tester, 'Quick jump');
+    await menu(tester, 'انتقال سريع');
     expect(find.text('٢. البقرة'), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('jump-ayah')), '255');
     await tester.tap(find.byKey(const ValueKey('jump-go')));
@@ -285,7 +285,7 @@ void main() {
     tester,
   ) async {
     await open(tester);
-    await menu(tester, 'Search');
+    await menu(tester, 'بحث');
     await tester.enterText(
       find.byKey(const ValueKey('search-field')),
       'أيها الذين',
@@ -329,7 +329,7 @@ void main() {
     tester,
   ) async {
     await open(tester);
-    await menu(tester, 'Search');
+    await menu(tester, 'بحث');
     await tester.enterText(find.byKey(const ValueKey('search-field')), '٣٠');
     await tester.pumpAndSettle();
     expect(find.text('صفحة ٣٠'), findsOneWidget);
@@ -338,7 +338,7 @@ void main() {
     await settleJump(tester);
     expect(shown(index.juzPage(30)), isTrue);
 
-    await menu(tester, 'Search');
+    await menu(tester, 'بحث');
     await tester.enterText(
       find.byKey(const ValueKey('search-field')),
       'البقره',
@@ -364,7 +364,7 @@ void main() {
     await open(tester, navigation: MemoryNavigation(lastPage: 16));
     final target = WordTarget(wordId(16, '2:104:'));
     expect(await wordColor(tester, target), const Color(0xFFB0B0B0));
-    await menu(tester, 'Search');
+    await menu(tester, 'بحث');
     await tester.enterText(find.byKey(const ValueKey('search-field')), 'راعنا');
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('search-ayah-2:104')));
@@ -382,11 +382,11 @@ void main() {
     (tester) async {
       final assets = PausedAssets()..pauses['p300.ttf'] = Completer<void>();
       await open(tester, assets: assets);
-      await menu(tester, 'Quick jump');
+      await menu(tester, 'انتقال سريع');
       await tester.enterText(find.byKey(const ValueKey('jump-page')), '300');
       await tester.tap(find.byKey(const ValueKey('jump-go')));
       await tester.pumpAndSettle();
-      await menu(tester, 'Quick jump');
+      await menu(tester, 'انتقال سريع');
       await tester.enterText(find.byKey(const ValueKey('jump-page')), '1');
       await tester.tap(find.byKey(const ValueKey('jump-go')));
       await tester.pumpAndSettle();
@@ -405,7 +405,7 @@ void main() {
     tester,
   ) async {
     final store = await open(tester, size: const Size(914, 411));
-    await menu(tester, 'Quick jump');
+    await menu(tester, 'انتقال سريع');
     await tester.enterText(find.byKey(const ValueKey('jump-page')), '22');
     await tester.tap(find.byKey(const ValueKey('jump-go')));
     await settleJump(tester);
@@ -423,7 +423,7 @@ void main() {
     final store = MemoryNavigation()..saved.addAll({100: 1, 300: 3, 200: 2});
     await open(tester, navigation: store);
     await showBars(tester);
-    await tester.tap(find.byTooltip('Surah list'));
+    await tester.tap(find.byTooltip('قائمة السور'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('العلامات'));
     await tester.pumpAndSettle();
@@ -436,11 +436,11 @@ void main() {
     await tester.tap(
       find.descendant(
         of: find.byKey(const ValueKey('bookmark-200')),
-        matching: find.byTooltip('Remove bookmark'),
+        matching: find.byTooltip('إزالة العلامة'),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text("Couldn't save bookmark"), findsOneWidget);
+    expect(find.text("تعذر حفظ العلامة"), findsOneWidget);
     final remove = tester.widget<IconButton>(
       find.descendant(
         of: find.byKey(const ValueKey('bookmark-200')),
@@ -453,13 +453,13 @@ void main() {
     await settleJump(tester);
     expect(find.byType(Reader), findsOneWidget);
     expect(shown(200), isTrue);
-    expect(find.text("Couldn't save bookmark"), findsNothing);
+    expect(find.text("تعذر حفظ العلامة"), findsNothing);
   });
 
   testWidgets('R27: a juz row opens its first page', (tester) async {
     await open(tester);
     await showBars(tester);
-    await tester.tap(find.byTooltip('Surah list'));
+    await tester.tap(find.byTooltip('قائمة السور'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('juz-2')),
@@ -476,8 +476,8 @@ void main() {
 
   testWidgets('R38: quick jump is dark in dark mode', (tester) async {
     await open(tester);
-    await menu(tester, 'Dark mode');
-    await menu(tester, 'Quick jump');
+    await menu(tester, 'الوضع الليلي');
+    await menu(tester, 'انتقال سريع');
     expect(
       Theme.of(tester.element(find.byKey(const ValueKey('jump-page'))))
           .brightness,

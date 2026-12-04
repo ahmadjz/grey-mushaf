@@ -35,7 +35,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     const word = WordTarget(1);
-    expect(testSemantics(tester, word).label, contains('; unrevealed;'));
+    expect(testSemantics(tester, word).label, contains('; مخفي;'));
 
     store.states[wordKey('1:1:1')] = (black: true, count: 1);
     local.remote.add(SyncChange({wordKey('1:1:1')}, false));
@@ -43,10 +43,10 @@ void main() {
     expect(await wordColor(tester, word), Colors.black);
     expect(
       testSemantics(tester, word).label,
-      contains('; revealed; reveals 1'),
+      contains('; ظاهر; مرات الإظهار 1'),
     );
 
-    await openMenuItem(tester, 'Settings');
-    expect(find.text('Not signed in · sync is off'), findsOneWidget);
+    await openMenuItem(tester, 'الإعدادات');
+    expect(find.text('لم تسجل الدخول · المزامنة متوقفة'), findsOneWidget);
   });
 }

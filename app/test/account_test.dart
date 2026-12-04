@@ -36,11 +36,11 @@ void main() {
     'signed out, the Account row opens the sign-in screen (R78, R82)',
     (tester) async {
       await showSettings(tester);
-      expect(find.text('Not signed in · sync is off'), findsOneWidget);
-      expect(find.text('Sync now'), findsNothing);
-      await tester.tap(find.text('Account'));
+      expect(find.text('لم تسجل الدخول · المزامنة متوقفة'), findsOneWidget);
+      expect(find.text('مزامنة الآن'), findsNothing);
+      await tester.tap(find.text('الحساب'));
       await tester.pumpAndSettle();
-      expect(find.text('Sign in'), findsOneWidget);
+      expect(find.text('تسجيل الدخول'), findsOneWidget);
       expect(find.text('Create account'), findsNothing);
       expect(find.text('Forgot password'), findsNothing);
 
@@ -52,25 +52,25 @@ void main() {
         find.byKey(const ValueKey('account-password')),
         'bad',
       );
-      await tester.tap(find.text('Sign in'));
+      await tester.tap(find.text('تسجيل الدخول'));
       await tester.pumpAndSettle();
-      expect(find.text('Wrong email or password'), findsOneWidget);
+      expect(find.text('البريد الإلكتروني أو كلمة المرور غير صحيحة'), findsOneWidget);
 
       server.verified = false;
-      await tester.tap(find.text('Sign in'));
+      await tester.tap(find.text('تسجيل الدخول'));
       await tester.pumpAndSettle();
-      expect(find.text('This account is not verified yet'), findsOneWidget);
+      expect(find.text('لم يتم تفعيل هذا الحساب بعد'), findsOneWidget);
 
       server.verified = true;
       await tester.enterText(
         find.byKey(const ValueKey('account-password')),
         'right-password',
       );
-      await tester.tap(find.text('Sign in'));
+      await tester.tap(find.text('تسجيل الدخول'));
       await tester.pumpAndSettle();
-      expect(find.text('Sign in'), findsNothing);
+      expect(find.text('تسجيل الدخول'), findsNothing);
       expect(find.text('a@x'), findsOneWidget);
-      expect(find.text('Sync now'), findsOneWidget);
+      expect(find.text('مزامنة الآن'), findsOneWidget);
     },
   );
 
@@ -86,19 +86,19 @@ void main() {
       await tester.pump();
       expect(
         find.textContaining(
-          RegExp(r'^Last sync \d\d:\d\d · 1 change waiting$'),
+          RegExp(r'^آخر مزامنة \d\d:\d\d · تغيير واحد معلق$'),
         ),
         findsOneWidget,
       );
 
-      await tester.tap(find.text('Sync now'));
+      await tester.tap(find.text('مزامنة الآن'));
       await tester.runAsync(() => engine.sync());
       await tester.pump();
-      expect(find.textContaining('no changes waiting'), findsOneWidget);
+      expect(find.textContaining('لا توجد تغييرات معلقة'), findsOneWidget);
 
-      await tester.tap(find.text('Sign out'));
+      await tester.tap(find.text('تسجيل الخروج'));
       await tester.pump();
-      expect(find.text('Not signed in · sync is off'), findsOneWidget);
+      expect(find.text('لم تسجل الدخول · المزامنة متوقفة'), findsOneWidget);
       expect(await local.pendingCount(), 0);
       expect(local.values['owner'], 'user-a');
       engine.dispose();
@@ -110,12 +110,12 @@ void main() {
         '${DateTime(2026, 11, 18, 9, 5).millisecondsSinceEpoch}';
     expect(
       syncSummary(engine, DateTime(2026, 11, 20, 12)),
-      'Last sync 18 Nov 09:05 · no changes waiting',
+      'آخر مزامنة 18 نوفمبر 09:05 · لا توجد تغييرات معلقة',
     );
     local.values.remove('last_sync');
     expect(
       syncSummary(engine, DateTime(2026, 11, 20, 12)),
-      'Not synced yet · no changes waiting',
+      'لم تتم المزامنة بعد · لا توجد تغييرات معلقة',
     );
   });
 }

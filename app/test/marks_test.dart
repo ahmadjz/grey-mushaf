@@ -135,7 +135,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       label(tester),
-      endsWith('; revealed; reveals 1; doubleLine blue; circle blue'),
+      endsWith('; ظاهر; مرات الإظهار 1; خطان أزرق; دائرة أزرق'),
     );
     expect(opened.store.state(key(tester)), (black: true, count: 1));
   });
@@ -201,19 +201,19 @@ void main() {
     await tapTarget(tester, word);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('mark-box')), findsOneWidget);
-    expect(find.text('Visible'), findsOneWidget);
-    expect(find.text('Single line'), findsOneWidget);
+    expect(find.text('ظاهر'), findsOneWidget);
+    expect(find.text('خط واحد'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('mark-row-Single line')));
+    await tester.tap(find.byKey(const ValueKey('mark-row-خط واحد')));
     await tester.pumpAndSettle();
     expect(opened.store.marks(k), noMarks);
     expect(find.byKey(const ValueKey('mark-box')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('mark-row-Single line')));
+    await tester.tap(find.byKey(const ValueKey('mark-row-خط واحد')));
     await tester.pumpAndSettle();
     expect(opened.store.marks(k).line, red);
 
-    await tester.tap(find.byKey(const ValueKey('mark-row-Visible')));
-    await tester.tap(find.byKey(const ValueKey('mark-row-Single line')));
+    await tester.tap(find.byKey(const ValueKey('mark-row-ظاهر')));
+    await tester.tap(find.byKey(const ValueKey('mark-row-خط واحد')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('mark-box')), findsNothing);
     expect(opened.store.state(k), (black: false, count: 1));
@@ -234,7 +234,7 @@ void main() {
     await tester.pumpAndSettle();
     await tapTarget(tester, word);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Clear all'));
+    await tester.tap(find.text('مسح الكل'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('mark-box')), findsNothing);
     expect(find.byType(Reader), findsOneWidget);
@@ -250,8 +250,8 @@ void main() {
     await tester.pumpAndSettle();
     await tapTarget(tester, word);
     await tester.pumpAndSettle();
-    expect(find.text('Visible'), findsNothing);
-    expect(find.text('Single line'), findsOneWidget);
+    expect(find.text('ظاهر'), findsNothing);
+    expect(find.text('خط واحد'), findsOneWidget);
   });
 
   testWidgets('R24: a failed mark save stops the queue and Retry resumes it', (
@@ -267,13 +267,13 @@ void main() {
     );
     await longPressTarget(tester, word);
     await tester.pumpAndSettle();
-    expect(label(tester), endsWith('; revealed; reveals 1'));
-    expect(find.text("Couldn't save"), findsOneWidget);
+    expect(label(tester), endsWith('; ظاهر; مرات الإظهار 1'));
+    expect(find.text("تعذر الحفظ"), findsOneWidget);
     expect(store.saved, hasLength(1));
     store.failOn.clear();
-    await tester.tap(find.text('Retry'));
+    await tester.tap(find.text('إعادة المحاولة'));
     await tester.pumpAndSettle();
-    expect(label(tester), endsWith('; singleLine red; circle red'));
+    expect(label(tester), endsWith('; خط واحد أحمر; دائرة أحمر'));
     expect(store.saved.map((a) => a.runtimeType), [
       WordAction,
       MarkAction,
@@ -320,7 +320,7 @@ void main() {
     expect(opened.toolbar.toolbar.color, MarkColor.purple);
     expect(
       tester.getSemantics(find.byKey(const ValueKey('toolbar-ball'))).value,
-      'Visible, Double line',
+      'ظاهر, خطان',
     );
     await tester.tapAt(const Offset(5, 5));
     await tester.pumpAndSettle();
@@ -376,9 +376,9 @@ void main() {
     expect(opened.toolbar.toolbar.hidden, isTrue);
     await tester.tapAt(const Offset(200, 5));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Menu'));
+    await tester.tap(find.byTooltip('القائمة'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Show toolbar'));
+    await tester.tap(find.text('إظهار شريط الأدوات'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('toolbar-ball')), findsOneWidget);
     expect(opened.toolbar.toolbar.hidden, isFalse);
@@ -390,7 +390,7 @@ void main() {
     await openStrip(tester);
     await tester.tap(find.byKey(const ValueKey('colour-green')));
     await tester.pumpAndSettle();
-    expect(find.text("Couldn't save toolbar"), findsOneWidget);
+    expect(find.text("تعذر حفظ شريط الأدوات"), findsOneWidget);
     final message = tester.getRect(
       find
           .descendant(
@@ -406,7 +406,7 @@ void main() {
       );
     }
     opened.toolbar.fail = false;
-    await tester.tap(find.text('Retry'));
+    await tester.tap(find.text('إعادة المحاولة'));
     await tester.pumpAndSettle();
     expect(opened.toolbar.toolbar.color, MarkColor.green);
   });
@@ -429,9 +429,9 @@ void main() {
     await gesture.moveBy(const Offset(100, -200));
     await gesture.up();
     await tester.pumpAndSettle();
-    expect(find.text("Couldn't save arrow position"), findsOneWidget);
+    expect(find.text("تعذر حفظ موضع السهم"), findsOneWidget);
     settings.fail = false;
-    await tester.tap(find.text('Retry'));
+    await tester.tap(find.text('إعادة المحاولة'));
     await tester.pumpAndSettle();
     expect(settings.arrowSpots, hasLength(1));
   });
@@ -443,13 +443,13 @@ void main() {
     await open(tester, store: store);
     await longPressTarget(tester, word);
     await tester.pumpAndSettle();
-    expect(find.text("Couldn't save"), findsOneWidget);
+    expect(find.text("تعذر الحفظ"), findsOneWidget);
     await tapTarget(tester, word);
     await tester.pumpAndSettle();
     store.failReveal = false;
-    await tester.tap(find.text('Retry'));
+    await tester.tap(find.text('إعادة المحاولة'));
     await tester.pumpAndSettle();
-    expect(label(tester), endsWith('; revealed; reveals 1'));
+    expect(label(tester), endsWith('; ظاهر; مرات الإظهار 1'));
     expect(store.tried, hasLength(2));
   });
 
@@ -469,7 +469,7 @@ void main() {
     store.close();
     await tapTarget(tester, word);
     await tester.pumpAndSettle();
-    final line = find.byKey(const ValueKey('mark-row-Single line'));
+    final line = find.byKey(const ValueKey('mark-row-خط واحد'));
     await tester.tap(line);
     await tester.pump();
     expect(tester.widget<CheckboxListTile>(line).value, isFalse);
@@ -497,7 +497,7 @@ void main() {
     store.close();
     await tapTarget(tester, word);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('mark-row-Single line')));
+    await tester.tap(find.byKey(const ValueKey('mark-row-خط واحد')));
     await tester.pump();
     await tester.tapAt(const Offset(5, 5));
     await tester.pump(const Duration(milliseconds: 50));
@@ -524,10 +524,10 @@ void main() {
     expect(store.marks(k), (line: red, shape: null));
     await tapTarget(tester, word);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Clear all'));
+    await tester.tap(find.text('مسح الكل'));
     await tester.pumpAndSettle();
     store.failOn.clear();
-    await tester.tap(find.text('Retry'));
+    await tester.tap(find.text('إعادة المحاولة'));
     await tester.pumpAndSettle();
     expect(store.marks(k), noMarks);
     expect(store.state(k), (black: false, count: 1));
@@ -614,7 +614,7 @@ void main() {
       ));
       expect(await countNear(tester, blueColour), 0);
       expect(await countNear(tester, Colors.black), greaterThan(blackBefore));
-      await openMenuItem(tester, 'Dark mode');
+      await openMenuItem(tester, 'الوضع الليلي');
       await waitForCachedInk(tester, word);
       expect(await countNear(tester, Colors.white), greaterThan(0));
       await set(noMarks);
@@ -683,11 +683,11 @@ void main() {
       await tapTarget(tester, word);
       await tester.pumpAndSettle();
       store.failOn.add(MarkKind.line);
-      await tester.tap(find.text('Single line'));
+      await tester.tap(find.text('خط واحد'));
       await tester.pumpAndSettle();
       final failure = find.byKey(const ValueKey('mark-box-failure'));
       expect(failure, findsOneWidget);
-      final retry = find.descendant(of: failure, matching: find.text('Retry'));
+      final retry = find.descendant(of: failure, matching: find.text('إعادة المحاولة'));
       expect(retry.hitTestable(), findsOneWidget);
       await tester.tap(retry);
       await tester.pumpAndSettle();

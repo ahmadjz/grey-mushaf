@@ -35,9 +35,9 @@ class _NavigationScreenState extends State<NavigationScreen> {
         setState(() => _removing.remove(page));
         _messenger.currentState?.showSnackBar(
           SnackBar(
-            content: const Text("Couldn't save bookmark"),
+            content: const Text("تعذر حفظ العلامة"),
             action: SnackBarAction(
-              label: 'Retry',
+              label: 'إعادة المحاولة',
               onPressed: () => unawaited(_remove(page)),
             ),
           ),
@@ -109,7 +109,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
               'سورة ${surahNames[widget.index.place(page).surah - 1]}، جزء ${arabicDigits(widget.index.place(page).juz)}',
             ),
             trailing: IconButton(
-              tooltip: 'Remove bookmark',
+              tooltip: 'إزالة العلامة',
               icon: const Icon(Icons.delete_outline),
               onPressed: _removing.contains(page)
                   ? null

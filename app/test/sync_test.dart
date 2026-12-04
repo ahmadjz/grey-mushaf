@@ -34,6 +34,37 @@ void main() {
 
   Future<void> signIn() => engine.signIn('a@x', 'right-password');
 
+  test(
+    'English server errors use Arabic fallback and Arabic errors stay readable',
+    () async {
+      for (final (message, expected) in [
+        ('Service unavailable', 'خطأ في الخادم (503)'),
+        ('الخدمة غير متاحة', 'الخدمة غير متاحة'),
+      ]) {
+        final api = PocketBaseApi(
+          'http://pb',
+          client: MockClient(
+            (_) async => http.Response(
+              '{"message":"$message"}',
+              503,
+              headers: {'content-type': 'application/json; charset=utf-8'},
+            ),
+          ),
+        );
+        await expectLater(
+          api.closeWebSession(),
+          throwsA(
+            isA<Refused>().having(
+              (error) => error.message,
+              'Arabic error',
+              expected,
+            ),
+          ),
+        );
+      }
+    },
+  );
+
   test('push uploads with the owner, then pull pages by seq', () async {
     local.pending.addAll([wordRecord('u1'), wordRecord('u2', black: false)]);
     server.records['word_actions']!.addAll([

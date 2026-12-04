@@ -13,6 +13,12 @@ enum MarkStyle {
 
   const MarkStyle(this.kind);
   final MarkKind kind;
+  String get arabicLabel => switch (this) {
+    singleLine => 'خط واحد',
+    doubleLine => 'خطان',
+    rectangle => 'مستطيل',
+    circle => 'دائرة',
+  };
 }
 
 enum MarkColor {
@@ -25,6 +31,14 @@ enum MarkColor {
 
   const MarkColor(this._fixed);
   final Color? _fixed;
+  String get arabicLabel => switch (this) {
+    red => 'أحمر',
+    blue => 'أزرق',
+    green => 'أخضر',
+    orange => 'برتقالي',
+    purple => 'بنفسجي',
+    black => 'أسود',
+  };
   Color paint(Color foreground) => _fixed ?? foreground;
 }
 

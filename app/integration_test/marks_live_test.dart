@@ -77,9 +77,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tapAt(const Offset(200, 5));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Menu'));
+    await tester.tap(find.byTooltip('القائمة'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Dark mode'));
+    await tester.tap(find.text('الوضع الليلي'));
     await tester.pumpAndSettle();
     debugPrint('MARKS_LIVE dark');
     await tester.pump(const Duration(seconds: 6));

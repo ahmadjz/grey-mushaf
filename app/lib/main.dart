@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:sqflite/sqflite.dart' show databaseFactory;
@@ -74,7 +75,10 @@ Future<void> main() async {
     });
     runApp(
       MaterialApp(
-        title: 'مصحف التثبيت · Thabit Mushaf',
+        title: 'مصحف التثبيت',
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('ar')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
           colorScheme: ColorScheme.fromSeed(seedColor: Colors.grey),
@@ -85,8 +89,13 @@ Future<void> main() async {
   } catch (error) {
     runApp(
       MaterialApp(
-        title: 'مصحف التثبيت · Thabit Mushaf',
-        home: Scaffold(body: Center(child: Text('Cannot open reader: $error'))),
+        title: 'مصحف التثبيت',
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('ar')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: Scaffold(
+          body: Center(child: const Text('تعذر فتح المصحف، أعد تشغيل التطبيق')),
+        ),
       ),
     );
   }
@@ -291,7 +300,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
       });
     } catch (_) {
       _showSaveFailure(
-        'bookmark',
+        'العلامة',
         retry: () => unawaited(_saveBookmarks(actions)),
       );
     } finally {
@@ -463,7 +472,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
       try {
         await widget.settings?.saveDarkMode(dark);
       } catch (_) {
-        _showSaveFailure('dark mode', retry: () => _setDarkMode(_darkMode));
+        _showSaveFailure('الوضع الليلي', retry: () => _setDarkMode(_darkMode));
       }
     });
   }
@@ -474,14 +483,14 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
       SnackBar(
         backgroundColor: _darkMode ? const Color(0xFF303030) : null,
         content: Text(
-          "Couldn't save $what",
+          "تعذر حفظ $what",
           style: _darkMode ? const TextStyle(color: Colors.white) : null,
         ),
         action: retry == null
             ? null
             : SnackBarAction(
                 textColor: _darkMode ? Colors.white : null,
-                label: 'Retry',
+                label: 'إعادة المحاولة',
                 onPressed: retry,
               ),
       ),
@@ -492,7 +501,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     try {
       await widget.settings?.saveBlackWhite(on);
     } catch (_) {
-      _showSaveFailure('black & white setting');
+      _showSaveFailure('إعداد الأبيض والأسود');
     }
   }
 
@@ -500,7 +509,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     try {
       await widget.settings?.saveArrowsShown(shown);
     } catch (_) {
-      _showSaveFailure('arrows setting');
+      _showSaveFailure('إعداد الأسهم');
     }
   }
 
@@ -509,7 +518,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
       await widget.settings?.saveArrowSpot(key, _arrowSpots[key]!);
     } catch (_) {
       _showSaveFailure(
-        'arrow position',
+        'موضع السهم',
         retry: () => unawaited(_saveArrowSpot(key)),
       );
     }
@@ -526,7 +535,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
       await widget.toolbarSettings?.saveToolbar(prefs);
     } catch (_) {
       _showSaveFailure(
-        'toolbar',
+        'شريط الأدوات',
         retry: () => unawaited(_saveToolbar(_toolbar)),
       );
     }
@@ -672,12 +681,12 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
           SnackBar(
             backgroundColor: _darkMode ? const Color(0xFF303030) : null,
             content: Text(
-              "Couldn't save ${dark ? 'dark' : 'grey'} level",
+              "تعذر حفظ درجة ${dark ? 'النص الليلي' : 'النص الرمادي'}",
               style: _darkMode ? const TextStyle(color: Colors.white) : null,
             ),
             action: SnackBarAction(
               textColor: _darkMode ? Colors.white : null,
-              label: 'Retry',
+              label: 'إعادة المحاولة',
               onPressed: () =>
                   _saveLevel(dark ? _darkLevel : _greyLevel, dark: dark),
             ),
@@ -703,7 +712,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
             return Theme(
               data: _theme,
               child: Scaffold(
-                appBar: AppBar(title: const Text('Settings')),
+                appBar: AppBar(title: const Text('الإعدادات')),
                 backgroundColor: _background,
                 body: SafeArea(
                   child: SingleChildScrollView(
@@ -713,7 +722,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           SwitchListTile(
-                            title: const Text('Page-turn arrows'),
+                            title: const Text('أسهم تقليب الصفحات'),
                             value: _arrowsShown,
                             onChanged: (value) {
                               setState(() => _arrowsShown = value);
@@ -722,7 +731,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                             },
                           ),
                           SwitchListTile(
-                            title: const Text('Black & white'),
+                            title: const Text('أبيض وأسود'),
                             value: _blackWhite,
                             onChanged: (value) {
                               setState(() => _blackWhite = value);
@@ -734,8 +743,8 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                             SyncSettings(engine: sync, theme: _theme),
                           Text(
                             _darkMode
-                                ? 'Dark text brightness'
-                                : 'Grey text lightness',
+                                ? 'سطوع النص في الوضع الليلي'
+                                : 'درجة وضوح النص الرمادي',
                           ),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -768,7 +777,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                             value: (_darkMode ? _darkLevel : 255 - _greyLevel)
                                 .toDouble(),
                             semanticFormatterCallback: (value) =>
-                                'Visibility ${(value / 255 * 100).round()} percent',
+                                'الوضوح ${(value / 255 * 100).round()} بالمئة',
                             onChanged: (value) {
                               setState(() {
                                 if (_darkMode) {
@@ -787,8 +796,8 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              const Text('Invisible'),
-                              const Text('Fully clear'),
+                              const Text('مخفي'),
+                              const Text('واضح تمامًا'),
                             ],
                           ),
                           ValueListenableBuilder<Set<bool>>(
@@ -802,7 +811,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                                       children: [
                                         Expanded(
                                           child: Text(
-                                            "Couldn't save ${dark ? 'dark' : 'grey'} level",
+                                            "تعذر حفظ درجة ${dark ? 'النص الليلي' : 'النص الرمادي'}",
                                           ),
                                         ),
                                         TextButton(
@@ -810,7 +819,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                                             dark ? _darkLevel : _greyLevel,
                                             dark: dark,
                                           ),
-                                          child: const Text('Retry'),
+                                          child: const Text('إعادة المحاولة'),
                                         ),
                                       ],
                                     ),
@@ -897,7 +906,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                 SnackBar(
                   backgroundColor: _darkMode ? const Color(0xFF303030) : null,
                   content: Text(
-                    "Couldn't save",
+                    "تعذر الحفظ",
                     style: _darkMode
                         ? const TextStyle(color: Colors.white)
                         : null,
@@ -905,7 +914,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                   dismissDirection: DismissDirection.none,
                   action: SnackBarAction(
                     textColor: _darkMode ? Colors.white : null,
-                    label: 'Retry',
+                    label: 'إعادة المحاولة',
                     onPressed: () {
                       _saveMessage = null;
                       unawaited(_savePending());
@@ -1058,10 +1067,10 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
       SnackBar(
         backgroundColor: _darkMode ? const Color(0xFF303030) : null,
         content: Text(
-          "Couldn't load page",
+          "تعذر تحميل الصفحة",
           style: _darkMode ? const TextStyle(color: Colors.white) : null,
         ),
-        action: SnackBarAction(label: 'Retry', onPressed: retry),
+        action: SnackBarAction(label: 'إعادة المحاولة', onPressed: retry),
       ),
     );
   }
@@ -1188,7 +1197,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
         >[
           if (original.black)
             (
-              label: 'Visible',
+              label: 'ظاهر',
               swatch: null,
               on: (word) => word.black,
               act: (on) => WordAction(key, on),
@@ -1235,10 +1244,10 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                             key: const ValueKey('mark-box-failure'),
                             children: [
                               const SizedBox(width: 16),
-                              const Expanded(child: Text("Couldn't save")),
+                              const Expanded(child: Text("تعذر الحفظ")),
                               TextButton(
                                 onPressed: () => unawaited(_savePending()),
-                                child: const Text('Retry'),
+                                child: const Text('إعادة المحاولة'),
                               ),
                             ],
                           )
@@ -1276,7 +1285,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                     closing = true;
                     Navigator.of(dialogContext).pop();
                   },
-                  child: const Text('Clear all'),
+                  child: const Text('مسح الكل'),
                 ),
               ],
             );
@@ -1287,10 +1296,10 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   }
 
   static const _styleLabels = {
-    MarkStyle.singleLine: 'Single line',
-    MarkStyle.doubleLine: 'Double line',
-    MarkStyle.rectangle: 'Rectangle',
-    MarkStyle.circle: 'Circle',
+    MarkStyle.singleLine: 'خط واحد',
+    MarkStyle.doubleLine: 'خطان',
+    MarkStyle.rectangle: 'مستطيل',
+    MarkStyle.circle: 'دائرة',
   };
 
   void _end() {
@@ -1507,81 +1516,86 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                           }
                           return false;
                         },
-                        child: PageView.builder(
-                          key: ValueKey(spread),
-                          controller: _controller,
-                          reverse: true,
-                          physics: _dragging
-                              ? const NeverScrollableScrollPhysics()
-                              : widget.bundle == null
-                              ? const PageScrollPhysics()
-                              : LoadedPagePhysics(
-                                  first: () =>
-                                      (widget.bundle!.loadedNumbers.first -
-                                          1) ~/
-                                      (spread ? 2 : 1),
-                                  last: () =>
-                                      (widget.bundle!.loadedNumbers.last - 1) ~/
-                                      (spread ? 2 : 1),
-                                ),
-                          itemCount: groups.length,
-                          onPageChanged: (index) {
-                            debugPrint(
-                              'READER_PAGE ${groups[index].first['page']}',
-                            );
-                            final controller = _controller;
-                            if (controller is LoadedPageController) {
-                              controller.cancelPendingNavigation();
-                            }
-                            final requested = _requestedPage;
-                            _requestedPage = null;
-                            final keep =
-                                requested ?? widget.pages[_selected]['page'];
-                            final kept =
-                                groups[index].any((p) => p['page'] == keep)
-                                ? widget.pages.indexWhere(
-                                    (p) => p['page'] == keep,
-                                  )
-                                : -1;
-                            _selected = kept >= 0
-                                ? kept
-                                : spread
-                                ? index * 2
-                                : index;
-                            final highlight = _highlight.value;
-                            if (highlight != null &&
-                                !groups[index].any(
-                                  (p) => p['page'] == highlight.page,
-                                )) {
-                              _highlight.value = null;
-                            }
-                            _shownPage.value =
-                                groups[index].first['page'] as int;
-                            _pendingPrefetch =
-                                groups[index].first['page'] as int;
-                            if (!_scrolling) _afterScroll();
-                          },
-                          itemBuilder: (context, index) => Listener(
-                            onPointerSignal: _wheelTurn,
-                            child: Row(
-                              textDirection: TextDirection.rtl,
-                              children: [
-                                for (final page in groups[index])
-                                  Expanded(
-                                    child: _LoadedReaderPage(
-                                      revision: _bundleRevision,
-                                      page: () => widget.pages.firstWhere(
-                                        (p) => p['page'] == page['page'],
-                                      ),
-                                      buildPage: (page) => _page(
-                                        page,
-                                        text.size,
-                                        text.width,
-                                        pageHeight,
+                        child: Directionality(
+                          // Keep physical swipes unchanged under the Arabic app locale.
+                          textDirection: TextDirection.ltr,
+                          child: PageView.builder(
+                            key: ValueKey(spread),
+                            controller: _controller,
+                            reverse: true,
+                            physics: _dragging
+                                ? const NeverScrollableScrollPhysics()
+                                : widget.bundle == null
+                                ? const PageScrollPhysics()
+                                : LoadedPagePhysics(
+                                    first: () =>
+                                        (widget.bundle!.loadedNumbers.first -
+                                            1) ~/
+                                        (spread ? 2 : 1),
+                                    last: () =>
+                                        (widget.bundle!.loadedNumbers.last -
+                                            1) ~/
+                                        (spread ? 2 : 1),
+                                  ),
+                            itemCount: groups.length,
+                            onPageChanged: (index) {
+                              debugPrint(
+                                'READER_PAGE ${groups[index].first['page']}',
+                              );
+                              final controller = _controller;
+                              if (controller is LoadedPageController) {
+                                controller.cancelPendingNavigation();
+                              }
+                              final requested = _requestedPage;
+                              _requestedPage = null;
+                              final keep =
+                                  requested ?? widget.pages[_selected]['page'];
+                              final kept =
+                                  groups[index].any((p) => p['page'] == keep)
+                                  ? widget.pages.indexWhere(
+                                      (p) => p['page'] == keep,
+                                    )
+                                  : -1;
+                              _selected = kept >= 0
+                                  ? kept
+                                  : spread
+                                  ? index * 2
+                                  : index;
+                              final highlight = _highlight.value;
+                              if (highlight != null &&
+                                  !groups[index].any(
+                                    (p) => p['page'] == highlight.page,
+                                  )) {
+                                _highlight.value = null;
+                              }
+                              _shownPage.value =
+                                  groups[index].first['page'] as int;
+                              _pendingPrefetch =
+                                  groups[index].first['page'] as int;
+                              if (!_scrolling) _afterScroll();
+                            },
+                            itemBuilder: (context, index) => Listener(
+                              onPointerSignal: _wheelTurn,
+                              child: Row(
+                                textDirection: TextDirection.rtl,
+                                children: [
+                                  for (final page in groups[index])
+                                    Expanded(
+                                      child: _LoadedReaderPage(
+                                        revision: _bundleRevision,
+                                        page: () => widget.pages.firstWhere(
+                                          (p) => p['page'] == page['page'],
+                                        ),
+                                        buildPage: (page) => _page(
+                                          page,
+                                          text.size,
+                                          text.width,
+                                          pageHeight,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -1630,10 +1644,63 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
           child: Row(
             textDirection: TextDirection.rtl,
             children: [
+              PopupMenuButton<String>(
+                tooltip: 'القائمة',
+                icon: const Icon(Icons.more_vert),
+                onSelected: (item) {
+                  if (item == 'wird') {
+                    unawaited(_openWird());
+                  } else if (item == 'search') {
+                    unawaited(_openSearch());
+                  } else if (item == 'jump') {
+                    unawaited(_openQuickJump());
+                  } else if (item == 'dark') {
+                    _setDarkMode(!_darkMode);
+                  } else if (item == 'toolbar') {
+                    unawaited(_saveToolbar(_toolbar.copyWith(hidden: false)));
+                  } else {
+                    unawaited(_openSettings());
+                  }
+                },
+                itemBuilder: (context) => [
+                  if (widget.wird != null || widget.store is SqliteRevealStore)
+                    const PopupMenuItem(value: 'wird', child: Text('الورد')),
+                  if (widget.index != null)
+                    const PopupMenuItem(value: 'search', child: Text('بحث')),
+                  PopupMenuItem(
+                    value: 'dark',
+                    child: Row(
+                      children: [
+                        const Expanded(child: Text('الوضع الليلي')),
+                        IgnorePointer(
+                          child: Switch(value: _darkMode, onChanged: (_) {}),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (widget.index != null)
+                    const PopupMenuItem(
+                      value: 'jump',
+                      child: Text('انتقال سريع'),
+                    ),
+                  if (_toolbar.hidden)
+                    const PopupMenuItem(
+                      value: 'toolbar',
+                      child: Text('إظهار شريط الأدوات'),
+                    ),
+                  const PopupMenuItem(
+                    value: 'settings',
+                    child: Text('الإعدادات'),
+                  ),
+                ],
+              ),
               if (widget.index != null)
                 IconButton(
-                  tooltip: 'Surah list',
-                  icon: const Icon(Icons.arrow_forward),
+                  tooltip: 'قائمة السور',
+                  icon: const Icon(
+                    Icons.arrow_forward,
+                    textDirection: TextDirection.ltr,
+                  ),
                   onPressed: () => unawaited(_openNavigation()),
                 ),
               Expanded(
@@ -1676,7 +1743,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                     final saved = _shownPages.any(_bookmarks.containsKey);
                     return IconButton(
                       key: const ValueKey('bookmark-button'),
-                      tooltip: saved ? 'Remove bookmark' : 'Bookmark page',
+                      tooltip: saved ? 'إزالة العلامة' : 'وضع علامة على الصفحة',
                       icon: Icon(
                         saved ? Icons.bookmark : Icons.bookmark_border,
                       ),
@@ -1686,56 +1753,6 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                     );
                   },
                 ),
-              PopupMenuButton<String>(
-                tooltip: 'Menu',
-                icon: const Icon(Icons.more_vert),
-                onSelected: (item) {
-                  if (item == 'wird') {
-                    unawaited(_openWird());
-                  } else if (item == 'search') {
-                    unawaited(_openSearch());
-                  } else if (item == 'jump') {
-                    unawaited(_openQuickJump());
-                  } else if (item == 'dark') {
-                    _setDarkMode(!_darkMode);
-                  } else if (item == 'toolbar') {
-                    unawaited(_saveToolbar(_toolbar.copyWith(hidden: false)));
-                  } else {
-                    unawaited(_openSettings());
-                  }
-                },
-                itemBuilder: (context) => [
-                  if (widget.wird != null || widget.store is SqliteRevealStore)
-                    const PopupMenuItem(value: 'wird', child: Text('الورد')),
-                  if (widget.index != null)
-                    const PopupMenuItem(value: 'search', child: Text('Search')),
-                  PopupMenuItem(
-                    value: 'dark',
-                    child: Row(
-                      children: [
-                        const Expanded(child: Text('Dark mode')),
-                        IgnorePointer(
-                          child: Switch(value: _darkMode, onChanged: (_) {}),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (widget.index != null)
-                    const PopupMenuItem(
-                      value: 'jump',
-                      child: Text('Quick jump'),
-                    ),
-                  if (_toolbar.hidden)
-                    const PopupMenuItem(
-                      value: 'toolbar',
-                      child: Text('Show toolbar'),
-                    ),
-                  const PopupMenuItem(
-                    value: 'settings',
-                    child: Text('Settings'),
-                  ),
-                ],
-              ),
             ],
           ),
         ),
@@ -1751,11 +1768,11 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     MarkTool.circle: Icons.circle_outlined,
   };
   static const _toolLabels = {
-    MarkTool.visible: 'Visible',
-    MarkTool.singleLine: 'Single line',
-    MarkTool.doubleLine: 'Double line',
-    MarkTool.rectangle: 'Rectangle',
-    MarkTool.circle: 'Circle',
+    MarkTool.visible: 'ظاهر',
+    MarkTool.singleLine: 'خط واحد',
+    MarkTool.doubleLine: 'خطان',
+    MarkTool.rectangle: 'مستطيل',
+    MarkTool.circle: 'دائرة',
   };
 
   Widget _toolIcon(MarkTool tool, Color color) {
@@ -1826,7 +1843,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
           onPanCancel: drop,
           child: Semantics(
             button: true,
-            label: 'Toolbar',
+            label: 'شريط الأدوات',
             value: [for (final tool in _toolbar.tools) _toolLabels[tool]]
                 .join(', '),
             child: Container(
@@ -1931,7 +1948,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                         ),
                         child: Semantics(
                           selected: _toolbar.color == colour,
-                          label: colour.name,
+                          label: colour.arabicLabel,
                           child: Container(
                             width: 28,
                             height: 28,
@@ -1958,14 +1975,18 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                 children: [
                   toggle(
                     key: 'toolbar-top-bar',
-                    tooltip: _barsVisible ? 'Hide top bar' : 'Show top bar',
+                    tooltip: _barsVisible
+                        ? 'إخفاء الشريط العلوي'
+                        : 'إظهار الشريط العلوي',
                     on: _barsVisible,
                     icon: const Icon(Icons.vertical_align_top),
                     onPressed: _toggleBars,
                   ),
                   toggle(
                     key: 'toolbar-pin',
-                    tooltip: _toolbar.pinned ? 'Unpin toolbar' : 'Pin toolbar',
+                    tooltip: _toolbar.pinned
+                        ? 'إلغاء تثبيت شريط الأدوات'
+                        : 'تثبيت شريط الأدوات',
                     on: _toolbar.pinned,
                     icon: const Icon(Icons.push_pin_outlined),
                     onPressed: () => unawaited(
@@ -1974,7 +1995,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                   ),
                   toggle(
                     key: 'toolbar-hide',
-                    tooltip: 'Hide toolbar',
+                    tooltip: 'إخفاء شريط الأدوات',
                     on: false,
                     icon: const Icon(Icons.visibility_off_outlined),
                     onPressed: () {
@@ -2033,7 +2054,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
         },
         child: Semantics(
           button: true,
-          label: name == 'next' ? 'Next page' : 'Previous page',
+          label: name == 'next' ? 'الصفحة التالية' : 'الصفحة السابقة',
           child: Container(
             width: _arrowSize,
             height: _arrowSize,
@@ -2043,6 +2064,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
             ),
             child: Icon(
               name == 'next' ? Icons.chevron_left : Icons.chevron_right,
+              textDirection: TextDirection.ltr,
               size: _largeScreen ? 36 : null,
               color: _foreground.withValues(alpha: .35),
             ),

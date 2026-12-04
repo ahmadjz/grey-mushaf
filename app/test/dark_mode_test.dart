@@ -14,7 +14,7 @@ import 'memory_reveal_store.dart';
 import 'save_feedback_test.dart' show ControlledStore;
 
 Future<void> openSettings(WidgetTester tester) =>
-    openMenuItem(tester, 'Settings');
+    openMenuItem(tester, 'الإعدادات');
 
 Future<void> toggleDark(WidgetTester tester) async {
   final open = find.byType(BackButton).evaluate().isNotEmpty;
@@ -22,7 +22,7 @@ Future<void> toggleDark(WidgetTester tester) async {
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
   }
-  await openMenuItem(tester, 'Dark mode');
+  await openMenuItem(tester, 'الوضع الليلي');
   if (open) await openSettings(tester);
 }
 
@@ -84,7 +84,7 @@ void main() {
         expect(tester.widget<Slider>(find.byType(Slider)).min, 0);
         expect(tester.widget<Slider>(find.byType(Slider)).max, 255);
         expect(
-          Theme.of(tester.element(find.text('Settings'))).brightness,
+          Theme.of(tester.element(find.text('الإعدادات'))).brightness,
           Brightness.dark,
         );
         for (final value in [32.0, 128.0]) {
@@ -164,23 +164,23 @@ void main() {
         store.pending!.completeError(StateError('injected failure'));
         await tester.pumpAndSettle();
         expect(await ink(), old);
-        expect(find.text("Couldn't save"), findsOneWidget);
+        expect(find.text("تعذر الحفظ"), findsOneWidget);
         expect(
           tester.widget<SnackBar>(find.byType(SnackBar)).backgroundColor,
           const Color(0xFF303030),
         );
         expect(
-          testText(tester, find.text("Couldn't save")).style!.color,
+          testText(tester, find.text("تعذر الحفظ")).style!.color,
           Colors.white,
         );
-        await tapTarget(tester, find.text('Retry'));
+        await tapTarget(tester, find.text('إعادة المحاولة'));
         await tester.pump();
         store.pending!.complete();
         await tester.pumpAndSettle();
         expect(await ink(), reveal ? Colors.white : const Color(0xFF505050));
         expect(
           testSemantics(tester, word).label,
-          contains('; ${reveal ? 'revealed' : 'unrevealed'}; reveals 1'),
+          contains('; ${reveal ? 'ظاهر' : 'مخفي'}; مرات الإظهار 1'),
         );
       }
     },
@@ -204,7 +204,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       testSemantics(tester, marker).label,
-      contains('; revealed; reveals 1'),
+      contains('; ظاهر; مرات الإظهار 1'),
     );
     final light = await wordPixels(tester, marker);
     await openSettings(tester);

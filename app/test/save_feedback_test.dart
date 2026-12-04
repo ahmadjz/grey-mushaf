@@ -43,7 +43,7 @@ void main() {
         expect(await wordColor(tester, word), const Color(0xffb0b0b0));
         expect(
           testSemantics(tester, word).label,
-          contains('; unrevealed; reveals 0'),
+          contains('; مخفي; مرات الإظهار 0'),
         );
         store.pending!.complete();
         await tester.pumpAndSettle();
@@ -53,7 +53,7 @@ void main() {
         } else {
           expect(
             testSemantics(tester, word).label,
-            contains('; revealed; reveals 1'),
+            contains('; ظاهر; مرات الإظهار 1'),
           );
         }
       },
@@ -76,7 +76,7 @@ void main() {
           expect(
             label(id),
             contains(
-              id <= last ? '; revealed; reveals 1' : '; unrevealed; reveals 0',
+              id <= last ? '; ظاهر; مرات الإظهار 1' : '; مخفي; مرات الإظهار 0',
             ),
           );
         }
@@ -99,7 +99,7 @@ void main() {
       }
       expect(store.calls.length, 1, reason: 'later words wait for Retry');
       expectCommittedThrough(0);
-      await tapTarget(tester, find.text('Retry'));
+      await tapTarget(tester, find.text('إعادة المحاولة'));
       await tester.pump();
       expect(store.calls[1].uuid, store.calls[0].uuid);
       for (var id = 1; id <= 3; id++) {
@@ -129,39 +129,39 @@ void main() {
       await waitForCachedInk(tester, word);
       await longPressTarget(tester, word);
       await tester.pump();
-      expect(label(), contains('; unrevealed; reveals 0'));
+      expect(label(), contains('; مخفي; مرات الإظهار 0'));
       expect(await wordColor(tester, word), const Color(0xffb0b0b0));
       store.pending!.completeError(StateError('disk full'));
       await tester.pumpAndSettle();
-      expect(label(), contains('; unrevealed; reveals 0'));
+      expect(label(), contains('; مخفي; مرات الإظهار 0'));
       expect(await wordColor(tester, word), const Color(0xffb0b0b0));
-      expect(find.text("Couldn't save"), findsOneWidget);
+      expect(find.text("تعذر الحفظ"), findsOneWidget);
       await tester.drag(find.byType(SnackBar), const Offset(0, 300));
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 5));
-      expect(find.text('Retry'), findsOneWidget);
-      await tapTarget(tester, find.text('Retry'));
+      expect(find.text('إعادة المحاولة'), findsOneWidget);
+      await tapTarget(tester, find.text('إعادة المحاولة'));
       await tester.pump();
       expect(store.calls[1].uuid, store.calls[0].uuid);
       store.pending!.complete();
       await tester.pumpAndSettle();
-      expect(label(), contains('; revealed; reveals 1'));
+      expect(label(), contains('; ظاهر; مرات الإظهار 1'));
       expect(await wordColor(tester, word), Colors.black);
       await waitForCachedInk(tester, word);
       await tapTarget(tester, word);
       await tester.pump();
-      expect(label(), contains('; revealed; reveals 1'));
+      expect(label(), contains('; ظاهر; مرات الإظهار 1'));
       expect(await wordColor(tester, word), Colors.black);
       store.pending!.completeError(StateError('disk full'));
       await tester.pumpAndSettle();
-      expect(label(), contains('; revealed; reveals 1'));
+      expect(label(), contains('; ظاهر; مرات الإظهار 1'));
       expect(await wordColor(tester, word), Colors.black);
-      await tapTarget(tester, find.text('Retry'));
+      await tapTarget(tester, find.text('إعادة المحاولة'));
       await tester.pump();
       expect(store.calls[3].uuid, store.calls[2].uuid);
       store.pending!.complete();
       await tester.pumpAndSettle();
-      expect(label(), contains('; unrevealed; reveals 1'));
+      expect(label(), contains('; مخفي; مرات الإظهار 1'));
       expect(await wordColor(tester, word), const Color(0xffb0b0b0));
     },
   );

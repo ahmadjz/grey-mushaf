@@ -126,9 +126,9 @@ void main() {
                 ),
               );
               await tester.pumpAndSettle();
-              await tester.tap(find.byTooltip('Menu'));
+              await tester.tap(find.byTooltip('القائمة'));
               await tester.pumpAndSettle();
-              await tester.tap(find.text('Dark mode'));
+              await tester.tap(find.text('الوضع الليلي'));
               await tester.pumpAndSettle();
               await tester.tapAt(
                 Offset(

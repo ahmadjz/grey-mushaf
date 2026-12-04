@@ -525,3 +525,20 @@ edit, so that start page is dropped.
 
 Claude's default (2026-12-01): in a memorization-only plan the week-streak card keeps only
 "حفظ · هذا الأسبوع x/N", since the streak counts review weeks (R108).
+
+## R126–R130 (2026-12-04, owner): Arabic UI and the update dialog
+
+126. **The whole app is Arabic and right-to-left.** Every label, button, tooltip and message is Arabic,
+     the ⋮ menu opens from the right, and Android's built-in labels (OK, Cancel, tooltips) are Arabic.
+127. **Settings → About shows only مصحف التثبيت;** the English "Thabit Mushaf" line goes. The
+     ahmadjz.tech link stays.
+128. **Two kinds of update, as in Tariq.** Optional: a popup "يوجد تحديث جديد" with what is new and
+     «لاحقًا» / «تحميل التحديث», shown once per new version. Required: a full screen "يلزم تحديث
+     التطبيق" that blocks the app until it is updated, set only when an old version would break.
+129. **«تحميل التحديث» opens a download page on mushaf.ahmadjz.tech** (public, no sign-in) showing the
+     latest version, what is new and a button that downloads the APK.
+130. **The first release with the updater is 1.0.0.**
+
+Claude's defaults (2026-12-04): the web build shows no update popup (it is always the latest); the app
+checks on open and when brought back; every release carries a short Arabic note of what changed, which
+the popup and the download page show.

@@ -17,6 +17,10 @@ import 'bookmarks.dart';
 import 'flat_ink.dart';
 import 'page_ink.dart';
 import 'bundle_metrics.dart';
+
+import 'package:http/http.dart' as http;
+
+import 'app_updates.dart';
 import 'mushaf_bundle.dart';
 import 'loaded_page_controller.dart';
 import 'heading_ink.dart';
@@ -29,6 +33,7 @@ import 'search_screen.dart';
 import 'settings_about.dart';
 import 'sync.dart';
 import 'sync_local.dart';
+import 'update_screens.dart';
 import 'reader_settings.dart';
 import 'web_shell.dart';
 import 'word_marks.dart';
@@ -73,8 +78,24 @@ Future<void> main() async {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       debugPrint('READER_FIRST_FRAME ${DateTime.now().millisecondsSinceEpoch}');
     });
+    final navigator = GlobalKey<NavigatorState>();
+    final updates = kIsWeb
+        ? null
+        : AppUpdates(
+            readVersion: readAppVersion,
+            loadConfig: serverConfig(syncServer, http.Client()),
+          );
     runApp(
       MaterialApp(
+        navigatorKey: navigator,
+        builder: updates == null
+            ? null
+            : (context, child) => UpdateGate(
+                updates: updates,
+                offers: store,
+                navigatorKey: navigator,
+                child: child!,
+              ),
         title: 'مصحف التثبيت',
         locale: const Locale('ar'),
         supportedLocales: const [Locale('ar')],

@@ -24,6 +24,7 @@ class MainActivity : FlutterActivity() {
                         applyBars()
                         result.success(null)
                     }
+                    "appVersion" -> result.success(packageManager.getPackageInfo(packageName, 0).versionName)
                     "isEInk" -> result.success(manufacturer().equals("ONYX", ignoreCase = true))
                     "setBarsVisible" -> {
                         barsVisible = call.arguments as Boolean

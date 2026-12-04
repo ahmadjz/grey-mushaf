@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ui';
 
+import 'app_updates.dart';
 import 'bookmarks.dart';
 import 'reader_settings.dart';
 import 'sync_local.dart';
@@ -125,7 +126,8 @@ class SqliteRevealStore
         ReaderSettings,
         ToolbarSettings,
         NavigationStore,
-        SyncLocal {
+        SyncLocal,
+        UpdateOffers {
   SqliteRevealStore._(
     this._db,
     this.deviceId,
@@ -189,6 +191,24 @@ class SqliteRevealStore
   }
 
   static const _lastPageKey = 'reader_last_page';
+
+  @override
+  Future<String?> offeredUpdateVersion() async =>
+      (await _db.query(
+            'local_metadata',
+            where: 'key = ?',
+            whereArgs: [_offeredUpdateKey],
+          )).firstOrNull?['value']
+          as String?;
+
+  @override
+  Future<void> saveOfferedUpdateVersion(String version) => _db.insert(
+    'local_metadata',
+    {'key': _offeredUpdateKey, 'value': version},
+    conflictAlgorithm: ConflictAlgorithm.replace,
+  );
+
+  static const _offeredUpdateKey = 'update_offered_version';
 
   @override
   Map<int, int> get bookmarkSavedAt => Map.unmodifiable(_bookmarks);

@@ -554,3 +554,8 @@ the popup and the download page show.
      memorization ranges use the same rows.
 134. **الخطة is two cards, مراجعة and حفظ جديد,** each with its own «حفظ» and a «حذف» shown only
      when that plan exists. Days per week is a row of ١–٧ chips.
+
+Claude's defaults (2026-12-04): while a plan is deleted its figures are hidden as in R122/R125; the
+logs are kept and the figures return when the plan is set up again. The ✕ on the only range row
+clears it. The first sync after updating pulls the plans once more, so a deletion an older version
+skipped still arrives.

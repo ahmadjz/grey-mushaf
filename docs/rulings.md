@@ -542,3 +542,15 @@ Claude's default (2026-12-01): in a memorization-only plan the week-streak card 
 Claude's defaults (2026-12-04): the web build shows no update popup (it is always the latest); the app
 checks on open and when brought back; every release carries a short Arabic note of what changed, which
 the popup and the download page show.
+
+## R131–R134 (2026-12-04, owner): delete a plan and pick ranges in rows
+
+131. **Deleting a plan removes only the plan.** Past day logs and the statistics stay; setting up a
+     plan again later keeps that history. The removal syncs to the other devices.
+132. **Deleting asks first:** «حذف خطة المراجعة» (or «حذف خطة الحفظ») opens "حذف خطة …؟" with «حذف»
+     and «إلغاء».
+133. **Ranges are rows, not typed text.** Each row is «من صفحة [__] إلى صفحة [__]» with the surah name
+     under each number, an ✕ to remove the row, and «+ إضافة نطاق» below the rows. Review and
+     memorization ranges use the same rows.
+134. **الخطة is two cards, مراجعة and حفظ جديد,** each with its own «حفظ» and a «حذف» shown only
+     when that plan exists. Days per week is a row of ١–٧ chips.

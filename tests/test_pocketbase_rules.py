@@ -408,3 +408,97 @@ def test_hifz_rejects_invalid_days(server, days):
             'created_at': 1000, 'kind': 'hifz',
             'data': {'ranges': [[1, 10]], 'unit': 'half', 'recent': 10, 'days': days}}
     assert call(base, 'POST', '/api/collections/plan_actions/records', body, mine)[0] == 400
+
+
+CONFIG = '/api/collections/app_config/records/appconfig000001'
+
+
+def multipart(base, method, path, fields, files, token):
+    boundary = uuid.uuid4().hex
+    body = b''
+    for name, value in fields.items():
+        body += (f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n'
+                 f'{value}\r\n').encode()
+    for name, (filename, content) in files.items():
+        body += (f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"; '
+                 f'filename="{filename}"\r\nContent-Type: application/vnd.android.package-archive'
+                 f'\r\n\r\n').encode() + content + b'\r\n'
+    body += f'--{boundary}--\r\n'.encode()
+    request = urllib.request.Request(base + path, method=method, data=body, headers={
+        'Content-Type': f'multipart/form-data; boundary={boundary}', 'Authorization': token})
+    try:
+        with urllib.request.urlopen(request) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read() or b'null')
+
+
+def get_page(base, path):
+    try:
+        with urllib.request.urlopen(base + path) as response:
+            return response.status, response.headers.get('Content-Type'), response.read()
+    except urllib.error.HTTPError as error:
+        return error.code, error.headers.get('Content-Type'), error.read()
+
+
+def release(version, *changes):
+    return {'version': version, 'date': '2026-12-04', 'changes': list(changes) or ['تحسينات']}
+
+
+def test_only_the_owner_changes_the_update_config(server):
+    base, admin = server
+    _, mine = sign_up(base, admin)
+    for token in [None, mine]:
+        assert call(base, 'GET', '/api/collections/app_config/records', None, token)[0] == 403
+        assert call(base, 'POST', '/api/collections/app_config/records',
+                    {'latest_apk_version': '9.0.0', 'min_supported_apk_version': '9.0.0'}, token)[0] in (400, 403)
+        assert call(base, 'PATCH', CONFIG, {'min_supported_apk_version': '1.0.0'}, token)[0] in (403, 404)
+        assert call(base, 'DELETE', CONFIG, None, token)[0] in (403, 404)
+    assert call(base, 'GET', CONFIG)[0] == 200
+
+
+def test_a_published_apk_drives_the_update_prompt_and_page(server):
+    base, admin = server
+    status, seeded = call(base, 'GET', '/api/mushaf/config?version=1.0.0')
+    assert status == 200, seeded
+    assert seeded == {'latest_apk_version': '1.0.0', 'min_supported_apk_version': '1.0.0',
+                      'update': 'none', 'download_url': 'https://mushaf.ahmadjz.tech/app',
+                      'apk_url': None, 'changelog': []}
+    assert call(base, 'GET', '/api/mushaf/config?version=1.0')[0] == 400
+    status, kind, page = get_page(base, '/app')
+    assert status == 200 and kind.startswith('text/html') and 'لا يوجد ملف للتحميل بعد' in page.decode()
+    assert call(base, 'PATCH', CONFIG, {'latest_apk_version': '1.1.0'}, admin)[0] == 400
+
+    changelog = json.dumps([release('1.0.0', 'أول إصدار'), release('1.1.0', '<script>x</script>')])
+    status, published = multipart(base, 'PATCH', CONFIG, {'latest_apk_version': '1.1.0', 'changelog': changelog},
+                                  {'apk': ('mushaf-1.1.0.apk', b'APK-BYTES')}, admin)
+    assert status == 200, published
+
+    status, config = call(base, 'GET', '/api/mushaf/config?version=1.0.0')
+    assert config['update'] == 'optional'
+    assert [entry['version'] for entry in config['changelog']] == ['1.1.0']
+    assert config['apk_url'].startswith('https://mushaf.ahmadjz.tech/api/files/app_config/appconfig000001/')
+    assert call(base, 'GET', '/api/mushaf/config?version=1.1.0')[1]['update'] == 'none'
+    assert call(base, 'GET', '/api/mushaf/config?version=2.0.0')[1]['update'] == 'none'
+    status, _, apk = get_page(base, config['apk_url'].replace('https://mushaf.ahmadjz.tech', ''))
+    assert (status, apk) == (200, b'APK-BYTES')
+
+    status, kind, page = get_page(base, '/app')
+    text = page.decode()
+    assert status == 200 and kind.startswith('text/html')
+    assert '1.1.0' in text and 'أول إصدار' in text and 'dir="rtl"' in text
+    assert config['apk_url'].replace('https://mushaf.ahmadjz.tech', '') in text
+    assert '<script>x' not in text and '&lt;script&gt;x' in text
+
+    assert call(base, 'PATCH', CONFIG, {'min_supported_apk_version': '1.1.0'}, admin)[0] == 200
+    assert call(base, 'GET', '/api/mushaf/config?version=1.0.0')[1]['update'] == 'required'
+
+    for body in [{'min_supported_apk_version': '1.2.0'},
+                 {'apk': None},
+                 {'changelog': json.dumps([{'version': '1.1', 'date': '2026-12-04', 'changes': ['x']}])},
+                 {'changelog': json.dumps([release('1.1.0'), release('1.1.0')])}]:
+        assert call(base, 'PATCH', CONFIG, body, admin)[0] == 400, body
+    status, _ = multipart(base, 'PATCH', CONFIG, {'latest_apk_version': '1.0.5'},
+                          {'apk': ('old.apk', b'OLD')}, admin)
+    assert status == 400
+

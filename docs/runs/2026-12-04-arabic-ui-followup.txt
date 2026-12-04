@@ -1,0 +1,23 @@
+Arabic UI follow-up verification — 2026-12-04
+Source commit: ad1fdf3 (original base f3b7fb7).
+No application or test changes were needed in this follow-up.
+
+Full gate: cd app && flutter test
+Result: 265 passed, 0 failed, exit 0.
+Log: docs/runs/shots/arabic-resume-test.log
+Exit record: docs/runs/shots/arabic-resume-test.exit
+
+Live gate: flutter test integration_test/arabic_ui_test.dart -d emulator-5554
+Result: 1 passed, 0 failed, exit 0.
+Log: docs/runs/shots/arabic-menu-check.log
+Device: Medium_Phone, 4096 MB RAM.
+One image captured for this menu check and visually inspected at 720 x 1600:
+docs/runs/shots/arabic-menu-check-preview.png
+Original pixels: docs/runs/shots/arabic-menu-check-raw.png
+The opened menu is on the right and its labels are Arabic.
+The device assertions also verify Arabic Material labels and physical arrow/swipe direction.
+No test accounts, tokens or persistent proof records created; MemoryRevealStore only.
+
+Cleanup: am force-stop tech.ahmadjz.greymushaf succeeded; no app process remains.
+Emulator left running; adb get-state returned device.
+Pre-existing .claude modifications and the untracked update-dialog run log left untouched.

@@ -69,6 +69,50 @@ void main() {
       expect(valid({...data, 'days': days}), isFalse, reason: '$days');
     }
   });
+  test('a removed plan is exactly {removed: true} for either kind', () {
+    bool valid(String kind, Map<String, Object?> d) =>
+        validWird('plan_actions', {'kind': kind, 'data': d});
+    expect(valid('review', {'removed': true}), isTrue);
+    expect(valid('hifz', {'removed': true}), isTrue);
+    expect(valid('other', {'removed': true}), isFalse);
+    expect(valid('review', {'removed': false}), isFalse);
+    expect(valid('review', {'removed': 1}), isFalse);
+    expect(valid('review', {'removed': true, 'amount': 2, 'days': 5}), isFalse);
+    expect(
+      validWird('day_log_actions', {
+        'kind': 'review',
+        'date': '2026-12-01',
+        'data': {'removed': true},
+      }),
+      isFalse,
+    );
+  });
+  test('a plan removal uploads and pulls like any plan edit', () async {
+    final a = FakeLocal();
+    final server = FakeServer();
+    final engine = SyncEngine(
+      a,
+      PocketBaseApi(
+        'http://pb',
+        client: MockClient(server.handle),
+        retryDelay: Duration.zero,
+      ),
+      online: const Stream.empty(),
+      poll: null,
+    );
+    a.pending.add(
+      const SyncRecord(SyncKind.plan, 'remove-1', fakeDevice, 100, {
+        'kind': 'hifz',
+        'data': {'removed': true},
+      }),
+    );
+    await engine.signIn('a@x', 'right-password');
+    await engine.sync();
+    expect(engine.problem, isNull);
+    expect(a.uploaded, {'remove-1'});
+    expect(a.applied.single.fields, a.pending.single.fields);
+    engine.dispose();
+  });
   test(
     'planner edits upload and pull with separate cursors and change flag',
     () async {

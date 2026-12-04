@@ -8,7 +8,9 @@ onRecordValidate((e) => {
   const page = (n) => integer(n, 1, 604);
   const location = (v) => typeof v === "string" && /^\d{1,3}:\d{1,3}:\d{1,3}$/.test(v) && v.split(":").every((n) => Number(n) > 0) && Number(v.split(":")[0]) <= 114;
   let valid = d && typeof d === "object" && !Array.isArray(d);
-  if (valid && r.collection().name === "plan_actions") {
+  if (valid && r.collection().name === "plan_actions" && "removed" in d) {
+    valid = Object.keys(d).length === 1 && d.removed === true && (kind === "review" || kind === "hifz");
+  } else if (valid && r.collection().name === "plan_actions") {
     valid = Array.isArray(d.ranges) && d.ranges.length > 0 && d.ranges.every((a) => Array.isArray(a) && a.length === 2 && page(a[0]) && page(a[1]) && a[0] <= a[1]);
     valid = valid && (kind === "review"
       ? integer(d.amount, 1, 604) && integer(d.days, 1, 7)

@@ -24,6 +24,11 @@ bool validWird(String collection, Map<String, Object?> fields) {
           data['startAt'] is int &&
           data['startAt'] >= 0);
   if (collection == 'plan_actions') {
+    if (data.containsKey('removed')) {
+      return data.length == 1 &&
+          data['removed'] == true &&
+          (kind == 'review' || kind == 'hifz');
+    }
     final ranges = data['ranges'];
     if (ranges is! List ||
         ranges.isEmpty ||

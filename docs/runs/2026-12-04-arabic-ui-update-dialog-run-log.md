@@ -59,13 +59,13 @@ Gates after 8204114: analyze ok, flutter test 283 passed, release dry-run ok.
 ## Step 8 — deploy
 VPS: pb_data backup /opt/pocketbase-mushaf/pb_data.backup-20261204T110820Z; app_config.js, app_config.pb.js, 1796200000_app_config.js copied to /srv/mushaf.ahmadjz.tech. Live: /api/mushaf/config 200 (update none, apk null), /app 200 text/html, anon list app_config 403, health 200.
 Owner ask mid-run: upload in chunks that survive network drops → 1ddea9e: rsync --partial --append-verify --timeout=60, 30 automatic retries. Proven: cut at 98,304 B, rerun sent 1,901,696 literal bytes of 2,000,000, checksum match.
-APK publish 1.0.0 (code 2002, signer a30efd0a…): upload started at ~35 kB/s, in progress at push time (log docs/runs/shots/publish-1.0.0.log).
+APK publish 1.0.0 (code 2002, signer a30efd0a…): done in 29:32; server file sha256 matches local (cd772a93…); /app shows «تحميل الإصدار 1.0.0»; public file 200, 93,074,340 B.
 
 ## Exit check
 - no English UI left: Fable confirmed (only ahmadjz.tech + debug text)
 - Arabic menu on the right: emulator screenshot
 - popup / once per version across restart / required screen / download opens /app: emulator vs local PB
 - live server: config + /app + 403 for anon list
-- not observed: owner phone and Boox; /app with the real APK until the upload finishes
+- not observed: owner phone and Boox
 
-next action: when the upload finishes, check /app shows the 1.0.0 download; owner installs 1.0.0 from https://mushaf.ahmadjz.tech/app
+next action: owner installs 1.0.0 from https://mushaf.ahmadjz.tech/app on phone and Boox

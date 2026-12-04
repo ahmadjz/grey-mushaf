@@ -252,6 +252,8 @@ class PocketBaseApi {
   }
 }
 
+const _plansReplayedForRemovals = 'plans_replayed_for_removals';
+
 SyncRecord? parseRemote(SyncKind kind, Map item) {
   final uuid = item['uuid'], device = item['device'];
   final createdAt = item['created_at'];
@@ -436,6 +438,12 @@ class SyncEngine extends ChangeNotifier {
         } on Refused catch (error) {
           refused = error;
         }
+      }
+      if (local.syncValue(_plansReplayedForRemovals) == null) {
+        await local.saveSyncValues({
+          'cursor_${SyncKind.plan.name}': null,
+          _plansReplayedForRemovals: '1',
+        });
       }
       for (final kind in SyncKind.values) {
         await _pull(kind, current, generation);

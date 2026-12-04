@@ -53,7 +53,6 @@ void main() {
     await open(t, repo);
     await tab(t, 'الخطة');
     expect(find.byKey(const ValueKey('review-delete')), findsNothing);
-    expect(find.byKey(const ValueKey('review-remove-0')), findsNothing);
     await type(t, 'review-from-0', '1');
     await type(t, 'review-to-0', '4');
     expect(find.text('الفاتحة'), findsWidgets);
@@ -75,10 +74,34 @@ void main() {
       'days': 3,
     });
     expect(plan(repo, 'hifz'), isNull);
+    expect(find.text('حُفظت الخطة'), findsOneWidget);
     expect(find.byKey(const ValueKey('review-delete')), findsOneWidget);
     expect(find.byKey(const ValueKey('review-remove-1')), findsOneWidget);
     await tap(t, 'review-remove-1');
     expect(find.byKey(const ValueKey('review-from-1')), findsNothing);
+    await tap(t, 'review-remove-0');
+    expect(find.byKey(const ValueKey('review-from-0')), findsOneWidget);
+    expect(
+      t
+          .widget<TextFormField>(find.byKey(const ValueKey('review-from-0')))
+          .controller!
+          .text,
+      isEmpty,
+    );
+  });
+
+  testWidgets('a re-created memorization plan starts from five days', (
+    t,
+  ) async {
+    final repo = MemoryWird()..seed();
+    (repo.plans.last['data'] as Map)['days'] = 3;
+    await open(t, repo);
+    await tab(t, 'الخطة');
+    await tap(t, 'hifz-delete');
+    await t.tap(find.widgetWithText(TextButton, 'حذف'));
+    await t.pumpAndSettle();
+    final chip = t.widget<ChoiceChip>(find.byKey(const ValueKey('hifz-day-5')));
+    expect(chip.selected, isTrue);
   });
 
   testWidgets('a row needs both pages in order within 1 to 604', (t) async {

@@ -114,6 +114,43 @@ void main() {
     engine.dispose();
   });
   test(
+    'plans are pulled again once so a removal skipped by 1.0.0 lands',
+    () async {
+      final a = FakeLocal();
+      final server = FakeServer();
+      server.records['plan_actions']!.add({
+        'uuid': 'remove-old',
+        'device': 'other',
+        'created_at': 100,
+        'seq': 1,
+        'kind': 'review',
+        'data': {'removed': true},
+      });
+      a.values.addAll({
+        'token': 'token-user-a',
+        'token_at': '${DateTime.now().millisecondsSinceEpoch}',
+        'owner': 'user-a',
+        'cursor_plan': '1',
+      });
+      final engine = SyncEngine(
+        a,
+        PocketBaseApi(
+          'http://pb',
+          client: MockClient(server.handle),
+          retryDelay: Duration.zero,
+        ),
+        online: const Stream.empty(),
+        poll: null,
+      );
+      await engine.sync();
+      expect(a.applied.map((r) => r.uuid), ['remove-old']);
+      expect(a.values['cursor_plan'], '1');
+      await engine.sync();
+      expect(a.applied, hasLength(1));
+      engine.dispose();
+    },
+  );
+  test(
     'planner edits upload and pull with separate cursors and change flag',
     () async {
       final a = FakeLocal();

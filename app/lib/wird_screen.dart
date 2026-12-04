@@ -126,6 +126,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
       if (!mounted || revision != _revision) return;
       ReviewPlan? review;
       HifzPlan? hifz;
+      var hifzDays = 5;
       for (final row in plans) {
         final d = row['data'] as Map;
         if (d['removed'] == true) continue;
@@ -148,7 +149,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
             HifzUnit.values.byName(d['unit'] as String),
             d['recent'] as int,
           );
-          _hifzDays = d['days'] as int? ?? 5;
+          hifzDays = d['days'] as int? ?? 5;
         }
       }
       final logs = <DayLog>[];
@@ -221,6 +222,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
           ..addAll(labels);
         _review = review;
         _hifz = hifz;
+        _hifzDays = hifzDays;
         _logs = logs;
         _loading = false;
         _error = null;
@@ -795,6 +797,13 @@ class _PlanCardState extends State<_PlanCard> {
   ));
 
   void _removeRow(_RangeRow row) {
+    if (_rows.length == 1) {
+      setState(() {
+        row.from.clear();
+        row.to.clear();
+      });
+      return;
+    }
     setState(() => _rows.remove(row));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       row.from.dispose();
@@ -879,13 +888,12 @@ class _PlanCardState extends State<_PlanCard> {
           end('from', 'من صفحة', row.from, false),
           const SizedBox(width: 12),
           end('to', 'إلى صفحة', row.to, true),
-          if (_rows.length > 1)
-            IconButton(
-              key: ValueKey('$_kind-remove-$i'),
-              tooltip: 'حذف النطاق',
-              icon: const Icon(Icons.close),
-              onPressed: () => _removeRow(row),
-            ),
+          IconButton(
+            key: ValueKey('$_kind-remove-$i'),
+            tooltip: 'حذف النطاق',
+            icon: const Icon(Icons.close),
+            onPressed: () => _removeRow(row),
+          ),
         ],
       ),
     );
@@ -994,10 +1002,9 @@ class _PlanCardState extends State<_PlanCard> {
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
     final messenger = ScaffoldMessenger.of(context);
-    if (await widget.save(_data()) && mounted) {
-      _start.clear();
-      messenger.showSnackBar(const SnackBar(content: Text('حُفظت الخطة')));
-    }
+    if (!await widget.save(_data())) return;
+    if (mounted) _start.clear();
+    messenger.showSnackBar(const SnackBar(content: Text('حُفظت الخطة')));
   }
 
   Future<void> _remove() async {

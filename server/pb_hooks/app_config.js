@@ -66,6 +66,7 @@ const validateConfig = (record) => {
   }
   if (!Array.isArray(entries) || entries.length > MAX_ENTRIES || !entries.every(isEntry)) throw new BadRequestError("سجل التغييرات غير صالح");
   if (new Set(entries.map((entry) => entry.version)).size !== entries.length) throw new BadRequestError("رقم إصدار مكرر في سجل التغييرات");
+  if (isNewApk && !entries.some((entry) => entry.version === latest)) throw new BadRequestError("أضف ما تغيّر في هذا الإصدار إلى سجل التغييرات");
 };
 
 const siteUrl = (app) => app.settings().meta.appURL.replace(/\/+$/, "");

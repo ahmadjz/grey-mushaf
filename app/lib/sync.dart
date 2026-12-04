@@ -389,8 +389,15 @@ class SyncEngine extends ChangeNotifier {
     _notify();
   }
 
+  void halt() {
+    _halted = true;
+    _generation++;
+    _pollTimer?.cancel();
+    _settleTimer?.cancel();
+  }
+
   Future<void> sync() {
-    if (_disposed) return Future.value();
+    if (_disposed || _halted) return Future.value();
     if (_running != null) {
       _again = true;
       return _running!;
@@ -402,7 +409,7 @@ class SyncEngine extends ChangeNotifier {
     do {
       _again = false;
       await _once();
-    } while (_again && signedIn && !_disposed);
+    } while (_again && signedIn && !_disposed && !_halted);
   }
 
   Future<void> _once() async {
@@ -506,6 +513,7 @@ class SyncEngine extends ChangeNotifier {
   }
 
   bool _disposed = false;
+  bool _halted = false;
 
   @override
   void dispose() {

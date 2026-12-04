@@ -26,8 +26,14 @@ Map<String, Object?> configJson({
 
 class MemoryOffers implements UpdateOffers {
   String? offered;
+  Completer<String?>? hold;
   @override
-  Future<String?> offeredUpdateVersion() async => offered;
+  Future<String?> offeredUpdateVersion() async {
+    final held = hold;
+    hold = null;
+    return held == null ? offered : held.future;
+  }
+
   @override
   Future<void> saveOfferedUpdateVersion(String version) async =>
       offered = version;
@@ -113,6 +119,36 @@ void main() {
       );
       await slow.check();
       expect(slow.config, isNull);
+    });
+
+    test('a failed check keeps a required update in force', () async {
+      var online = true;
+      final updates = AppUpdates(
+        readVersion: () async => '1.0.0',
+        loadConfig: (_) async => online
+            ? AppConfig.fromJson(configJson(update: 'required'))
+            : throw Exception('offline'),
+      );
+      await updates.check();
+      online = false;
+      await updates.check();
+      expect(updates.config!.update, UpdateKind.required);
+    });
+
+    test('firstCheck settles once the first answer or failure is in', () async {
+      final answer = Completer<AppConfig>();
+      final updates = AppUpdates(
+        readVersion: () async => '1.0.0',
+        loadConfig: (_) => answer.future,
+      );
+      var settled = false;
+      unawaited(updates.firstCheck.then((_) => settled = true));
+      unawaited(updates.check());
+      await Future<void>.delayed(Duration.zero);
+      expect(settled, isFalse);
+      answer.complete(AppConfig.fromJson(configJson(update: 'required')));
+      await updates.firstCheck;
+      expect(updates.isRequired, isTrue);
     });
 
     test('no version means no request', () async {
@@ -216,6 +252,23 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('يلزم تحديث التطبيق'), findsOneWidget);
       expect(find.text('يوجد تحديث جديد'), findsNothing);
+    });
+
+    testWidgets('a newer version that lands mid-offer is still offered', (
+      tester,
+    ) async {
+      final harness = Harness(configJson());
+      final held = Completer<String?>();
+      harness.offers.hold = held;
+      await tester.pumpWidget(harness.app());
+      await tester.pumpAndSettle();
+      harness.serve(configJson(latest: '1.2.0'));
+      await harness.updates.check();
+      await tester.pump();
+      held.complete(null);
+      await tester.pumpAndSettle();
+      expect(find.text('يوجد تحديث جديد'), findsOneWidget);
+      expect(harness.offers.offered, '1.2.0');
     });
 
     testWidgets('no answer from the server leaves the app as it is', (

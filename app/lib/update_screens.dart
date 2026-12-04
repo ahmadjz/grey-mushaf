@@ -77,11 +77,11 @@ class _UpdateGateState extends State<UpdateGate> {
         debugPrint('Could not remember the update offer: $error');
       }
       if (!context.mounted) return;
-      await showUpdateDialog(context, config, widget.openDownload);
+      unawaited(showUpdateDialog(context, config, widget.openDownload));
     } finally {
       _offering = false;
+      if (mounted && widget.updates.config != config) unawaited(_offer());
     }
-    if (mounted && widget.updates.config != config) unawaited(_offer());
   }
 
   @override

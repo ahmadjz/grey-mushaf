@@ -70,11 +70,6 @@ Future<void> main() async {
     final home = kIsWeb
         ? WebShell(engine: sync, openReader: openReader)
         : await openReader();
-    unawaited(
-      sync.start().catchError(
-        (Object error) => debugPrint('Sync could not start: $error'),
-      ),
-    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       debugPrint('READER_FIRST_FRAME ${DateTime.now().millisecondsSinceEpoch}');
     });
@@ -85,6 +80,21 @@ Future<void> main() async {
             readVersion: readAppVersion,
             loadConfig: serverConfig(syncServer, http.Client()),
           );
+    Future<void> startSync() => sync.start().catchError(
+      (Object error) => debugPrint('Sync could not start: $error'),
+    );
+    if (updates == null) {
+      unawaited(startSync());
+    } else {
+      updates.addListener(() {
+        if (updates.isRequired) sync.halt();
+      });
+      unawaited(
+        updates.firstCheck.then((_) {
+          if (!updates.isRequired) return startSync();
+        }),
+      );
+    }
     runApp(
       MaterialApp(
         navigatorKey: navigator,

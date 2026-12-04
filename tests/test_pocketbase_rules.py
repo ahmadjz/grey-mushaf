@@ -501,4 +501,7 @@ def test_a_published_apk_drives_the_update_prompt_and_page(server):
     status, _ = multipart(base, 'PATCH', CONFIG, {'latest_apk_version': '1.0.5'},
                           {'apk': ('old.apk', b'OLD')}, admin)
     assert status == 400
+    status, _ = multipart(base, 'PATCH', CONFIG, {'latest_apk_version': '1.2.0'},
+                          {'apk': ('new.apk', b'NEW')}, admin)
+    assert status == 400
 

@@ -65,6 +65,17 @@ void main() {
     },
   );
 
+  test('a halted engine sends nothing, even for new local changes', () async {
+    await signIn();
+    engine.halt();
+    local.pending.add(wordRecord('u1'));
+    engine.localChanged();
+    await engine.sync();
+    await Future<void>.delayed(const Duration(seconds: 2));
+    expect(local.uploaded, isEmpty);
+    expect(server.records['word_actions'], isEmpty);
+  });
+
   test('push uploads with the owner, then pull pages by seq', () async {
     local.pending.addAll([wordRecord('u1'), wordRecord('u2', black: false)]);
     server.records['word_actions']!.addAll([

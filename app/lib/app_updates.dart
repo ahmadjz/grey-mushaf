@@ -69,19 +69,25 @@ class AppUpdates extends ChangeNotifier {
   final Duration timeout;
   AppConfig? _config;
   int _generation = 0;
+  final _firstCheck = Completer<void>();
 
   AppConfig? get config => _config;
+  bool get isRequired => _config?.update == UpdateKind.required;
+  Future<void> get firstCheck => _firstCheck.future;
 
   Future<void> check() async {
     final generation = ++_generation;
     AppConfig? config;
+    var failed = false;
     try {
       final version = await readVersion();
       if (version != null) config = await loadConfig(version).timeout(timeout);
     } catch (_) {
-      config = null;
+      failed = true;
     }
     if (generation != _generation) return;
+    if (!_firstCheck.isCompleted) _firstCheck.complete();
+    if (failed) return;
     _config = config;
     notifyListeners();
   }

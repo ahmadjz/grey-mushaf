@@ -25,13 +25,14 @@ done
 read -r version build < <(sed -nE 's/^version: ([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)$/\1 \2/p' "$ROOT/app/pubspec.yaml")
 [ -n "${version:-}" ] || { echo "no x.y.z+N version in app/pubspec.yaml" >&2; exit 1; }
 
-badging=$("$BUILD_TOOLS/aapt" dump badging "$apk" | head -1)
+badging=$("$BUILD_TOOLS/aapt" dump badging "$apk" | sed -n 1p)
 [[ $badging =~ name=\'([^\']*)\'\ versionCode=\'([0-9]+)\'\ versionName=\'([^\']*)\' ]] || { echo "cannot read $apk" >&2; exit 1; }
 [ "${BASH_REMATCH[1]}" = "$PACKAGE" ] || { echo "package is ${BASH_REMATCH[1]}, not $PACKAGE" >&2; exit 1; }
 [ "${BASH_REMATCH[3]}" = "$version" ] || { echo "apk is ${BASH_REMATCH[3]}, pubspec says $version" >&2; exit 1; }
 # Split-per-ABI builds add 1000 × ABI to the pubspec build number.
 [ $(( BASH_REMATCH[2] % 1000 )) -eq "$build" ] || { echo "versionCode ${BASH_REMATCH[2]} does not carry build $build" >&2; exit 1; }
-"$BUILD_TOOLS/apksigner" verify --print-certs "$apk" | grep -q "SHA-256 digest: $SIGNER" \
+certs=$("$BUILD_TOOLS/apksigner" verify --print-certs "$apk")
+[[ $certs == *"SHA-256 digest: $SIGNER"* ]] \
   || { echo "$apk is not signed with the key the installed app uses; phones would refuse it" >&2; exit 1; }
 
 changelog=$(mktemp)
@@ -46,10 +47,11 @@ if $dry_run; then echo "dry run  checks passed, nothing uploaded"; exit 0; fi
 ssh vps "mkdir -p $REMOTE_DIR"
 rsync --partial --progress "$apk" "vps:$REMOTE_DIR/mushaf-$version.apk"
 rsync "$changelog" "vps:$REMOTE_DIR/changelog.json"
-ssh vps bash -s -- "$version" "$min" "$REMOTE_DIR" <<'REMOTE'
+ssh vps bash -s -- "$version" "$REMOTE_DIR" "$min" <<'REMOTE'
 set -euo pipefail
 umask 077
-version=$1 min=$2 dir=$3
+version=$1 dir=$2 min=${3:-}
+trap 'rm -f "$dir/auth-header"' EXIT
 base=http://127.0.0.1:8093
 creds=/opt/pocketbase-mushaf/superuser.txt
 email=$(sed -n 's/^email=//p' "$creds")
@@ -62,7 +64,6 @@ fields=(-F "latest_apk_version=$version" -F "changelog=<$dir/changelog.json" -F 
 curl -sS -o "$dir/result.json" -w '%{http_code}' -X PATCH -H @"$dir/auth-header" "${fields[@]}" \
   "$base/api/collections/app_config/records/appconfig000001" > "$dir/status"
 status=$(cat "$dir/status")
-rm -f "$dir/auth-header"
 if [ "$status" != 200 ]; then echo "publish failed ($status): $(cat "$dir/result.json")" >&2; exit 1; fi
 rm -rf "$dir"
 curl -fsS "$base/api/mushaf/config" | jq -c '{latest_apk_version, min_supported_apk_version, apk_url}'

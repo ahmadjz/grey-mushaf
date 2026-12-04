@@ -53,5 +53,7 @@ server start/at parity gap fixed in db26608.
 ## Step 8
 VPS: /srv/mushaf.ahmadjz.tech/pb_hooks/wird.pb.js deployed (backup wird.pb.js.backup-20261204),
 sha256 68ffc6f4… matches, container restarted on change, /api/health 200.
-Not done: new APK not published. Next release must be marked required (R128) so 1.0.0 phones
-update; web build not redeployed.
+Release (owner: go ahead): 1.0.1+3 (5d3046c), arm64 APK code 2003 published with --min 1.0.1 in
+21:52; public file 200, 93,139,948 B = local; config for 1.0.0 → update required, 1.0.1 → none; /app
+shows «تحميل الإصدار 1.0.1». Web redeployed (backup web.backup-20261204); served main.dart.js
+carries the new code. Not observed: install on phone/Boox.

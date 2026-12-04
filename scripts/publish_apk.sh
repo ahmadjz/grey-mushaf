@@ -7,6 +7,7 @@ SIGNER=a30efd0a74e8b831206623c22a8bb4cf6725bca58c701d0f8fb53911cc897e4c
 PACKAGE=tech.ahmadjz.greymushaf
 BUILD_TOOLS=${ANDROID_HOME:-$HOME/Android/Sdk}/build-tools/37.0.0
 REMOTE_DIR=/tmp/mushaf-publish
+UPLOAD_ATTEMPTS=30
 
 apk=${1:?usage: scripts/publish_apk.sh <apk> [--min x.y.z] [--dry-run]}
 shift
@@ -45,7 +46,12 @@ echo "apk      $(basename "$apk") · $version (code ${BASH_REMATCH[2]}) · $(( $
 if $dry_run; then echo "dry run  checks passed, nothing uploaded"; exit 0; fi
 
 ssh vps "mkdir -p $REMOTE_DIR"
-rsync --partial --progress "$apk" "vps:$REMOTE_DIR/mushaf-$version.apk"
+for attempt in $(seq 1 "$UPLOAD_ATTEMPTS"); do
+  rsync --partial --append-verify --timeout=60 --progress "$apk" "vps:$REMOTE_DIR/mushaf-$version.apk" && break
+  [ "$attempt" -lt "$UPLOAD_ATTEMPTS" ] || { echo "upload failed $UPLOAD_ATTEMPTS times; rerun to resume from the bytes already sent" >&2; exit 1; }
+  echo "upload interrupted (attempt $attempt), resuming in 10 s" >&2
+  sleep 10
+done
 rsync "$changelog" "vps:$REMOTE_DIR/changelog.json"
 ssh vps bash -s -- "$version" "$REMOTE_DIR" "$min" <<'REMOTE'
 set -euo pipefail

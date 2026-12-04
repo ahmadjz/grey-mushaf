@@ -81,7 +81,11 @@ class AppUpdates extends ChangeNotifier {
     var failed = false;
     try {
       final version = await readVersion();
-      if (version != null) config = await loadConfig(version).timeout(timeout);
+      if (version == null) {
+        failed = true;
+      } else {
+        config = await loadConfig(version).timeout(timeout);
+      }
     } catch (_) {
       failed = true;
     }

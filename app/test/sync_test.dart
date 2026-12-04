@@ -76,6 +76,17 @@ void main() {
     expect(server.records['word_actions'], isEmpty);
   });
 
+  test('a resumed engine syncs again', () async {
+    await signIn();
+    engine.halt();
+    local.pending.add(wordRecord('u1'));
+    await engine.sync();
+    expect(local.uploaded, isEmpty);
+    engine.resume();
+    await engine.sync();
+    expect(local.uploaded, {'u1'});
+  });
+
   test('push uploads with the owner, then pull pages by seq', () async {
     local.pending.addAll([wordRecord('u1'), wordRecord('u2', black: false)]);
     server.records['word_actions']!.addAll([

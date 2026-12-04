@@ -135,6 +135,22 @@ void main() {
       expect(updates.config!.update, UpdateKind.required);
     });
 
+    test(
+      'an unreadable app version keeps a required update in force',
+      () async {
+        String? version = '1.0.0';
+        final updates = AppUpdates(
+          readVersion: () async => version,
+          loadConfig: (_) async =>
+              AppConfig.fromJson(configJson(update: 'required')),
+        );
+        await updates.check();
+        version = null;
+        await updates.check();
+        expect(updates.isRequired, isTrue);
+      },
+    );
+
     test('firstCheck settles once the first answer or failure is in', () async {
       final answer = Completer<AppConfig>();
       final updates = AppUpdates(
@@ -269,6 +285,25 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('يوجد تحديث جديد'), findsOneWidget);
       expect(harness.offers.offered, '1.2.0');
+    });
+
+    testWidgets('a newer version waits until the open offer is closed', (
+      tester,
+    ) async {
+      final harness = Harness(configJson());
+      await tester.pumpWidget(harness.app());
+      await tester.pumpAndSettle();
+      harness.serve(configJson(latest: '1.2.0'));
+      await harness.updates.check();
+      await tester.pumpAndSettle();
+      expect(find.text('يوجد تحديث جديد'), findsOneWidget);
+      await tester.tap(find.text('لاحقًا'));
+      await tester.pumpAndSettle();
+      expect(find.text('يوجد تحديث جديد'), findsOneWidget);
+      expect(harness.offers.offered, '1.2.0');
+      await tester.tap(find.text('لاحقًا'));
+      await tester.pumpAndSettle();
+      expect(find.text('يوجد تحديث جديد'), findsNothing);
     });
 
     testWidgets('no answer from the server leaves the app as it is', (

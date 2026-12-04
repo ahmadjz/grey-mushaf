@@ -396,6 +396,8 @@ class SyncEngine extends ChangeNotifier {
     _settleTimer?.cancel();
   }
 
+  void resume() => _halted = false;
+
   Future<void> sync() {
     if (_disposed || _halted) return Future.value();
     if (_running != null) {

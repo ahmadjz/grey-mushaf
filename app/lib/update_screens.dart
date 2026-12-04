@@ -33,6 +33,7 @@ class UpdateGate extends StatefulWidget {
 class _UpdateGateState extends State<UpdateGate> {
   late final AppLifecycleListener _lifecycle;
   bool _offering = false;
+  bool _dialogOpen = false;
 
   @override
   void initState() {
@@ -59,7 +60,10 @@ class _UpdateGateState extends State<UpdateGate> {
 
   Future<void> _offer() async {
     final config = widget.updates.config;
-    if (_offering || config == null || config.update != UpdateKind.optional) {
+    if (_offering ||
+        _dialogOpen ||
+        config == null ||
+        config.update != UpdateKind.optional) {
       return;
     }
     _offering = true;
@@ -77,7 +81,13 @@ class _UpdateGateState extends State<UpdateGate> {
         debugPrint('Could not remember the update offer: $error');
       }
       if (!context.mounted) return;
-      unawaited(showUpdateDialog(context, config, widget.openDownload));
+      _dialogOpen = true;
+      unawaited(
+        showUpdateDialog(context, config, widget.openDownload).whenComplete(() {
+          _dialogOpen = false;
+          if (mounted) unawaited(_offer());
+        }),
+      );
     } finally {
       _offering = false;
       if (mounted && widget.updates.config != config) unawaited(_offer());
@@ -85,11 +95,17 @@ class _UpdateGateState extends State<UpdateGate> {
   }
 
   @override
-  Widget build(BuildContext context) => switch (widget.updates.config) {
-    final config? when config.update == UpdateKind.required =>
-      UpdateRequiredScreen(config: config, openDownload: widget.openDownload),
-    _ => widget.child,
-  };
+  Widget build(BuildContext context) {
+    final config = widget.updates.config;
+    if (config == null || config.update != UpdateKind.required) {
+      return widget.child;
+    }
+    _dialogOpen = false;
+    return UpdateRequiredScreen(
+      config: config,
+      openDownload: widget.openDownload,
+    );
+  }
 }
 
 Future<void> _download(

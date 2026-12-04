@@ -86,12 +86,15 @@ Future<void> main() async {
     if (updates == null) {
       unawaited(startSync());
     } else {
+      sync.halt();
       updates.addListener(() {
         if (updates.isRequired) sync.halt();
       });
       unawaited(
         updates.firstCheck.then((_) {
-          if (!updates.isRequired) return startSync();
+          if (updates.isRequired) return null;
+          sync.resume();
+          return startSync();
         }),
       );
     }

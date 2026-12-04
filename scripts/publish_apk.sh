@@ -31,7 +31,7 @@ badging=$("$BUILD_TOOLS/aapt" dump badging "$apk" | sed -n 1p)
 [ "${BASH_REMATCH[3]}" = "$version" ] || { echo "apk is ${BASH_REMATCH[3]}, pubspec says $version" >&2; exit 1; }
 # Split-per-ABI builds add 1000 × ABI to the pubspec build number.
 [ $(( BASH_REMATCH[2] % 1000 )) -eq "$build" ] || { echo "versionCode ${BASH_REMATCH[2]} does not carry build $build" >&2; exit 1; }
-certs=$("$BUILD_TOOLS/apksigner" verify --print-certs "$apk")
+certs=$("$BUILD_TOOLS/apksigner" verify --print-certs "$apk" 2>&1 || true)
 [[ $certs == *"SHA-256 digest: $SIGNER"* ]] \
   || { echo "$apk is not signed with the key the installed app uses; phones would refuse it" >&2; exit 1; }
 

@@ -562,7 +562,7 @@ skipped still arrives.
 
 ## Arrow size, page edge words, download page text (2026-12-05)
 
-135. **Arrow size slider.** Settings has «حجم أسهم التقليب», a slider from 44 to 96 px with a live
+135. **Arrow size slider** (replaces the fixed sizes of R75). Settings has «حجم أسهم التقليب», a slider from 44 to 96 px with a live
      sample arrow beside it while dragging. Saved on this device only. Saved arrow positions stay on
      screen at any size.
 136. **«إظهار أول وآخر كلمة في الصفحة»** (default off) shows the first and last Quran word of every

@@ -71,6 +71,14 @@ class FlakyArrowSettings implements ReaderSettings {
   @override
   Future<void> saveArrowsShown(bool shown) async {}
   @override
+  double? arrowSize;
+  @override
+  Future<void> saveArrowSize(double size) async => arrowSize = size;
+  @override
+  bool pageEdges = false;
+  @override
+  Future<void> savePageEdges(bool on) async => pageEdges = on;
+  @override
   Future<void> saveArrowSpot(String key, Offset spot) async {
     if (fail) throw StateError('injected');
     arrowSpots[key] = spot;
@@ -687,7 +695,10 @@ void main() {
       await tester.pumpAndSettle();
       final failure = find.byKey(const ValueKey('mark-box-failure'));
       expect(failure, findsOneWidget);
-      final retry = find.descendant(of: failure, matching: find.text('إعادة المحاولة'));
+      final retry = find.descendant(
+        of: failure,
+        matching: find.text('إعادة المحاولة'),
+      );
       expect(retry.hitTestable(), findsOneWidget);
       await tester.tap(retry);
       await tester.pumpAndSettle();

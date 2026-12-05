@@ -1,6 +1,9 @@
 import 'dart:ui';
 
 /// Device-local display preference, deliberately separate from word actions.
+const minArrowSize = 44.0;
+const maxArrowSize = 96.0;
+
 abstract class ReaderSettings {
   bool get darkMode;
   Future<void> saveDarkMode(bool dark);
@@ -14,4 +17,8 @@ abstract class ReaderSettings {
   Future<void> saveGreyLevel(int level);
   Future<void> saveArrowsShown(bool shown);
   Future<void> saveArrowSpot(String key, Offset spot);
+  double? get arrowSize;
+  Future<void> saveArrowSize(double size);
+  bool get pageEdges;
+  Future<void> savePageEdges(bool on);
 }

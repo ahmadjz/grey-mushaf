@@ -38,6 +38,14 @@ class BlackWhiteSettings implements ReaderSettings {
   @override
   Future<void> saveArrowsShown(bool shown) async => arrowsShown = shown;
   @override
+  double? arrowSize;
+  @override
+  Future<void> saveArrowSize(double size) async => arrowSize = size;
+  @override
+  bool pageEdges = false;
+  @override
+  Future<void> savePageEdges(bool on) async => pageEdges = on;
+  @override
   Future<void> saveArrowSpot(String key, Offset spot) async =>
       arrowSpots[key] = spot;
   @override
@@ -84,9 +92,7 @@ void main() {
   }
 
   bool blackWhiteSwitch(WidgetTester tester) => tester
-      .widget<SwitchListTile>(
-        find.widgetWithText(SwitchListTile, 'أبيض وأسود'),
-      )
+      .widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'أبيض وأسود'))
       .value;
 
   testWidgets('a Boox starts in black and white without the colour row', (
@@ -126,9 +132,7 @@ void main() {
     expect(blackWhiteSwitch(tester), isFalse);
     expect(
       isGrey(
-        Theme.of(tester.element(find.text('أبيض وأسود')))
-            .colorScheme
-            .primary,
+        Theme.of(tester.element(find.text('أبيض وأسود'))).colorScheme.primary,
       ),
       isFalse,
     );

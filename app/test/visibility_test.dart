@@ -29,7 +29,9 @@ void main() {
           await tester.pumpAndSettle();
           if (dark) await openMenuItem(tester, 'الوضع الليلي');
           await openMenuItem(tester, 'الإعدادات');
-          var slider = tester.widget<Slider>(find.byType(Slider));
+          var slider = tester.widget<Slider>(
+            find.byKey(const ValueKey('visibility-slider')),
+          );
           expect(slider.min, 0);
           expect(slider.max, 255);
           expect(slider.value, dark ? 80 : 79);
@@ -46,7 +48,9 @@ void main() {
             expect(settings.greyLevel, dark ? 176 : 255 - visibility.toInt());
             expect(settings.darkLevel, dark ? visibility.toInt() : 80);
             await openMenuItem(tester, 'الإعدادات');
-            slider = tester.widget<Slider>(find.byType(Slider));
+            slider = tester.widget<Slider>(
+              find.byKey(const ValueKey('visibility-slider')),
+            );
             expect(slider.value, visibility);
           }
         },

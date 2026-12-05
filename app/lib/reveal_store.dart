@@ -143,6 +143,8 @@ class SqliteRevealStore
     this._blackWhite,
     this._darkMode,
     this._sync,
+    this._arrowSize,
+    this._pageEdges,
   );
   bool _darkMode;
   @override
@@ -174,6 +176,53 @@ class SqliteRevealStore
   }
 
   static const _blackWhiteKey = 'reader_black_white';
+
+  double? _arrowSize;
+  @override
+  double? get arrowSize => _arrowSize;
+
+  @override
+  Future<void> saveArrowSize(double size) async {
+    if (_validArrowSize(size) == null) {
+      throw RangeError(
+        'Arrow size $size is outside $minArrowSize..$maxArrowSize',
+      );
+    }
+    await _db.insert('local_metadata', {
+      'key': _arrowSizeKey,
+      'value': '$size',
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    _arrowSize = size;
+  }
+
+  static const _arrowSizeKey = 'reader_arrow_size';
+  static double? _validArrowSize(double? size) =>
+      size != null && size >= minArrowSize && size <= maxArrowSize
+      ? size
+      : null;
+
+  bool _pageEdges;
+  @override
+  bool get pageEdges => _pageEdges;
+
+  @override
+  Future<void> savePageEdges(bool on) async {
+    await _db.insert('local_metadata', {
+      'key': _pageEdgesKey,
+      'value': on ? '1' : '0',
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    _pageEdges = on;
+  }
+
+  static const _pageEdgesKey = 'reader_page_edges';
+
+  static Future<String?> _setting(Database db, String key) async =>
+      (await db.query(
+            'local_metadata',
+            where: 'key = ?',
+            whereArgs: [key],
+          )).firstOrNull?['value']
+          as String?;
   int _lastPage;
   final Map<int, int> _bookmarks;
 
@@ -511,6 +560,10 @@ class SqliteRevealStore
         for (final row in await db.query('bookmarks', where: 'saved = 1'))
           row['page'] as int: row['saved_at'] as int,
       };
+      final arrowSize = _validArrowSize(
+        double.tryParse(await _setting(db, _arrowSizeKey) ?? ''),
+      );
+      final pageEdges = await _setting(db, _pageEdgesKey) == '1';
       return SqliteRevealStore._(
         db,
         device,
@@ -547,6 +600,8 @@ class SqliteRevealStore
             (row['key'] as String).substring(_syncPrefix.length):
                 row['value'] as String,
         },
+        arrowSize,
+        pageEdges,
       );
     } catch (_) {
       await db.close();

@@ -87,10 +87,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(link);
       await tester.pumpAndSettle();
-      expect(
-        find.widgetWithText(SnackBar, 'تعذر فتح الموقع'),
-        findsOneWidget,
-      );
+      expect(find.widgetWithText(SnackBar, 'تعذر فتح الموقع'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
@@ -144,7 +141,9 @@ void main() {
           await tester.pumpAndSettle();
           await openMenuItem(tester, 'الإعدادات');
           for (final value in [128.0, 0.0, 255.0]) {
-            tester.widget<Slider>(find.byType(Slider)).onChanged!(value);
+            tester
+                .widget<Slider>(find.byKey(const ValueKey('visibility-slider')))
+                .onChanged!(value);
             await tester.pumpAndSettle();
             final preview = find.byType(FlatInk).first;
             final rect = tester.getRect(preview);
@@ -216,14 +215,20 @@ void main() {
         .state<ScrollableState>(find.byType(Scrollable).last)
         .position;
     expect(scroll.maxScrollExtent, greaterThan(0));
-    expect(find.byType(Slider).hitTestable(), findsNothing);
+    expect(
+      find.byKey(const ValueKey('visibility-slider')).hitTestable(),
+      findsNothing,
+    );
     await tester.drag(
       find.byType(SingleChildScrollView),
       const Offset(0, -300),
     );
     await tester.pumpAndSettle();
     expect(scroll.pixels, greaterThan(0));
-    expect(find.byType(Slider).hitTestable(), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('visibility-slider')).hitTestable(),
+      findsOneWidget,
+    );
   });
   testWidgets('Settings is a scrollable page and Back preserves the reader', (
     tester,

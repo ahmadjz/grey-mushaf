@@ -36,6 +36,14 @@ class ArrowSettings implements ReaderSettings {
   @override
   Future<void> saveArrowsShown(bool shown) async => arrowsShown = shown;
   @override
+  double? arrowSize;
+  @override
+  Future<void> saveArrowSize(double size) async => arrowSize = size;
+  @override
+  bool pageEdges = false;
+  @override
+  Future<void> savePageEdges(bool on) async => pageEdges = on;
+  @override
   Future<void> saveArrowSpot(String key, Offset spot) async =>
       arrowSpots[key] = spot;
 }
@@ -550,8 +558,8 @@ void main() {
     'R75: Boox-sized screens get bigger arrows set in from the corners',
     (tester) async {
       for (final (size, extent, inset) in [
-        (const Size(936, 1248), 64.0, 16.0),
-        (const Size(411, 914), 44.0, 0.0),
+        (const Size(936, 1248), 72.0, 16.0),
+        (const Size(411, 914), 52.0, 0.0),
       ]) {
         screen(tester, size);
         insets(tester);

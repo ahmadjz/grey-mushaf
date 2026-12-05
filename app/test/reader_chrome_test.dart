@@ -29,6 +29,14 @@ class TestSettings implements ReaderSettings {
   @override
   Future<void> saveArrowsShown(bool shown) async => arrowsShown = shown;
   @override
+  double? arrowSize;
+  @override
+  Future<void> saveArrowSize(double size) async => arrowSize = size;
+  @override
+  bool pageEdges = false;
+  @override
+  Future<void> savePageEdges(bool on) async => pageEdges = on;
+  @override
   Future<void> saveArrowSpot(String key, Offset spot) async =>
       arrowSpots[key] = spot;
   @override
@@ -188,7 +196,9 @@ void main() {
     final word = WordTarget.key(const ValueKey('word-1'));
     final before = testRect(tester, word);
     await openMenuItem(tester, 'الإعدادات');
-    var slider = tester.widget<Slider>(find.byType(Slider));
+    var slider = tester.widget<Slider>(
+      find.byKey(const ValueKey('visibility-slider')),
+    );
     expect(slider.min, 0);
     expect(slider.max, 255);
     expect(slider.value, 79);
@@ -214,9 +224,16 @@ void main() {
         expect((heading.widget as FlatInk).color, Colors.black);
       }
       await openMenuItem(tester, 'الإعدادات');
-      slider = tester.widget<Slider>(find.byType(Slider));
+      slider = tester.widget<Slider>(
+        find.byKey(const ValueKey('visibility-slider')),
+      );
       expect(settings.greyLevel, value.toInt());
-      expect(tester.widget<Slider>(find.byType(Slider)).value, 255 - value);
+      expect(
+        tester
+            .widget<Slider>(find.byKey(const ValueKey('visibility-slider')))
+            .value,
+        255 - value,
+      );
     }
   });
   for (final size in [const Size(411, 914), const Size(914, 411)]) {

@@ -72,10 +72,17 @@ void main() {
         expect(find.byType(BottomSheet), findsNothing);
         expect(find.byType(BackButton), findsOneWidget);
         expect(find.byType(SingleChildScrollView), findsOneWidget);
-        expect(tester.widget<Slider>(find.byType(Slider)).value, 79);
+        expect(
+          tester
+              .widget<Slider>(find.byKey(const ValueKey('visibility-slider')))
+              .value,
+          79,
+        );
         assertions.add('pushed scrollable route; legacy colour preserved');
         if (holdForShots) {
-          tester.widget<Slider>(find.byType(Slider)).onChanged!(128);
+          tester
+              .widget<Slider>(find.byKey(const ValueKey('visibility-slider')))
+              .onChanged!(128);
           await tester.pumpAndSettle();
         }
         debugPrint(
@@ -87,14 +94,21 @@ void main() {
             () => Future<void>.delayed(const Duration(seconds: 20)),
           );
         }
-        final slider = tester.widget<Slider>(find.byType(Slider));
+        final slider = tester.widget<Slider>(
+          find.byKey(const ValueKey('visibility-slider')),
+        );
         slider.onChanged!(0);
         slider.onChangeEnd!(0);
         for (var i = 0; i < 50 && store.greyLevel != 255; i++) {
           await tester.pump(const Duration(milliseconds: 100));
         }
         expect(store.greyLevel, 255);
-        expect(tester.widget<Slider>(find.byType(Slider)).value, 0);
+        expect(
+          tester
+              .widget<Slider>(find.byKey(const ValueKey('visibility-slider')))
+              .value,
+          0,
+        );
         await tester.pumpAndSettle();
         debugPrint(
           'SETTINGS_SHOT zero rect=${tester.getRect(find.byType(FlatInk).first)} dpr=${tester.view.devicePixelRatio}',
@@ -115,7 +129,9 @@ void main() {
         assertions.add('zero visibility matches background; Back retains page');
         await openMenuItem(tester, 'الوضع الليلي');
         await openMenuItem(tester, 'الإعدادات');
-        final darkSlider = tester.widget<Slider>(find.byType(Slider));
+        final darkSlider = tester.widget<Slider>(
+          find.byKey(const ValueKey('visibility-slider')),
+        );
         expect(darkSlider.value, 80);
         darkSlider.onChanged!(0);
         darkSlider.onChangeEnd!(0);

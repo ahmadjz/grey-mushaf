@@ -80,15 +80,32 @@ void main() {
         await toggleDark(tester);
         expect(pageColor(), Colors.black);
         expect(modes.last, true);
-        expect(tester.widget<Slider>(find.byType(Slider)).value, 80);
-        expect(tester.widget<Slider>(find.byType(Slider)).min, 0);
-        expect(tester.widget<Slider>(find.byType(Slider)).max, 255);
+        expect(
+          tester
+              .widget<Slider>(find.byKey(const ValueKey('visibility-slider')))
+              .value,
+          80,
+        );
+        expect(
+          tester
+              .widget<Slider>(find.byKey(const ValueKey('visibility-slider')))
+              .min,
+          0,
+        );
+        expect(
+          tester
+              .widget<Slider>(find.byKey(const ValueKey('visibility-slider')))
+              .max,
+          255,
+        );
         expect(
           Theme.of(tester.element(find.text('الإعدادات'))).brightness,
           Brightness.dark,
         );
         for (final value in [32.0, 128.0]) {
-          final slider = tester.widget<Slider>(find.byType(Slider));
+          final slider = tester.widget<Slider>(
+            find.byKey(const ValueKey('visibility-slider')),
+          );
           slider.onChanged!(value);
           await tester.pump();
           await tester.pageBack();
@@ -101,9 +118,19 @@ void main() {
           await openSettings(tester);
         }
         await toggleDark(tester);
-        expect(tester.widget<Slider>(find.byType(Slider)).value, 79);
+        expect(
+          tester
+              .widget<Slider>(find.byKey(const ValueKey('visibility-slider')))
+              .value,
+          79,
+        );
         await toggleDark(tester);
-        expect(tester.widget<Slider>(find.byType(Slider)).value, 128);
+        expect(
+          tester
+              .widget<Slider>(find.byKey(const ValueKey('visibility-slider')))
+              .value,
+          128,
+        );
         await tapTarget(tester, find.byType(BackButton));
         await tester.pumpAndSettle();
         tester.binding.platformDispatcher.platformBrightnessTestValue =

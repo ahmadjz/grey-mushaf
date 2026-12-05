@@ -47,7 +47,9 @@ void main() {
       await tester.tap(find.text('الإعدادات'));
       await tester.pumpAndSettle();
       for (final value in [128.0, 224.0]) {
-        final slider = tester.widget<Slider>(find.byType(Slider));
+        final slider = tester.widget<Slider>(
+          find.byKey(const ValueKey('visibility-slider')),
+        );
         slider.onChanged!(255 - value);
         slider.onChangeEnd!(255 - value);
         for (var i = 0; i < 50 && store.greyLevel != value.toInt(); i++) {
@@ -76,7 +78,30 @@ void main() {
       store = await SqliteRevealStore.open(databasePath: filename);
       expect(store.arrowsShown, isFalse);
       expect(store.arrowSpots, {'portrait-next': const Offset(.3, .6)});
+      expect(store.arrowSize, isNull);
+      expect(store.pageEdges, isFalse);
+      await store.saveArrowSize(81);
+      await store.savePageEdges(true);
+      for (final bad in [43.0, 97.0, double.nan, double.infinity]) {
+        await expectLater(store.saveArrowSize(bad), throwsRangeError);
+      }
+      await store.close();
+      store = await SqliteRevealStore.open(databasePath: filename);
+      expect(store.arrowSize, 81);
+      expect(store.pageEdges, isTrue);
+      expect(other.arrowSize, isNull);
       var db = await openDatabase(filename);
+      await db.update(
+        'local_metadata',
+        {'value': '200'},
+        where: 'key = ?',
+        whereArgs: ['reader_arrow_size'],
+      );
+      await store.close();
+      store = await SqliteRevealStore.open(databasePath: filename);
+      expect(store.arrowSize, isNull);
+      await store.savePageEdges(false);
+      db = await openDatabase(filename);
       expect(await db.query('word_actions'), isEmpty);
       expect(await db.query('reveal_events'), isEmpty);
       expect(await db.query('word_state'), isEmpty);

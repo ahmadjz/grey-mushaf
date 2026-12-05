@@ -274,7 +274,12 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   static const _headerHeight = 14.0;
   bool get _largeScreen =>
       (MediaQuery.maybeSizeOf(context)?.shortestSide ?? 0) >= 600;
-  double get _arrowSize => _largeScreen ? 64 : 44;
+  double? _savedArrowSize;
+  double get _arrowSize => _savedArrowSize ?? (_largeScreen ? 72 : 52);
+  late bool _pageEdges;
+  final _edgeKeys = <int, Set<String>>{};
+  bool _pinned(String key) =>
+      _pageEdges && (_edgeKeys[_wordPages[key]]?.contains(key) ?? false);
   double get _arrowInset => _largeScreen ? 16 : 0;
   late bool _arrowsShown;
   late final Map<String, Offset> _arrowSpots;
@@ -547,6 +552,22 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _saveArrowSize(double size) async {
+    try {
+      await widget.settings?.saveArrowSize(size);
+    } catch (_) {
+      _showSaveFailure('حجم الأسهم');
+    }
+  }
+
+  Future<void> _savePageEdges(bool on) async {
+    try {
+      await widget.settings?.savePageEdges(on);
+    } catch (_) {
+      _showSaveFailure('إعداد أول وآخر كلمة');
+    }
+  }
+
   Future<void> _saveArrowSpot(String key) async {
     try {
       await widget.settings?.saveArrowSpot(key, _arrowSpots[key]!);
@@ -764,6 +785,33 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                               unawaited(_saveArrowsShown(value));
                             },
                           ),
+                          ListTile(
+                            title: const Text('حجم أسهم التقليب'),
+                            trailing: SizedBox.square(
+                              dimension: maxArrowSize,
+                              child: Center(
+                                child: KeyedSubtree(
+                                  key: const ValueKey('arrow-size-sample'),
+                                  child: _arrowFace('next'),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Slider(
+                            key: const ValueKey('arrow-size-slider'),
+                            min: minArrowSize,
+                            max: maxArrowSize,
+                            divisions: (maxArrowSize - minArrowSize).round(),
+                            value: _arrowSize,
+                            semanticFormatterCallback: (value) =>
+                                'حجم الأسهم ${value.round()}',
+                            onChanged: (value) {
+                              setState(() => _savedArrowSize = value);
+                              updateSheet(() {});
+                            },
+                            onChangeEnd: (value) =>
+                                unawaited(_saveArrowSize(value)),
+                          ),
                           SwitchListTile(
                             title: const Text('أبيض وأسود'),
                             value: _blackWhite,
@@ -771,6 +819,15 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                               setState(() => _blackWhite = value);
                               updateSheet(() {});
                               unawaited(_saveBlackWhite(value));
+                            },
+                          ),
+                          SwitchListTile(
+                            title: const Text('إظهار أول وآخر كلمة في الصفحة'),
+                            value: _pageEdges,
+                            onChanged: (value) {
+                              setState(() => _pageEdges = value);
+                              updateSheet(() {});
+                              unawaited(_savePageEdges(value));
                             },
                           ),
                           if (widget.sync case final sync?)
@@ -804,6 +861,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                             ],
                           ),
                           Slider(
+                            key: const ValueKey('visibility-slider'),
                             min: 0,
                             max: 255,
                             divisions: 255,
@@ -994,6 +1052,8 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     _arrowsShown = widget.settings?.arrowsShown ?? true;
     _blackWhite = widget.settings?.blackWhite ?? widget.eInk;
     _arrowSpots = {...?widget.settings?.arrowSpots};
+    _savedArrowSize = widget.settings?.arrowSize;
+    _pageEdges = widget.settings?.pageEdges ?? false;
     final last = widget.navigation?.lastPage;
     _selected = math.max(0, widget.pages.indexWhere((p) => p['page'] == last));
     _savedLastPage = last;
@@ -1194,7 +1254,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     for (final tool in _toolbar.tools) {
       final style = tool.style;
       if (style == null) {
-        if (!now.black) _enqueue(WordAction(key, true));
+        if (!now.black && !_pinned(key)) _enqueue(WordAction(key, true));
       } else if (now.marks.of(style.kind)?.style != style) {
         _enqueue(
           MarkAction(key, style.kind, (style: style, color: _toolbar.color)),
@@ -1211,7 +1271,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     );
     if (!shown.marks.isEmpty) {
       unawaited(_openMarkBox(key, shown));
-    } else if (shown.black && _projected(key).black) {
+    } else if (shown.black && _projected(key).black && !_pinned(key)) {
       _enqueue(WordAction(key, false));
     }
   }
@@ -1229,7 +1289,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
             Object Function(bool on) act,
           })
         >[
-          if (original.black)
+          if (original.black && !_pinned(key))
             (
               label: 'ظاهر',
               swatch: null,
@@ -1310,7 +1370,9 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                 TextButton(
                   onPressed: () {
                     final now = _projected(key);
-                    if (now.black) _enqueue(WordAction(key, false));
+                    if (now.black && !_pinned(key)) {
+                      _enqueue(WordAction(key, false));
+                    }
                     for (final kind in MarkKind.values) {
                       if (now.marks.of(kind) != null) {
                         _enqueue(MarkAction(key, kind, null));
@@ -2089,24 +2151,26 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
         child: Semantics(
           button: true,
           label: name == 'next' ? 'الصفحة التالية' : 'الصفحة السابقة',
-          child: Container(
-            width: _arrowSize,
-            height: _arrowSize,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: _foreground.withValues(alpha: .06),
-            ),
-            child: Icon(
-              name == 'next' ? Icons.chevron_left : Icons.chevron_right,
-              textDirection: TextDirection.ltr,
-              size: _largeScreen ? 36 : null,
-              color: _foreground.withValues(alpha: .35),
-            ),
-          ),
+          child: _arrowFace(name),
         ),
       ),
     );
   }
+
+  Widget _arrowFace(String name) => Container(
+    width: _arrowSize,
+    height: _arrowSize,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      color: _foreground.withValues(alpha: .06),
+    ),
+    child: Icon(
+      name == 'next' ? Icons.chevron_left : Icons.chevron_right,
+      textDirection: TextDirection.ltr,
+      size: _arrowSize * .56,
+      color: _foreground.withValues(alpha: .35),
+    ),
+  );
 
   ({double size, double width}) _textSize(double width, double height) {
     _size = math.min(width / (_widest + 2 * _edgeInk), height / _tallest);
@@ -2137,6 +2201,9 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     ink.foreground = _foreground;
     ink.background = _background;
     ink.blackWhite = _blackWhite;
+    ink.edges = _pageEdges
+        ? _edgeKeys.putIfAbsent(number, () => pageEdgeKeys(page))
+        : const {};
     final place = pagePlace(page);
     final chrome = _darkMode ? const Color(0xFFB0B0B0) : Colors.black;
     final spread = _spread == true;

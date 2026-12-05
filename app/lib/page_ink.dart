@@ -117,6 +117,19 @@ class InkWord {
   final double fontSize;
 }
 
+Set<String> pageEdgeKeys(Map<String, dynamic> page) {
+  final words = [
+    for (final line in page['lines'] as List)
+      if (line['type'] == 'ayah') ...line['words'] as List,
+  ];
+  return words.length < 2
+      ? const {}
+      : {
+          wordKey(words.first['location'] as String),
+          wordKey(words[words.length - 2]['location'] as String),
+        };
+}
+
 class PageInkController extends ChangeNotifier {
   PageInkController(this.store);
   RevealStore store;
@@ -124,6 +137,8 @@ class PageInkController extends ChangeNotifier {
       foreground = Colors.black,
       background = Colors.white;
   bool blackWhite = false;
+  Set<String> edges = const {};
+  bool shown(String key) => edges.contains(key) || store.state(key).black;
   Color markColor(MarkColor colour) =>
       blackWhite ? foreground : colour.paint(foreground);
   final words = <InkWord>[];
@@ -143,12 +158,11 @@ class PageInkController extends ChangeNotifier {
 
   late final painter = PageInkPainter(this);
   void changed() => notifyListeners();
-  Color color(InkWord word) =>
-      store.state(wordKey(word.location)).black ? foreground : dim;
+  Color color(InkWord word) => shown(wordKey(word.location)) ? foreground : dim;
   String label(InkWord word) {
     final saved = store.state(wordKey(word.location));
     final marks = store.marks(wordKey(word.location));
-    return '${word.location}; ${saved.black ? 'ظاهر' : 'مخفي'}; مرات الإظهار ${saved.count}'
+    return '${word.location}; ${shown(wordKey(word.location)) ? 'ظاهر' : 'مخفي'}; مرات الإظهار ${saved.count}'
         '${[
           for (final mark in [marks.line, marks.shape])
             if (mark != null) '; ${mark.style.arabicLabel} ${mark.color.arabicLabel}',
@@ -362,6 +376,7 @@ class _PageRender extends RenderCustomPaint {
     controller.foreground,
     controller.background,
     controller.blackWhite,
+    controller.edges,
   );
 
   @override

@@ -103,7 +103,7 @@ const escape = (text) => String(text)
 const downloadPage = (app) => {
   const config = configView(app, null);
   const notes = config.changelog.map((entry) => `
-    <section><h2 dir="ltr">${escape(entry.version)}</h2><ul>${entry.changes.map((change) => `<li>${escape(change)}</li>`).join("")}</ul></section>`).join("");
+    <section><h3 dir="ltr">${escape(entry.version)}</h3><ul>${entry.changes.map((change) => `<li>${escape(change)}</li>`).join("")}</ul></section>`).join("");
   const action = config.apk_url === null
     ? `<p class="muted">لا يوجد ملف للتحميل بعد</p>`
     : `<a class="button" href="${escape(config.apk_url.replace(siteUrl(app), ""))}" download>تحميل الإصدار ${escape(config.latest_apk_version)}</a>`;
@@ -113,24 +113,43 @@ const downloadPage = (app) => {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>مصحف التثبيت · تحميل التطبيق</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1024 1024'%3E%3Crect width='1024' height='1024' rx='224' fill='%23fff'/%3E%3Cg fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M512 326 Q372 238 184 274 V716 Q368 680 512 766 Q656 680 840 716 V274 Q652 238 512 326 Z' stroke='%23747474' stroke-width='48'/%3E%3Cpath d='M594 512 Q674 474 760 482' stroke='%23171717' stroke-width='40'/%3E%3C/g%3E%3C/svg%3E">
 <style>
-body{margin:0;font-family:system-ui,sans-serif;background:#f5f5f5;color:#222;line-height:1.75}
-main{max-width:448px;margin:0 auto;padding:32px 16px}
-h1{font-size:24px;margin:0 0 4px}
-h2{font-size:17px;margin:24px 0 4px;text-align:end}
-.muted{color:#666}
-.button{display:block;text-align:center;background:#444;color:#fff;text-decoration:none;padding:14px;border-radius:12px;font-weight:700;margin:24px 0}
+:root{--bg:#f4f4f2;--card:#fff;--text:#1c1c1c;--muted:#666;--line:#e4e4e0;--accent:#1c1c1c;--on-accent:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#111;--card:#1b1b1b;--text:#ececec;--muted:#a3a3a3;--line:#2c2c2c;--accent:#ececec;--on-accent:#111}}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:var(--bg);color:var(--text);line-height:1.8}
+main{max-width:480px;margin:0 auto;padding:40px 16px 48px}
+.hero{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:32px 24px 24px;text-align:center;box-shadow:0 8px 32px rgba(0,0,0,.06)}
+.icon{display:block;width:104px;height:104px;margin:0 auto 16px;border-radius:24px;box-shadow:0 4px 16px rgba(0,0,0,.14);overflow:hidden}
+h1{font-size:28px;margin:0 0 8px;letter-spacing:0}
+.hero p{margin:0 0 16px;color:var(--muted);font-size:15.5px}
+.version{display:inline-block;font-size:13px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:2px 12px}
+.button{display:block;text-align:center;background:var(--accent);color:var(--on-accent);text-decoration:none;padding:15px;border-radius:14px;font-weight:700;font-size:17px;margin:20px 0 4px}
+.button:hover{opacity:.9}
+.note{font-size:13px;color:var(--muted);margin:8px 0 0}
+.muted{color:var(--muted)}
+.notes{margin-top:24px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:8px 24px 16px}
+.notes h2{font-size:15px;color:var(--muted);margin:16px 0 0;font-weight:600}
+section{border-top:1px solid var(--line);padding:12px 0 4px}
+section:first-of-type{border-top:0}
+h3{font-size:16px;margin:0 0 4px;text-align:start}
 ul{margin:0;padding-inline-start:20px}
-@media (prefers-color-scheme:dark){body{background:#121212;color:#eee}.muted{color:#aaa}.button{background:#ddd;color:#111}}
+footer{text-align:center;font-size:13px;color:var(--muted);margin-top:24px}
+footer a{color:inherit}
 </style>
 </head>
 <body>
 <main>
+<div class="hero">
+<svg class="icon" viewBox="0 0 1024 1024" role="img" aria-label="أيقونة مصحف التثبيت"><rect width="1024" height="1024" fill="#fff"/><g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M512 326 Q372 238 184 274 V716 Q368 680 512 766 Q656 680 840 716 V274 Q652 238 512 326 Z" stroke="#747474" stroke-width="48"/><path d="M512 326 V766" stroke="#747474" stroke-width="40"/><path d="M264 374 Q350 366 430 404 M264 482 Q350 474 430 512 M264 590 Q350 582 430 620 M594 404 Q674 366 760 374 M594 620 Q674 582 760 590" stroke="#a6a6a6" stroke-width="36"/><path d="M594 512 Q674 474 760 482" stroke="#171717" stroke-width="40"/></g></svg>
 <h1>مصحف التثبيت</h1>
 <p>مصحف التثبيت: مصحف المدينة (١٤٤١) بكلمات باهتة، تُظهر فيه الكلمات التي تنساها وتعلّمها لتراها كلما راجعت، مع ورد يومي لمراجعة المحفوظ والحفظ الجديد وإحصائيات، ومزامنة بين الهاتف والجهاز اللوحي والويب.</p>
-<p class="muted">آخر إصدار: <span dir="ltr">${escape(config.latest_apk_version)}</span></p>
+<span class="version">آخر إصدار: <span dir="ltr">${escape(config.latest_apk_version)}</span> · أندرويد</span>
 ${action}
-${notes}
+</div>
+${notes === "" ? "" : `<div class="notes"><h2>ما الجديد</h2>${notes}</div>`}
+<footer>تم التطوير من قبل أحمد جمعة زبادنة · <a href="https://ahmadjz.tech" dir="ltr">ahmadjz.tech</a></footer>
 </main>
 </body>
 </html>`;

@@ -165,6 +165,23 @@ void main() {
     expect(await wordColor(tester, first), dim);
   });
 
+  testWidgets('a long-press on an edge word records no reveal', (
+    tester,
+  ) async {
+    screen(tester, const Size(411, 914));
+    final words = ayahWords(pages[0]);
+    final store = CountingStore();
+    await open(tester, store: store, settings: TestSettings()..pageEdges = true);
+    for (final word in [words.first, words[words.length - 2]]) {
+      await longPressTarget(tester, WordTarget(word['id'] as int));
+      await tester.pumpAndSettle();
+    }
+    expect(store.actions, isEmpty);
+    await longPressTarget(tester, WordTarget(words[3]['id'] as int));
+    await tester.pumpAndSettle();
+    expect(store.actions.whereType<WordAction>().single.black, isTrue);
+  });
+
   testWidgets('a revealed edge word is not greyed while the setting is on', (
     tester,
   ) async {

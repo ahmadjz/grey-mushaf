@@ -559,3 +559,22 @@ Claude's defaults (2026-12-04): while a plan is deleted its figures are hidden a
 logs are kept and the figures return when the plan is set up again. The ✕ on the only range row
 clears it. The first sync after updating pulls the plans once more, so a deletion an older version
 skipped still arrives.
+
+## Arrow size, page edge words, download page text (2026-12-05)
+
+135. **Arrow size slider.** Settings has «حجم أسهم التقليب», a slider from 44 to 96 px with a live
+     sample arrow beside it while dragging. Saved on this device only. Saved arrow positions stay on
+     screen at any size.
+136. **«إظهار أول وآخر كلمة في الصفحة»** (default off) shows the first and last Quran word of every
+     page in the text colour (white in dark mode). Display only: it records no reveal, no reveal
+     count, nothing syncs and marks are unchanged. While it is on, tapping such a word does not grey
+     it; marks still work. Turning it on or off redraws the pages straight away.
+137. **Download page text.** /app shows under the heading: "مصحف التثبيت: مصحف المدينة (١٤٤١) بكلمات
+     باهتة، تُظهر فيه الكلمات التي تنساها وتعلّمها لتراها كلما راجعت، مع ورد يومي لمراجعة المحفوظ
+     والحفظ الجديد وإحصائيات، ومزامنة بين الهاتف والجهاز اللوحي والويب."
+138. **Released as an optional update.**
+
+Claude's defaults (2026-12-05): the arrow starts at 52 px on a phone and 72 px on a tablet, and its
+chevron grows with it. "Last word" is the word before the page's closing ayah number; the number
+itself stays as saved. Dragging a reveal across an edge word while the setting is on records nothing
+for that word.

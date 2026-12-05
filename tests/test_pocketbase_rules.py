@@ -476,6 +476,10 @@ def test_a_published_apk_drives_the_update_prompt_and_page(server):
     assert call(base, 'GET', '/api/mushaf/config?version=1.0')[0] == 400
     status, kind, page = get_page(base, '/app')
     assert status == 200 and kind.startswith('text/html') and 'لا يوجد ملف للتحميل بعد' in page.decode()
+    description = ('<p>مصحف التثبيت: مصحف المدينة (١٤٤١) بكلمات باهتة، تُظهر فيه الكلمات التي تنساها وتعلّمها'
+                   ' لتراها كلما راجعت، مع ورد يومي لمراجعة المحفوظ والحفظ الجديد وإحصائيات،'
+                   ' ومزامنة بين الهاتف والجهاز اللوحي والويب.</p>')
+    assert '<h1>مصحف التثبيت</h1>\n' + description in page.decode()
     assert call(base, 'PATCH', CONFIG, {'latest_apk_version': '1.1.0'}, admin)[0] == 400
 
     changelog = json.dumps([release('1.0.0', 'أول إصدار'), release('1.1.0', '<script>x</script>')])

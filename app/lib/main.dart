@@ -303,6 +303,110 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   int? _requestedPage;
   ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _saveMessage;
   int? _savedLastPage;
+  Set<int>? _flaggedPages;
+  int? _normalPage;
+  bool _openingFlagged = false;
+  int _pagingRevision = 0;
+
+  List<List<Map<String, dynamic>>> _pageGroups(
+    bool spread, {
+    Set<int>? flagged,
+  }) {
+    final groups = <List<Map<String, dynamic>>>[];
+    for (final page in widget.pages) {
+      final number = page['page'] as int;
+      final partner = number.isOdd ? number + 1 : number - 1;
+      if (flagged != null &&
+          !flagged.contains(number) &&
+          !(spread && flagged.contains(partner))) {
+        continue;
+      }
+      if (spread &&
+          groups.isNotEmpty &&
+          number.isEven &&
+          groups.last.first['page'] == number - 1) {
+        groups.last.add(page);
+      } else {
+        groups.add([page]);
+      }
+    }
+    return groups;
+  }
+
+  Iterable<int> _neighbourPages(
+    List<List<Map<String, dynamic>>> groups,
+    int index,
+  ) sync* {
+    for (
+      var i = math.max(0, index - 1);
+      i <= math.min(groups.length - 1, index + 1);
+      i++
+    ) {
+      for (final page in groups[i]) {
+        yield page['page'] as int;
+      }
+    }
+  }
+
+  Future<void> _openFlagged() async {
+    if (_openingFlagged || _flaggedPages != null) return;
+    _openingFlagged = true;
+    try {
+      _wirdWords ??= _loadWirdWords().catchError((Object error) {
+        _wirdWords = null;
+        throw error;
+      });
+      final quran = await _wirdWords!;
+      if (!mounted) return;
+      final flagged = <int>{
+        for (final word in quran.words)
+          if (widget.store.state(wordKey(word.location)).black ||
+              !widget.store.marks(wordKey(word.location)).isEmpty)
+            word.page,
+      };
+      if (flagged.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('لا توجد صفحات بكلمات معلّمة')),
+        );
+        return;
+      }
+      final entry = widget.pages[_selected]['page'] as int;
+      final sorted = flagged.toList()..sort();
+      final target = sorted.firstWhere(
+        (p) => p >= entry,
+        orElse: () => sorted.first,
+      );
+      final spread =
+          MediaQuery.sizeOf(context).width > MediaQuery.sizeOf(context).height;
+      final groups = _pageGroups(spread, flagged: flagged);
+      final group = groups.indexWhere((g) => g.any((p) => p['page'] == target));
+      final bundle = widget.bundle;
+      if (bundle != null) {
+        final loaded = await bundle.loadNear(
+          target,
+          extraPages: _neighbourPages(groups, group),
+        );
+        if (!mounted || !loaded) return;
+      }
+      if (!mounted) return;
+      setState(() {
+        _normalPage = entry;
+        _flaggedPages = flagged;
+        _selected = widget.pages.indexWhere((p) => p['page'] == target);
+        _requestedPage = null;
+        _spread = null;
+        _pagingRevision++;
+        _highlight.value = null;
+        _rangeHighlight.value = null;
+      });
+      _measureBundle();
+      _bundleRevision.value++;
+    } catch (_) {
+      _showLoadError(() => unawaited(_openFlagged()));
+    } finally {
+      _openingFlagged = false;
+    }
+  }
 
   List<int> get _shownPages => [
     for (final page
@@ -348,6 +452,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   }
 
   void _saveLastPage(int page) {
+    if (_flaggedPages != null) return;
     final store = widget.navigation;
     if (store == null || page == _savedLastPage) return;
     _savedLastPage = page;
@@ -363,6 +468,23 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     final selected = widget.pages.indexWhere((p) => p['page'] == target.page);
 
     if (selected < 0) return;
+    if (_flaggedPages != null) {
+      setState(() {
+        _flaggedPages = null;
+        _normalPage = null;
+        _selected = selected;
+        _requestedPage = null;
+        _spread = null;
+        _pagingRevision++;
+        _arrowTarget = null;
+      });
+      _rangeHighlight.value = null;
+      _highlight.value = target.ayah == null
+          ? null
+          : (page: target.page, surah: target.surah!, ayah: target.ayah!);
+      _saveLastPage(target.page);
+      return;
+    }
     final group = _groupOf(target.page);
     _rangeHighlight.value = null;
     final ayah = target.ayah;
@@ -1171,7 +1293,12 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
 
   Future<void> _prefetch(int number) async {
     try {
-      final loaded = await widget.bundle!.loadNear(number);
+      final loaded = await widget.bundle!.loadNear(
+        number,
+        extraPages: _flaggedPages == null
+            ? const []
+            : _neighbourPages(_groups, _groupOf(number)),
+      );
       if (mounted && loaded) {
         _measureBundle();
         _bundleRevision.value++;
@@ -1477,17 +1604,15 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final spread =
         MediaQuery.sizeOf(context).width > MediaQuery.sizeOf(context).height;
-    final groups = <List<Map<String, dynamic>>>[];
-    for (final page in widget.pages) {
-      final number = page['page'] as int;
-      if (spread &&
-          groups.isNotEmpty &&
-          number.isEven &&
-          groups.last.first['page'] == number - 1) {
-        groups.last.add(page);
-      } else {
-        groups.add([page]);
-      }
+    final groups = _pageGroups(spread, flagged: _flaggedPages);
+    if (_flaggedPages != null &&
+        !groups.any(
+          (g) => g.any((p) => p['page'] == widget.pages[_selected]['page']),
+        )) {
+      // An unflagged landscape partner disappears when returning to portrait.
+      final number = widget.pages[_selected]['page'] as int;
+      final partner = number.isOdd ? number + 1 : number - 1;
+      _selected = widget.pages.indexWhere((p) => p['page'] == partner);
     }
     if (_spread != spread) {
       widget.bundle?.cancelPendingLoads();
@@ -1503,21 +1628,22 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
           : LoadedPageController(
               initialPage: math.max(0, index),
               onLoadError: (index, error) {
-                final number = spread ? index * 2 + 1 : index + 1;
-                _showLoadError(
-                  () => _controller.jumpToPage(
-                    _spread == true ? (number - 1) ~/ 2 : number - 1,
-                  ),
-                );
+                final number = groups[index].first['page'] as int;
+                _showLoadError(() => _controller.jumpToPage(_groupOf(number)));
               },
               prepare: (index) async {
                 final bundle = widget.bundle!;
-                final first = spread ? index * 2 + 1 : index + 1;
-                final shown = [first, if (spread && first < 604) first + 1];
+                final first = groups[index].first['page'] as int;
+                final shown = [for (final p in groups[index]) p['page'] as int];
                 if (shown.every((n) => bundle.pages[n - 1]['lines'] != null)) {
                   return;
                 }
-                final loaded = await bundle.loadNear(first);
+                final loaded = await bundle.loadNear(
+                  first,
+                  extraPages: _flaggedPages == null
+                      ? const []
+                      : _neighbourPages(groups, index),
+                );
                 if (mounted && loaded) {
                   _measureBundle();
                   _bundleRevision.value++;
@@ -1616,7 +1742,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                           // Keep physical swipes unchanged under the Arabic app locale.
                           textDirection: TextDirection.ltr,
                           child: PageView.builder(
-                            key: ValueKey(spread),
+                            key: ValueKey((spread, _pagingRevision)),
                             controller: _controller,
                             reverse: true,
                             physics: _dragging
@@ -1624,14 +1750,24 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                                 : widget.bundle == null
                                 ? const PageScrollPhysics()
                                 : LoadedPagePhysics(
-                                    first: () =>
-                                        (widget.bundle!.loadedNumbers.first -
-                                            1) ~/
-                                        (spread ? 2 : 1),
-                                    last: () =>
-                                        (widget.bundle!.loadedNumbers.last -
-                                            1) ~/
-                                        (spread ? 2 : 1),
+                                    first: () => groups.indexWhere(
+                                      (g) => g.every(
+                                        (p) =>
+                                            widget.bundle!.pages[(p['page']
+                                                    as int) -
+                                                1]['lines'] !=
+                                            null,
+                                      ),
+                                    ),
+                                    last: () => groups.lastIndexWhere(
+                                      (g) => g.every(
+                                        (p) =>
+                                            widget.bundle!.pages[(p['page']
+                                                    as int) -
+                                                1]['lines'] !=
+                                            null,
+                                      ),
+                                    ),
                                   ),
                             itemCount: groups.length,
                             onPageChanged: (index) {
@@ -1654,9 +1790,11 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                                   : -1;
                               _selected = kept >= 0
                                   ? kept
-                                  : spread
-                                  ? index * 2
-                                  : index;
+                                  : widget.pages.indexWhere(
+                                      (p) =>
+                                          p['page'] ==
+                                          groups[index].first['page'],
+                                    );
                               final highlight = _highlight.value;
                               if (highlight != null &&
                                   !groups[index].any(
@@ -1705,6 +1843,23 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                 _arrow('previous', screen, spread),
               ],
               if (_barsVisible) _topBar(),
+              if (_flaggedPages != null)
+                Positioned(
+                  top: _cutout.top + (_barsVisible ? 56 : 0),
+                  left: _cutout.left + 4,
+                  child: Material(
+                    color: _background,
+                    child: TextButton.icon(
+                      key: const ValueKey('exit-flagged'),
+                      onPressed: () => _goTo(pageTarget(_normalPage!)),
+                      icon: const Icon(Icons.close, size: 16),
+                      label: const Text(
+                        'صفحات الكلمات المعلّمة',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ),
+                ),
               if (_stripOpen)
                 Positioned.fill(
                   child: GestureDetector(
@@ -1744,7 +1899,9 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                 tooltip: 'القائمة',
                 icon: const Icon(Icons.more_vert),
                 onSelected: (item) {
-                  if (item == 'wird') {
+                  if (item == 'flagged') {
+                    unawaited(_openFlagged());
+                  } else if (item == 'wird') {
                     unawaited(_openWird());
                   } else if (item == 'search') {
                     unawaited(_openSearch());
@@ -1759,6 +1916,11 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                   }
                 },
                 itemBuilder: (context) => [
+                  if (_flaggedPages == null)
+                    const PopupMenuItem(
+                      value: 'flagged',
+                      child: Text('صفحات الكلمات المعلّمة'),
+                    ),
                   if (widget.wird != null || widget.store is SqliteRevealStore)
                     const PopupMenuItem(value: 'wird', child: Text('الورد')),
                   if (widget.index != null)

@@ -102,6 +102,11 @@ class DayLog {
       pages = List.unmodifiable(pages),
       portion = null,
       done = true;
+  DayLog.quick(this.date, List<int> pages, {this.at})
+    : kind = 'quick',
+      pages = List.unmodifiable(pages),
+      portion = null,
+      done = true;
   DayLog.hifz(this.date, this.portion)
     : at = null,
       kind = 'hifz',
@@ -148,8 +153,9 @@ class WirdStats {
     this.hifzPages,
     this.recentDays, {
     this.hifzThisWeek = 0,
+    this.quickThisWeek = 0,
   });
-  final int hifzThisWeek;
+  final int hifzThisWeek, quickThisWeek;
   final int thisWeek,
       weekStreak,
       pagesReviewed,
@@ -180,11 +186,21 @@ class WirdPlanner {
     ReviewPlan plan,
     List<DayLog> logs, {
     List<int> promoted = const [],
-  }) {
+  }) => _window(plan, logs, 'review', promoted);
+
+  ReviewPortion quick(ReviewPlan plan, List<DayLog> logs) =>
+      _window(plan, logs, 'quick', const []);
+
+  ReviewPortion _window(
+    ReviewPlan plan,
+    List<DayLog> logs,
+    String kind,
+    List<int> promoted,
+  ) {
     final pages = ({...rangePages(plan.ranges), ...promoted}).toList()..sort();
-    final read = _logs(logs).where(
-      (l) => l.kind == 'review' && l.pages.isNotEmpty && plan.afterStart(l),
-    );
+    final read = _logs(
+      logs,
+    ).where((l) => l.kind == kind && l.pages.isNotEmpty && plan.afterStart(l));
     final end = read.isEmpty ? 0 : read.last.pages.last;
     var start = read.isEmpty && plan.start != null
         ? pages.indexWhere((p) => p >= plan.start!)
@@ -390,6 +406,14 @@ class WirdPlanner {
       memorized.length,
       hifzPlan == null ? 0 : rangePages(hifzPlan.ranges).length,
       recentDays,
+      quickThisWeek: entries
+          .where(
+            (l) =>
+                l.kind == 'quick' &&
+                l.done &&
+                _week(DateTime.parse(l.date)) == current,
+          )
+          .length,
       hifzThisWeek: entries
           .where(
             (l) =>

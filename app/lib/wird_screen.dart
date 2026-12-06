@@ -56,14 +56,15 @@ class WirdScreen extends StatefulWidget {
 class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
   StreamSubscription<SyncChange>? _changes;
   Timer? _midnight;
-  ReviewPlan? _review;
+  ReviewPlan? _review, _quick;
   HifzPlan? _hifz;
   int _hifzDays = 5;
   List<DayLog> _logs = [];
   bool _loading = true, _busy = false, _extra = false;
   String? _error;
   int _revision = 0;
-  int? _reviewPosition;
+  int? _reviewPosition, _quickPosition;
+  List<int> _quickTarget = [];
   List<int> _reviewTarget = [], _recentTarget = [], _promotedPages = [];
   Portion? _todayPortion, _nextPortion;
   bool _canExtend = false;
@@ -124,7 +125,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
       final plans = await widget.repository.read(SyncKind.plan);
       final rows = await widget.repository.read(SyncKind.dayLog);
       if (!mounted || revision != _revision) return;
-      ReviewPlan? review;
+      ReviewPlan? review, quick;
       HifzPlan? hifz;
       var hifzDays = 5;
       for (final row in plans) {
@@ -134,8 +135,8 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
           for (final r in d['ranges'] as List)
             PageRange((r as List)[0] as int, r[1] as int),
         ];
-        if (row['kind'] == 'review') {
-          review = ReviewPlan(
+        if (row['kind'] == 'review' || row['kind'] == 'quick') {
+          final plan = ReviewPlan(
             ranges,
             d['amount'] as int,
             d['days'] as int,
@@ -143,6 +144,11 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
             startDate: d['startDate'] as String?,
             startAt: d['startAt'] as int?,
           );
+          if (row['kind'] == 'quick') {
+            quick = plan;
+          } else {
+            review = plan;
+          }
         } else if (row['kind'] == 'hifz') {
           hifz = HifzPlan(
             ranges,
@@ -159,6 +165,14 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
           case 'review':
             logs.add(
               DayLog.review(
+                date,
+                (d['pages'] as List).cast<int>(),
+                at: d['at'] as int?,
+              ),
+            );
+          case 'quick':
+            logs.add(
+              DayLog.quick(
                 date,
                 (d['pages'] as List).cast<int>(),
                 at: d['at'] as int?,
@@ -207,6 +221,20 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
       }
       setState(() {
         _loadedDate = date;
+        _quickTarget = quick == null
+            ? []
+            : planner
+                  .quick(
+                    quick,
+                    logs
+                        .where((l) => l.kind != 'quick' || l.date != date)
+                        .toList(),
+                  )
+                  .pages;
+        _quickPosition = quick == null
+            ? null
+            : planner.quick(quick, logs).pages.first;
+        _quick = quick;
         _reviewTarget = reviewTarget;
         _reviewPosition = reviewPosition;
         _promotedPages = promoted;
@@ -326,17 +354,23 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
     ),
   );
   String _weekCount(String kind, int target) {
-    final n = kind == 'review' ? _stats!.thisWeek : _stats!.hifzThisWeek;
+    final n = switch (kind) {
+      'review' => _stats!.thisWeek,
+      'quick' => _stats!.quickThisWeek,
+      _ => _stats!.hifzThisWeek,
+    };
     return 'هذا الأسبوع ${arabicDigits(n)}/${arabicDigits(target)}';
   }
 
-  Future<void> _logReview(List<int> target) async {
+  Future<void> _logReview(List<int> target, {String kind = 'review'}) async {
     final date = localDate(widget.now());
-    final plan = _review!;
-    final all = ({...rangePages(plan.ranges), ..._promotedPages}).toList()
-      ..sort();
+    final plan = kind == 'quick' ? _quick! : _review!;
+    final all = ({
+      ...rangePages(plan.ranges),
+      if (kind == 'review') ..._promotedPages,
+    }).toList()..sort();
     final start = target.first;
-    var input = arabicDigits((_today('review')?.pages ?? target).last);
+    var input = arabicDigits((_today(kind)?.pages ?? target).last);
     String? error;
     final pages = await showDialog<List<int>>(
       context: context,
@@ -348,7 +382,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
             content: TextFormField(
               initialValue: input,
               onChanged: (value) => input = value,
-              key: const ValueKey('review-end'),
+              key: ValueKey('$kind-end'),
               keyboardType: TextInputType.number,
               decoration: InputDecoration(
                 labelText: 'صفحة النهاية',
@@ -364,7 +398,11 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
                 onPressed: () {
                   final end = readNumber(input);
                   if (end == null || !all.contains(end)) {
-                    update(() => error = 'اختر صفحة من نطاق المراجعة');
+                    update(
+                      () => error = kind == 'quick'
+                          ? 'اختر صفحة من نطاق النظرة السريعة'
+                          : 'اختر صفحة من نطاق المراجعة',
+                    );
                     return;
                   }
                   final from = all.indexOf(start), to = all.indexOf(end);
@@ -386,7 +424,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
     );
     if (pages != null && mounted) {
       await _write(
-        () => widget.repository.save(SyncKind.dayLog, 'review', {
+        () => widget.repository.save(SyncKind.dayLog, kind, {
           'pages': pages,
           'at': widget.now().millisecondsSinceEpoch,
         }, date: date),
@@ -395,7 +433,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
   }
 
   Widget _todayTab() {
-    if (_review == null && _hifz == null) {
+    if (_review == null && _quick == null && _hifz == null) {
       return const Center(child: Text('أعدّ الخطة للبدء'));
     }
     final review = _reviewTarget;
@@ -413,6 +451,21 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
             TextButton(
               onPressed: _busy ? null : () => _logReview(review),
               child: const Text('تسجيل المراجعة'),
+            ),
+          ]),
+        if (_quick != null)
+          _card('نظرة سريعة', [
+            _references(
+              _today('quick')?.pages ?? _quickTarget,
+              'quick-reference',
+            ),
+            Text(_weekCount('quick', _quick!.daysPerWeek)),
+            if (_today('quick') != null) const Text('تم التسجيل ✓'),
+            TextButton(
+              onPressed: _busy
+                  ? null
+                  : () => _logReview(_quickTarget, kind: 'quick'),
+              child: const Text('تسجيل النظرة السريعة'),
             ),
           ]),
         if (_hifz != null) ...[
@@ -507,7 +560,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
       key: const ValueKey('stats-dashboard'),
       padding: const EdgeInsets.all(12),
       children: [
-        if (_review != null || _hifz != null)
+        if (_review != null || _quick != null || _hifz != null)
           Card(
             key: const ValueKey('stats-streak'),
             child: Padding(
@@ -526,6 +579,10 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
                       'مراجعة · ${_weekCount('review', _review?.daysPerWeek ?? 7)}',
                     ),
                   ],
+                  if (_quick != null)
+                    Text(
+                      'نظرة سريعة · ${_weekCount('quick', _quick!.daysPerWeek)}',
+                    ),
                   if (_hifz != null)
                     Text('حفظ · ${_weekCount('hifz', _hifzDays)}'),
                 ],
@@ -685,6 +742,34 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
                                 ),
                               ),
                               const SizedBox(height: 16),
+                              _PlanCard.review(
+                                key: ValueKey(
+                                  'quick-${jsonEncode([
+                                    if (_quick != null) [
+                                        for (final r in _quick!.ranges) [r.first, r.last],
+                                      ],
+                                    _quick?.pagesPerDay,
+                                    _quick?.daysPerWeek,
+                                    _quick?.start,
+                                    _quick?.startDate,
+                                    _quick?.startAt,
+                                  ])}',
+                                ),
+                                kind: 'quick',
+                                review: _quick,
+                                now: widget.now,
+                                currentPage: _quickPosition,
+                                quran: widget.quran,
+                                busy: _busy,
+                                save: (data) => _write(
+                                  () => widget.repository.save(
+                                    SyncKind.plan,
+                                    'quick',
+                                    data,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 16),
                               _PlanCard.hifz(
                                 key: ValueKey(
                                   jsonEncode([
@@ -726,6 +811,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
 class _PlanCard extends StatefulWidget {
   const _PlanCard.review({
     super.key,
+    this.kind = 'review',
     required this.review,
     required DateTime Function() this.now,
     required this.currentPage,
@@ -745,8 +831,10 @@ class _PlanCard extends StatefulWidget {
   }) : review = null,
        now = null,
        currentPage = null,
+       kind = 'hifz',
        isReview = false;
   final bool isReview;
+  final String kind;
   final ReviewPlan? review;
   final DateTime Function()? now;
   final int? currentPage;
@@ -768,10 +856,14 @@ class _PlanCardState extends State<_PlanCard> {
   late final TextEditingController _amount, _recent;
   late int _days;
   late HifzUnit _unit;
-  String get _kind => widget.isReview ? 'review' : 'hifz';
+  String get _kind => widget.kind;
   bool get _exists =>
       widget.isReview ? widget.review != null : widget.hifz != null;
-  String get _name => widget.isReview ? 'خطة المراجعة' : 'خطة الحفظ';
+  String get _name => _kind == 'quick'
+      ? 'خطة النظرة السريعة'
+      : widget.isReview
+      ? 'خطة المراجعة'
+      : 'خطة الحفظ';
 
   @override
   void initState() {
@@ -914,11 +1006,13 @@ class _PlanCardState extends State<_PlanCard> {
       );
 
   Widget _startField() => TextFormField(
-    key: const ValueKey('review-start'),
+    key: ValueKey('$_kind-start'),
     controller: _start,
     keyboardType: TextInputType.number,
     decoration: InputDecoration(
-      labelText: 'أبدأ المراجعة من صفحة (اختياري)',
+      labelText: _kind == 'quick'
+          ? 'أبدأ النظرة السريعة من صفحة (اختياري)'
+          : 'أبدأ المراجعة من صفحة (اختياري)',
       hintText: widget.currentPage == null
           ? null
           : 'الموضع الحالي ${arabicDigits(widget.currentPage!)}',
@@ -928,6 +1022,8 @@ class _PlanCardState extends State<_PlanCard> {
       final page = readNumber(value);
       return page != null && _ranges().any((r) => r[0] <= page && page <= r[1])
           ? null
+          : _kind == 'quick'
+          ? 'اختر صفحة من نطاق النظرة السريعة'
           : 'اختر صفحة من نطاق المراجعة';
     },
   );
@@ -1040,12 +1136,20 @@ class _PlanCardState extends State<_PlanCard> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                widget.isReview ? 'مراجعة' : 'حفظ جديد',
+                _kind == 'quick'
+                    ? 'نظرة سريعة'
+                    : widget.isReview
+                    ? 'مراجعة'
+                    : 'حفظ جديد',
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 8),
               Text(
-                widget.isReview ? 'نطاقات المراجعة' : 'نطاقات الحفظ',
+                _kind == 'quick'
+                    ? 'نطاقات النظرة السريعة'
+                    : widget.isReview
+                    ? 'نطاقات المراجعة'
+                    : 'نطاقات الحفظ',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               for (var i = 0; i < _rows.length; i++) _rangeRow(i),
@@ -1060,7 +1164,7 @@ class _PlanCardState extends State<_PlanCard> {
               ),
               if (widget.isReview) ...[
                 _startField(),
-                _number('review-amount', 'صفحات في اليوم', _amount, 1),
+                _number('$_kind-amount', 'صفحات في اليوم', _amount, 1),
               ] else ...[
                 _unitField(),
                 _number('hifz-window', 'نافذة المراجعة (صفحات)', _recent, 0),

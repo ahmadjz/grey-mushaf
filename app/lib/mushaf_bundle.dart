@@ -85,12 +85,16 @@ class MushafBundle {
     return page;
   }
 
-  Future<bool> loadNear(int number) async {
+  Future<bool> loadNear(
+    int number, {
+    Iterable<int> extraPages = const [],
+  }) async {
     final generation = ++_generation;
     final odd = number.isOdd ? number : number - 1;
-    final wanted = [
+    final wanted = <int>{
       for (var n = math.max(1, odd - 4); n <= math.min(604, odd + 5); n++) n,
-    ];
+      ...extraPages,
+    };
     if (loadedNumbers.length == wanted.length &&
         wanted.every((n) => pages[n - 1]['lines'] != null)) {
       return true;

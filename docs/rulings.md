@@ -578,3 +578,21 @@ Claude's defaults (2026-12-05): the arrow starts at 52 px on a phone and 72 px o
 chevron grows with it. "Last word" is the word before the page's closing ayah number; the number
 itself stays as saved. Dragging a reveal across an edge word while the setting is on records nothing
 for that word.
+
+## R139–R143 (2026-12-06, owner): a third plan, «نظرة سريعة» (quick look)
+
+139. **«نظرة سريعة» works like مراجعة:** a moving window over page ranges the owner sets (e.g. pages
+     10–30 today, 31–51 the next day), clean pages included, wrapping at the end of the ranges.
+140. **الخطة gets a third card like مراجعة:** range rows, pages per day, days per week (١–٧ chips),
+     an optional start page, and its own «حفظ» and «حذف».
+141. **اليوم shows a «نظرة سريعة» card** with a tappable page reference and a log button. It is hidden
+     when there is no quick-look plan (as R121/R125).
+142. **Its statistics stay separate.** Quick-look pages do not count in مراجعة pages, the review
+     streak or ختمات. It shows its own "نظرة سريعة · هذا الأسبوع x/N".
+143. **It syncs like the other plans and logs,** and older app versions must not break or lose data.
+
+Claude's defaults (2026-12-06): the card comes after مراجعة on اليوم, in الخطة and in الإحصائيات.
+Logging, correcting and «أبدأ من صفحة» behave as in مراجعة. Versions 1.0.1/1.0.2 skip quick-look
+records without harm (they show no quick-look card), so the update is optional, not required; the
+first sync after updating downloads plans and day logs once more so nothing an older version skipped
+is lost.

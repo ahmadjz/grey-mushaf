@@ -252,6 +252,7 @@ class PocketBaseApi {
   }
 }
 
+const _quickReplayed = 'plans_and_logs_replayed_for_quick';
 const _plansReplayedForRemovals = 'plans_replayed_for_removals';
 
 SyncRecord? parseRemote(SyncKind kind, Map item) {
@@ -443,6 +444,13 @@ class SyncEngine extends ChangeNotifier {
         await local.saveSyncValues({
           'cursor_${SyncKind.plan.name}': null,
           _plansReplayedForRemovals: '1',
+        });
+      }
+      if (local.syncValue(_quickReplayed) == null) {
+        await local.saveSyncValues({
+          'cursor_${SyncKind.plan.name}': null,
+          'cursor_${SyncKind.dayLog.name}': null,
+          _quickReplayed: '1',
         });
       }
       for (final kind in SyncKind.values) {

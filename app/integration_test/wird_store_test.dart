@@ -119,7 +119,7 @@ void main() {
     expect(store.state(wordKey('1:1:1')), (black: true, count: 1));
     await store.close();
     db = await openDatabase(old);
-    expect(await db.getVersion(), 5);
+    expect(await db.getVersion(), 6);
     for (final table in oldTables) {
       expect(await db.query(table), rows[table], reason: table);
     }

@@ -85,7 +85,9 @@ Future<void> _createWirdTables(DatabaseExecutor db) async {
     ('plan_actions', 'plans', false),
     ('day_log_actions', 'day_logs', true),
   ]) {
-    final kinds = daily ? "'review','hifz','recent'" : "'review','hifz'";
+    final kinds = daily
+        ? "'review','hifz','recent','quick'"
+        : "'review','hifz','quick'";
     await db.execute('''CREATE TABLE $actions (
       local_seq INTEGER PRIMARY KEY AUTOINCREMENT,
       action_uuid TEXT UNIQUE NOT NULL, device_id TEXT NOT NULL,
@@ -99,6 +101,37 @@ Future<void> _createWirdTables(DatabaseExecutor db) async {
       data TEXT NOT NULL,
       last_action_uuid TEXT NOT NULL REFERENCES $actions(action_uuid),
       PRIMARY KEY (${daily ? 'kind, date' : 'kind'}))''');
+  }
+}
+
+// Rebuild children before parents inside onUpgrade's transaction, with FKs on.
+Future<void> _upgradeWirdTables(DatabaseExecutor db) async {
+  const tables = ['plan_actions', 'plans', 'day_log_actions', 'day_logs'];
+  final sequences = await db.rawQuery(
+    "SELECT name, seq FROM sqlite_sequence WHERE name IN ('plan_actions','day_log_actions')",
+  );
+  for (final table in tables) {
+    await db.execute('CREATE TEMP TABLE backup_$table AS SELECT * FROM $table');
+  }
+  for (final table in [
+    'plans',
+    'day_logs',
+    'plan_actions',
+    'day_log_actions',
+  ]) {
+    await db.execute('DROP TABLE $table');
+  }
+  await _createWirdTables(db);
+  for (final table in tables) {
+    await db.execute('INSERT INTO $table SELECT * FROM backup_$table');
+    await db.execute('DROP TABLE backup_$table');
+  }
+  // AUTOINCREMENT may be above the largest surviving action after prior deletes.
+  for (final row in sequences) {
+    await db.rawUpdate('UPDATE sqlite_sequence SET seq = ? WHERE name = ?', [
+      row['seq'],
+      row['name'],
+    ]);
   }
 }
 
@@ -422,7 +455,7 @@ class SqliteRevealStore
   static Future<SqliteRevealStore> open({String? databasePath}) async {
     final db = await openDatabase(
       databasePath ?? path.join(await getDatabasesPath(), 'reveals.db'),
-      version: 5,
+      version: 6,
       onDowngrade: (db, oldVersion, newVersion) {
         throw StateError(
           'Database version $oldVersion is newer than supported version $newVersion. '
@@ -471,7 +504,11 @@ class SqliteRevealStore
         if (oldVersion < 2) await _createMarkTables(db);
         if (oldVersion < 3) await _createBookmarkTables(db);
         if (oldVersion < 4) await _createSyncTables(db);
-        if (oldVersion < 5) await _createWirdTables(db);
+        if (oldVersion < 5) {
+          await _createWirdTables(db);
+        } else if (oldVersion < 6) {
+          await _upgradeWirdTables(db);
+        }
       },
     );
     try {

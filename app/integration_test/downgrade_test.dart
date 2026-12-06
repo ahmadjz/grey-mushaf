@@ -29,7 +29,7 @@ void main() {
       'Downgrade proof identifiers: device=${store.deviceId}; action=${action.uuid}; word=${action.key}; metadata=device_id,identity_version',
     );
     final db = await openDatabase(filename);
-    await db.setVersion(6);
+    await db.setVersion(7);
     final beforeRows = <String, List<Map<String, Object?>>>{};
     for (final table in [
       'local_metadata',
@@ -67,13 +67,13 @@ void main() {
     }
     await inspect.close();
     final afterBytes = await File(filename).readAsBytes();
-    expect(version, 6);
+    expect(version, 7);
     expect(afterRows, beforeRows);
     expect(afterBytes, beforeBytes);
     expect(failure, isA<StateError>());
     expect(
       failure.toString(),
-      contains('Database version 6 is newer than supported version 5'),
+      contains('Database version 7 is newer than supported version 6'),
     );
   });
 }

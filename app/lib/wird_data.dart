@@ -27,7 +27,7 @@ bool validWird(String collection, Map<String, Object?> fields) {
     if (data.containsKey('removed')) {
       return data.length == 1 &&
           data['removed'] == true &&
-          (kind == 'review' || kind == 'hifz');
+          (kind == 'review' || kind == 'hifz' || kind == 'quick');
     }
     final ranges = data['ranges'];
     if (ranges is! List ||
@@ -43,7 +43,7 @@ bool validWird(String collection, Map<String, Object?> fields) {
       return false;
     }
     return switch (kind) {
-      'review' =>
+      'review' || 'quick' =>
         integer(data['amount'], 1, 604) &&
             integer(data['days'], 1, 7) &&
             start(data),
@@ -63,7 +63,7 @@ bool validWird(String collection, Map<String, Object?> fields) {
   if (collection != 'day_log_actions') return false;
   if (!date(fields['date'])) return false;
   return switch (kind) {
-    'review' =>
+    'review' || 'quick' =>
       data['pages'] is List &&
           (data['pages'] as List).isNotEmpty &&
           (data['pages'] as List).every(page) &&

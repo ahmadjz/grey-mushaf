@@ -596,3 +596,18 @@ Logging, correcting and «أبدأ من صفحة» behave as in مراجعة. Ve
 records without harm (they show no quick-look card), so the update is optional, not required; the
 first sync after updating downloads plans and day logs once more so nothing an older version skipped
 is lost.
+
+## R144–R147 (2026-12-06, owner): «صفحات الكلمات المعلّمة» (flagged pages) reading mode
+
+144. **Opened from the ⋮ menu, it shows only pages with at least one flagged word:** a black
+     (revealed) word, or a word with any line or shape mark. Whole Quran.
+145. **Pages flip left/right exactly like the normal reader** (no vertical feed): full real pages with
+     their real page numbers.
+146. **Two-page (landscape) mode keeps the real mushaf pairs:** if only one page of a pair has a
+     flagged word, its partner page shows beside it too.
+147. **A small label shows you are in this mode,** with a way back to the normal reader.
+
+Claude's defaults (2026-12-06): the page list is fixed when the mode opens (un-revealing a word does
+not make its page vanish mid-session) and refreshes the next time it opens; tapping and marking work
+as usual; the first/last-word display (R136) does not count as flagged; with no flagged pages it shows
+a short Arabic message; leaving returns to the page you were on before.

@@ -611,3 +611,12 @@ Claude's defaults (2026-12-06): the page list is fixed when the mode opens (un-r
 not make its page vanish mid-session) and refreshes the next time it opens; tapping and marking work
 as usual; the first/last-word display (R136) does not count as flagged; with no flagged pages it shows
 a short Arabic message; leaving returns to the page you were on before.
+
+## R148–R150 (2026-12-06, owner): flagged pages mode details
+
+148. **It opens at the first flagged page from where you are,** wrapping to the start of the Quran
+     when none comes after.
+149. **Search, jump, surah/juz, bookmark or a wird page link closes the mode** and opens the normal
+     reader at that page.
+150. **If the app closes during the mode,** it reopens in the normal reader at the page you were on
+     before entering it.

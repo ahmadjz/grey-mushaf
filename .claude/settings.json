@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "additionalDirectories": [
+      "/home/ahmadjz/Documents/vps-infra/build-release"
+    ],
+    "allow": [
+      "Edit(/.claude/skills/quran-quick/**)"
+    ]
+  }
+}

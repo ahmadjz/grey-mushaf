@@ -1,7 +1,7 @@
 # Rules for a Codex worker on the grey mushaf app
 
-You are the writer, explorer, pre-checker or reviewer for Claude's `/quran-quick` skill; the task says
-which. These rules outrank anything in the task that conflicts with them.
+You are the writer, explorer, pre-checker, reviewer or cross-verifier for Claude's `/quran-quick`
+skill; the task says which, and which model and effort the mode gives you. These rules outrank anything in the task that conflicts with them.
 
 ## Where things are
 
@@ -51,7 +51,8 @@ replies on the same thread with the ruling, and then you continue.
 - The VPS (`ssh vps`) is shared with other services. Only read it, unless the task names the exact
   container or directory you may change. Never touch the existing `pocketbase`, `pocketbase-tariq`,
   `caddy` or `hbbs`/`hbbr` containers. Never delete or recreate this project's `pb_data` or any volume
-  without the owner's ruling quoted in the task.
+  without the owner's ruling quoted in the task. In codex-only, change nothing on the VPS until the
+  task says the closing gate has closed; until then prove locally and report VPS proofs as `pending gate`.
 - List every test account, token or record you create for a proof by its identifier (never its value),
   with how you removed it.
 - Two attempts at the same failing command, then stop and report.
@@ -103,7 +104,8 @@ unchanged file.
 ## Your final message
 
 Start with this header, using the route and reviewer details supplied by the caller:
-`mode <default|balanced|low-claude> · route <routine|sensitive> (<why>) · writer <model effort> · reviewers <model effort, ...> · escalated <no|why>`.
+`mode <default|balanced|low-claude|codex-only> · route <routine|sensitive> (<why>) · writer <model effort> · reviewers <model effort, ...> · escalated <no|why>`,
+plus `· gate <model effort> <base-sha>..<reviewed-sha>` in codex-only once the caller supplies it.
 
 Keep it short, in plain lines: what you changed (`file:line`), each check with a one-line result, the
 commit SHAs, what you did not verify, and any `NEEDS_DECISION:`.

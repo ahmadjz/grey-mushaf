@@ -45,15 +45,25 @@ python3 -c 'import json,sys; v=sys.argv[2]; sys.exit(0 if any(r["version"]==v fo
 echo "apk      $(basename "$apk") · $version (code ${BASH_REMATCH[2]}) · $(( $(stat -c %s "$apk") / 1048576 )) MB · signer ok"
 if $dry_run; then echo "dry run  checks passed, nothing uploaded"; exit 0; fi
 
-ssh vps "mkdir -p $REMOTE_DIR"
-for attempt in $(seq 1 "$UPLOAD_ATTEMPTS"); do
-  rsync --partial --append-verify --timeout=60 --progress "$apk" "vps:$REMOTE_DIR/mushaf-$version.apk" && break
-  [ "$attempt" -lt "$UPLOAD_ATTEMPTS" ] || { echo "upload failed $UPLOAD_ATTEMPTS times; rerun to resume from the bytes already sent" >&2; exit 1; }
-  echo "upload interrupted (attempt $attempt), resuming in 10 s" >&2
-  sleep 10
-done
-rsync "$changelog" "vps:$REMOTE_DIR/changelog.json"
-ssh vps bash -s -- "$version" "$REMOTE_DIR" "$min" <<'REMOTE'
+if [ -n "${PUBLISH_ON_SERVER:-}" ]; then
+  work=$(mktemp -d)
+  trap 'rm -f "$changelog"; rm -rf "$work"' EXIT
+  cp "$apk" "$work/mushaf-$version.apk"
+  cp "$changelog" "$work/changelog.json"
+  on_server() { bash -s -- "$@"; }
+else
+  work=$REMOTE_DIR
+  ssh vps "mkdir -p $REMOTE_DIR"
+  for attempt in $(seq 1 "$UPLOAD_ATTEMPTS"); do
+    rsync --partial --append-verify --timeout=60 --progress "$apk" "vps:$REMOTE_DIR/mushaf-$version.apk" && break
+    [ "$attempt" -lt "$UPLOAD_ATTEMPTS" ] || { echo "upload failed $UPLOAD_ATTEMPTS times; rerun to resume from the bytes already sent" >&2; exit 1; }
+    echo "upload interrupted (attempt $attempt), resuming in 10 s" >&2
+    sleep 10
+  done
+  rsync "$changelog" "vps:$REMOTE_DIR/changelog.json"
+  on_server() { ssh vps bash -s -- "$@"; }
+fi
+on_server "$version" "$work" "$min" <<'REMOTE'
 set -euo pipefail
 umask 077
 version=$1 dir=$2 min=${3:-}

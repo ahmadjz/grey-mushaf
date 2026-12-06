@@ -1,14 +1,15 @@
 ---
 name: quran-quick
-description: "Deliver one feature or fix for the grey mushaf app (Flutter app, PocketBase sync on the VPS, PDF export). Claude investigates, asks the owner's rulings and checks the work. Three modes per references/modes.md: default (Opus writes, Fable + Sol review), --balanced (Sol writes routine), --low-claude (Sol investigates and writes, Claude rules). --writer sonnet selects Sonnet high. Claude commits the docs and pushes. Use for \"build X\", \"fix Y\", \"next phase\", or /quran-quick."
+description: "Deliver one feature or fix for the grey mushaf app (Flutter app, PocketBase sync on the VPS, PDF export). Claude investigates, asks the owner's rulings and checks the work. Four modes per references/modes.md: default (Opus writes, Fable + Sol review), --balanced (Sol writes routine), --low-claude (Sol investigates and writes, Claude rules), --codex-only (Sol high writes, Astra + Sol review, one Claude closing gate). --writer sonnet selects Sonnet high. Claude commits the docs and pushes. Use for \"build X\", \"fix Y\", \"next phase\", or /quran-quick."
 user-invocable: true
-argument-hint: "[what to build or fix | path to a docs/runs/*-run-log.md to resume] [--balanced] [--low-claude] [--writer sonnet|sol]"
+argument-hint: "[what to build or fix | path to a docs/runs/*-run-log.md to resume] [--balanced] [--low-claude] [--codex-only] [--writer sonnet|sol]"
 ---
 
 # /quran-quick: Claude rules and checks, the mode picks who writes
 
-`references/modes.md` is the source of truth for who does each step and at what effort. Three modes
-share one policy (Setup), gates and report.
+`references/modes.md` is the source of truth for who does each step and at what effort. Four modes
+share one policy (Setup), gates and report. Parse `--default | --balanced | --low-claude | --codex-only`
+(and `--writer sonnet|sol`) from the arguments; the run log records the mode.
 
 - **Default (no flag).** The Opus medium session investigates, plans, writes and proves; a fresh Sol
   medium thread pre-checks the plan; Fable medium + a fresh Sol medium thread review.
@@ -17,6 +18,10 @@ share one policy (Setup), gates and report.
 - **`--low-claude`.** "I don't have many Claude tokens" or "let codex do it" means this mode. The
   selected writer does the reading, planning, code, test runs and build output; Claude keeps the owner's
   rulings, a light check and the finish. Dual exploration applies here, never in the other modes.
+- **`--codex-only`.** "Codex quota resets soon" means this mode. Sol high investigates, writes and
+  proves on its own thread; Astra medium pre-checks; Astra medium + a second Sol medium thread review
+  and cross-verify each other; Claude asks the rulings and runs one closing gate before the push
+  (`references/modes.md` "codex-only: the exceptions and the gate").
 
 Steps below say where the modes differ. Claude applies the routing and review gates in every mode,
 never Codex. A check the writer reports `not run` stays `not run`.
@@ -26,24 +31,27 @@ never Codex. A check the writer reports `not run` stays `not run`.
 - Writer, pre-check and reviewers resolve per mode and route from the roles table in
   `references/modes.md`; record them in the run log at Step 1. Opus is never above medium; Fable is
   medium and a review finder only; never xhigh or max.
-- Sol writer (balanced routine, low-claude, `--writer sol`): Codex `gpt-6.1-sol`, medium on every route.
-  `--writer sonnet` selects Claude Sonnet high as writer, using `Agent` with `model: sonnet`
+- Sol writer (balanced routine, low-claude, `--writer sol`): Codex `gpt-6.1-sol`, medium on every route;
+  in codex-only, high on every route.
+  `--writer sonnet` (not codex-only, which ignores it and says so in the report) selects Claude Sonnet high as writer, using `Agent` with `model: sonnet`
   and a prompt to think hard, or the session itself when it runs on Sonnet at high effort.
-  In low-claude Opus writes no feature code; it may make a trivial patch of 5 lines or fewer.
-- At least one reviewer is always the other vendor. Sonnet high uses `Agent` with `model: sonnet`
+  In low-claude and codex-only Opus writes no feature code; it may make a trivial patch of 5 lines or fewer.
+- At least one reviewer is always the other vendor (codex-only: from the closing gate on). Sonnet high uses `Agent` with `model: sonnet`
   and a prompt to "think hard". Fable medium uses `Agent` with `subagent_type: code-reviewer`,
   `model: fable`, `run_in_background: true`. A Sol reviewer or pre-check is Codex Sol medium in a
   fresh thread for this ask, never the writer's or an exploration thread. Reuse that reviewer
-  thread for the same ask's second review. Sensitive work then gets the full Opus medium check
-  (the session itself) in every mode.
+  thread for the same ask's second review. An Astra reviewer or pre-check (codex-only) follows the
+  same fresh-per-ask rule. Sensitive work then gets the full Opus medium check (the session itself)
+  in every mode; in codex-only that check is the closing gate.
 - Sensitive: PocketBase auth/login/accounts or access rules, deleting or migrating synced user data
   or local SQLite storage schemas, durable reveal persistence, release signing/keystores/store
   publishing, secrets/API keys. Sync work that can lose or overwrite reveals is sensitive.
   When in doubt, sensitive. Record the route and why before choosing effort.
-- Every Codex call goes through `mcp__codex-bridge__codex` with `model: "gpt-6.1-sol"`,
-  `sandbox: "danger-full-access"`, `approval-policy: "never"` and `cwd: /home/ahmadjz/Documents/Quran`.
-  Use `config: {"model_reasoning_effort": "medium"}` for every Sol call, including sensitive routes.
-  Never use high or xhigh.
+- Every Codex call goes through `mcp__codex-bridge__codex` with `model: "gpt-6.1-sol"` (Astra in
+  codex-only: `gpt-6-astra`, never `gpt-6.1-astra`), `sandbox: "danger-full-access"`,
+  `approval-policy: "never"` and `cwd: /home/ahmadjz/Documents/Quran`.
+  Use `config: {"model_reasoning_effort": "medium"}` for every Sol and Astra call, including sensitive
+  routes. High only for the codex-only Sol writer; never xhigh or ultra.
 - The first call of every NEW thread sets `developer-instructions` to the contents of
   `.claude/codex-worker-rules.md`, passed once, not an instruction to read the file. Replies use
   `mcp__codex-bridge__codex-reply` and never repeat those rules. Pass the relevant step text or
@@ -51,14 +59,16 @@ never Codex. A check the writer reports `not run` stays `not run`.
   told to follow stay readable.
 - If codex-bridge is not connected or a Codex call fails on quota, stop and tell the owner. Never
   substitute `codex exec`, an unselected Claude writer or another mode. Every mode's Codex review
-  or pre-check still requires the bridge.
+  or pre-check still requires the bridge. In codex-only that holds at every step: no Sonnet or Opus
+  fallback.
 - **Reuse threads, never re-explore** (2026-10-22: fresh high-effort threads used up the ChatGPT Pro
 weekly limit in a day). `~/.codex-threads/quran.md` is the registry
-(`| role | model · effort | threadId | opened | last used |`). Before a NEW call, read it. For the
+(`| role | model · effort | threadId | opened | last used |`; codex-only adds `writer-sol-high` and
+`reviewer-astra`). Before a NEW call, read it. For the
 same role/model/effort, `codex-reply` on the existing thread, starting the prompt with "New ask:",
 across asks and sessions (the bridge resumes old threads). Open a NEW thread only when the role
 has none, the model or effort changes, independence requires it (a reviewer never runs in the
-writer's thread; a Sol reviewer or pre-check starts fresh for each ask), or rotation requires it.
+writer's thread; a Sol or Astra reviewer or pre-check starts fresh for each ask), or rotation requires it.
 Before EVERY reply run `python3 .claude/skills/quran-quick/scripts/codex_usage.py <threadId>`.
 `SOFT` (context >= 120k) means rotate at the next phase boundary; `FULL` (context >= 160k,
 compacted or not found) means rotate now. At SOFT do not start the next phase on the old thread.
@@ -75,7 +85,7 @@ modules. Reuse the selected Sonnet writer's session/Agent context for implementa
 asked, writer/reviewer session or thread ids, the evidence lines, the findings with their outcomes, and the pushed sha. Mark
 each step `done`, and write the **next action** after each step. To resume, run the skill with the log
 path and reconcile it with `git status` and `git log` before doing anything; the logged mode holds
-unless a flag overrides it.
+unless a flag overrides it, and the logged `base` sha never changes.
 
 ## Dual exploration trial (`--low-claude` only)
 
@@ -137,8 +147,8 @@ proofs, not run items and next action; resume in another turn under the thread r
 1. **Investigate.**
    **Default and `--balanced`:** Claude traces the code itself (`rg -l`, then line ranges, never whole large files), writes
    the block below with `file:line`, and sends only the open decisions on to Step 2.
-   **`--low-claude`:** apply **Dual exploration trial** when its triggers hold. After reconciliation (dual) or
-   directly (single), ask the SAME selected writer (registry thread for Sol, else NEW) for the
+   **`--low-claude` and `--codex-only`:** low-claude applies **Dual exploration trial** when its
+   triggers hold; codex-only never does. After reconciliation (dual) or directly (single), ask the SAME selected writer (registry thread for Sol, else NEW) for the
    following block. Give the writer the ask and the relevant rulings. Ask it for the cause or
    design with `file:line`, plus four lists: open decisions, wrong premises, gaps, and risks. Ask for no
    code yet. Claude verifies each item at its cited line and creates the run log with this block:
@@ -159,12 +169,18 @@ proofs, not run items and next action; resume in another turn under the thread r
    **`--low-claude`:** reply on the selected writer context
    (`codex-reply` for Sol) with the rulings, asking only whether anything is still open. Handle the answer as in Step 2. There is no third pass: anything still open after this
    goes to the owner as a blocker.
+   **`--codex-only`:** blind pre-check of Sol's plan on a fresh Astra medium thread (`reviewer-astra`,
+   "report only"). Claude relays the items to the writer thread unverified; any item that needs the
+   owner goes to Step 2. An item the writer rejects is logged as disputed for the closing gate, never
+   dropped.
 4. **Implement (writer context).** The selected writer (the Opus session itself when it writes) follows `.claude/codex-worker-rules.md`: failing test first,
    then the gates and the live proof that rule file names, then one local commit per coherent change.
    Sync work also proves going offline, restarting the app, reconnecting and seeing both devices
    agree. Export work also checks page count and line breaks on sample pages.
    It returns one evidence line per check, `base..head`, and anything `not run`. Claude copies them
    into the run log and never fills a `not run` from the writer's prose.
+   **`--codex-only`:** no VPS change before the closing gate, even when the task names it; proofs
+   that need it are `pending gate` (Step 8).
 5. **Review (reviewers per the modes table; default runs Fable medium + fresh Sol medium in parallel).**
    Never the writer's thread/context or an exploration context. The brief is `base..head`, the
    rulings touched, the must-check list from Step 1, the affected-code reading rule from Setup, and
@@ -180,12 +196,17 @@ proofs, not run items and next action; resume in another turn under the thread r
      surviving an app restart and then a sync, a drag across a line break, a spread with pages 1|2.
    - Prove a claimed race or sync-conflict fix with fault injection that pauses the other side at
      the bad moment, never with sleeps or a single passing run.
+
+   **`--codex-only`:** Astra medium and a fresh Sol medium reviewer thread run in parallel, then
+   cross-verify: `codex-reply` sends each the other's findings to keep or reject at the cited lines.
 6. **Claude checks.** Default and balanced walk every caller of each changed shared piece and re-runs the one test
    that proves the main ruling; `--low-claude` spot-checks one evidence line that matters. Read `git diff --stat base..head`, then the diff. For each finding, read the cited
    lines and about 15 around them, then keep it or drop it with one line why. Treat "no findings" with
    no checks run as unreviewed and send it back once. Look at the bounded proof screenshot(s)
    the writer produced. Never act on a Fable finding unread. For sensitive work, Opus medium then does a full check of the change, rulings,
    callers, tests and live evidence, beyond the cross-vendor findings.
+   **`--codex-only`:** Claude skips this step. Agreed findings go to Step 7 unverified; findings the
+   verifier rejected are logged as disputed for the closing gate, never dropped.
 7. **Fix (writer context).** Send the kept CRITICAL, HIGH and MEDIUM findings back to the
    original writer context first (`codex-reply` for Sol, the session itself for Opus). The selected writer fixes them test
    first, re-runs the gates and the live proof they touched, and adds new commits. Claude reads the fix
@@ -193,20 +214,32 @@ proofs, not run items and next action; resume in another turn under the thread r
    CRITICAL or HIGH, when a fix touched sync, auth, a migration, reveal persistence or the export, or
    when more than four findings were fixed. Sensitive fixes receive a full Opus medium check after that review. There is no third round. A confirmed CRITICAL, HIGH or
    MEDIUM still open blocks the push.
+   **`--codex-only`:** the writer is the Sol high thread; Claude does not read the fix diff (the gate
+   does); a second review is cross-verified like the first.
 8. **Exit check, push, close.** Give every proof listed in the Step 1 block its evidence line, or
    write `not observed` and why. An unmet proof means the feature is pushed but **not done**, and the
-   report says so. Close the run log (next action, findings), commit it with `git add <log>`, then
-   `git push` on the current branch (`main` is fine for this solo repo). Never force. Update the
+   report says so. **`--codex-only`:** run the closing gate now, before the log commit and the push,
+   per `references/modes.md`: scope `base..HEAD` + uncommitted and untracked files the run created +
+   the run log; record `gate <model effort> <base>..<reviewed-sha>`, `dirty <digest>` + untracked list
+   when it read uncommitted work, and each disputed finding's outcome in the log. Then any VPS change
+   and its `pending gate` proofs (modes.md), still before the push. Close the run log (next action, findings), commit it with `git add <log>`, then
+   `git push` on the current branch (`main` is fine for this solo repo). Never force. A release, only
+   when the owner asks for one, builds on the VPS so nothing large leaves the laptop: commit the
+   `app/pubspec.yaml` bump and its `CHANGELOG.md` section, then `scripts/release_vps.sh --dry-run`,
+   `scripts/release_vps.sh [--min x.y.z]` (APK) and `scripts/release_vps.sh web` (web). Each pushes and
+   prints result lines; `ssh vps build-release last` shows a run whose connection dropped. Fallback when
+   the VPS build is down: laptop build, `scripts/publish_apk.sh` and `scripts/deploy_web.sh`. Update the
    project memory and report:
 
 ```
-mode <default|balanced|low-claude> · route <routine|sensitive> (<why>) · writer <model effort> · reviewers <model effort, ...> · escalated <no|why>
+mode <default|balanced|low-claude|codex-only> · route <routine|sensitive> (<why>) · writer <model effort> · reviewers <model effort, ...> · escalated <no|why> [· gate <model effort> <base>..<reviewed-sha>]
 {slug} · {one line}
   rulings   N new (R12–R14), M Claude defaults
   sessions  writer {model effort, thread/session} · reviewer {model effort, thread/session}
   gate      flutter analyze ok · flutter test 42 passed · pytest 6 passed
   live      emulator Pixel 7: long-press reveal seen (docs/runs/shots/…png); not observed: Boox
   review    r1 0/1/2 (C/H/M) → 3 fixed · r2 not needed
+  disputed  codex-only: 2 → gate kept 1 (fixed), dropped 1
   pushed    main a1b2c3d
 ```
 

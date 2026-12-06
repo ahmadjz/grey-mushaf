@@ -328,6 +328,31 @@ void main() {
     );
   });
 
+  for (final landscape in [false, true]) {
+    testWidgets('flagged label reserves page space landscape=$landscape', (
+      t,
+    ) async {
+      await open(t, page: 300);
+      mark(300);
+      if (landscape) {
+        t.view.physicalSize = const Size(914, 411);
+        await settleFlagged(t);
+      }
+      await enter(t);
+      for (final bars in [true, false, true]) {
+        if (find.byKey(const ValueKey('top-bar')).evaluate().isNotEmpty !=
+            bars) {
+          await t.tapAt(const Offset(3, 350));
+          await t.pumpAndSettle();
+        }
+        final label = t.getRect(find.byKey(const ValueKey('exit-flagged')));
+        final page = t.getRect(find.byKey(const ValueKey('page-300')));
+        expect(label.overlaps(page), isFalse);
+        expect(label.bottom, lessThanOrEqualTo(page.top));
+      }
+    });
+  }
+
   for (final page in [1, 604]) {
     testWidgets('landscape edge flag $page keeps its real pair', (t) async {
       await open(t);

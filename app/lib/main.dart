@@ -1679,6 +1679,9 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     _groupCount = groups.length;
     _groups = groups;
     final screen = MediaQuery.sizeOf(context);
+    final flaggedTop = _barsVisible
+        ? math.max(_statusTop, _cutout.top) + 56
+        : _cutout.top;
     return Theme(
       data: _theme,
       child: Focus(
@@ -1691,7 +1694,9 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
             fit: StackFit.expand,
             children: [
               Padding(
-                padding: _cutout,
+                padding: _flaggedPages == null
+                    ? _cutout
+                    : _cutout.copyWith(top: flaggedTop + 32),
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final pageWidth = constraints.maxWidth / (spread ? 2 : 1);
@@ -1857,17 +1862,25 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
               if (_barsVisible) _topBar(),
               if (_flaggedPages != null)
                 Positioned(
-                  top: _cutout.top + (_barsVisible ? 56 : 0),
+                  top: flaggedTop,
                   left: _cutout.left + 4,
                   child: Material(
                     color: _background,
-                    child: TextButton.icon(
-                      key: const ValueKey('exit-flagged'),
-                      onPressed: () => _goTo(pageTarget(_normalPage!)),
-                      icon: const Icon(Icons.close, size: 16),
-                      label: const Text(
-                        'صفحات الكلمات المعلّمة',
-                        style: TextStyle(fontSize: 12),
+                    child: SizedBox(
+                      height: 32,
+                      child: TextButton.icon(
+                        key: const ValueKey('exit-flagged'),
+                        style: TextButton.styleFrom(
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: () => _goTo(pageTarget(_normalPage!)),
+                        icon: const Icon(Icons.close, size: 16),
+                        label: const Text(
+                          'صفحات الكلمات المعلّمة',
+                          style: TextStyle(fontSize: 12),
+                        ),
                       ),
                     ),
                   ),

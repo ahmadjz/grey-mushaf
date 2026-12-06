@@ -14,6 +14,8 @@ import 'package:integration_test/integration_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:sqflite/sqflite.dart';
 
+import '../test/word_target.dart';
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   const phase = String.fromEnvironment('FLAGGED_PHASE', defaultValue: 'read');
@@ -99,8 +101,29 @@ void main() {
       await next(300);
       expect(find.byKey(const ValueKey('exit-flagged')), findsOneWidget);
       expect(find.text('صفحات الكلمات المعلّمة'), findsOneWidget);
+      final marked = WordTarget(40587).resolve(t);
+      expect(marked.word.location, '18:54:1');
+      expect(
+        marked.model.store.marks(wordKey(marked.word.location)).shape?.style,
+        MarkStyle.circle,
+      );
+      final wordRect = marked.model.globalRect(marked.word.box);
+      final pageRect = t.getRect(find.byKey(const ValueKey('page-300')));
+      final labelRect = t.getRect(find.byKey(const ValueKey('exit-flagged')));
+      expect(pageRect.contains(wordRect.topLeft), isTrue);
+      expect(pageRect.contains(wordRect.bottomRight), isTrue);
+      expect(labelRect.overlaps(pageRect), isFalse);
+      expect(labelRect.overlaps(wordRect), isFalse);
+      assertions.add(
+        'visible word 40587 / 18:54:1 has red circle; label is outside page and word',
+      );
       if (phase == 'write') {
-        debugPrint('FLAGGED_SHOT_READY page=300 label+exit');
+        debugPrint(
+          'FLAGGED_SHOT_READY page=300 label+exit word=40587 red-circle',
+        );
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(seconds: 2)),
+        );
         await next(604);
         assertions.add('mode remains active for separate-process resume check');
       } else {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -6,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:greymushaf/loaded_page_controller.dart';
 import 'package:greymushaf/main.dart';
 import 'package:greymushaf/mushaf_bundle.dart';
+import 'package:greymushaf/mushaf_index.dart';
 import 'package:greymushaf/quran_index.dart';
 import 'package:greymushaf/reveal_store.dart';
 import 'package:greymushaf/wird_planner.dart';
@@ -13,6 +15,7 @@ import 'package:greymushaf/word_marks.dart';
 
 import 'black_white_test.dart' show BlackWhiteSettings;
 import 'memory_reveal_store.dart';
+import 'marks_test.dart' show MemoryToolbar;
 import 'navigation_test.dart' show MemoryNavigation;
 import 'wird_screen_test.dart' show MemoryWird;
 import 'word_target.dart';
@@ -53,6 +56,40 @@ Future<void> readerMenu(WidgetTester t, String label) async {
   await settleFlagged(t);
 }
 
+class HeldPageAssets extends CachingAssetBundle {
+  String? held;
+  final release = Completer<void>();
+
+  @override
+  Future<ByteData> load(String key) async {
+    if (key == held) await release.future;
+    return rootBundle.load(key);
+  }
+}
+
+class HeldFlagStore extends MemoryRevealStore {
+  HeldFlagStore(this.fail);
+  final bool fail;
+  final release = Completer<void>();
+
+  Future<void> wait() async {
+    if (fail) throw StateError('injected save failure');
+    await release.future;
+  }
+
+  @override
+  Future<void> save(WordAction action) async {
+    await wait();
+    await super.save(action);
+  }
+
+  @override
+  Future<void> saveMark(MarkAction action) async {
+    await wait();
+    await super.saveMark(action);
+  }
+}
+
 void main() {
   late QuranWords quran;
   late QuranIndex index;
@@ -82,22 +119,53 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
   }
 
-  Future<void> open(WidgetTester t, {int page = 1, bool edges = false}) async {
+  void header(WidgetTester t, int page) {
+    final place = index.place(page);
+    final bar = find.byKey(const ValueKey('top-bar'));
+    expect(
+      find.descendant(
+        of: bar,
+        matching: find.text(surahNames[place.surah - 1]),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: bar,
+        matching: find.text(
+          'صفحة ${arabicDigits(page)}، جزء ${arabicDigits(place.juz)}',
+        ),
+      ),
+      findsOneWidget,
+    );
+  }
+
+  Future<void> open(
+    WidgetTester t, {
+    int page = 1,
+    bool edges = false,
+    MemoryRevealStore? memory,
+    ToolbarPrefs? tools,
+    AssetBundle? assets,
+  }) async {
     t.view.physicalSize = const Size(411, 914);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
-    store = MemoryRevealStore();
+    store = memory ?? MemoryRevealStore();
     navigation = MemoryNavigation(lastPage: page);
     wird = MemoryWird();
     addTearDown(wird.changes.close);
-    bundle = (await t.runAsync(() => MushafBundle.open(near: page)))!;
+    bundle = (await t.runAsync(
+      () => MushafBundle.open(near: page, assets: assets),
+    ))!;
     await t.pumpWidget(
       MaterialApp(
         home: Reader(
           pages: bundle.pages,
           bundle: bundle,
           store: store,
+          toolbarSettings: tools == null ? null : MemoryToolbar(tools),
           navigation: navigation,
           settings: BlackWhiteSettings()..pageEdges = edges,
           index: index,
@@ -260,6 +328,78 @@ void main() {
     );
   });
 
+  for (final page in [1, 604]) {
+    testWidgets('landscape edge flag $page keeps its real pair', (t) async {
+      await open(t);
+      reveal(page);
+      t.view.physicalSize = const Size(914, 411);
+      await settleFlagged(t);
+      await enter(t);
+      shown(page == 1 ? 1 : 603);
+      shown(page == 1 ? 2 : 604);
+      expect(
+        t
+            .widget<PageView>(find.byType(PageView))
+            .childrenDelegate
+            .estimatedChildCount,
+        1,
+      );
+    });
+  }
+
+  for (final fail in [false, true]) {
+    for (final marksOnly in [false, true]) {
+      testWidgets(
+        'opening includes projected flag failed=$fail marks=$marksOnly',
+        (t) async {
+          final memory = HeldFlagStore(fail);
+          addTearDown(() {
+            if (!memory.release.isCompleted) memory.release.complete();
+          });
+          await open(
+            t,
+            page: 22,
+            memory: memory,
+            tools: marksOnly
+                ? const ToolbarPrefs(tools: [MarkTool.singleLine])
+                : null,
+          );
+          final word =
+              ((bundle.pages[21]['lines'] as List)
+                          .expand((l) => l['words'] as List)
+                          .first
+                      as Map)['id']
+                  as int;
+          await longPressTarget(t, WordTarget(word));
+          await t.pumpAndSettle();
+          expect(store.state(key(22)).black, isFalse);
+          expect(store.marks(key(22)).isEmpty, isTrue);
+          await enter(t);
+          expect(find.byKey(const ValueKey('exit-flagged')), findsOneWidget);
+          shown(22);
+        },
+      );
+    }
+  }
+
+  testWidgets('exit reloads the dropped entry before showing its header', (
+    t,
+  ) async {
+    final assets = HeldPageAssets();
+    await open(t, page: 22, assets: assets);
+    reveal(50);
+    await enter(t);
+    expect(bundle.loadedNumbers, isNot(contains(22)));
+    assets.held = 'assets/mushaf/22.json';
+    await t.tap(find.byKey(const ValueKey('exit-flagged')));
+    await t.pump();
+    await t.pump();
+    assets.release.complete();
+    await settleFlagged(t);
+    shown(22);
+    header(t, 22);
+  });
+
   for (final entry in [50, 51, 500]) {
     testWidgets('R148 starts at/after entry $entry and wraps', (t) async {
       await open(t, page: entry);
@@ -274,7 +414,8 @@ void main() {
 
   for (final route in ['jump', 'search', 'surah', 'juz', 'bookmark', 'wird']) {
     testWidgets('R149 $route target exits mode into normal reader', (t) async {
-      await open(t, page: 22);
+      final assets = HeldPageAssets();
+      await open(t, page: 22, assets: assets);
       reveal(50);
       navigation.saved[2] = 1;
       wird.plans.add({
@@ -294,7 +435,11 @@ void main() {
         case 'jump':
           await readerMenu(t, 'انتقال سريع');
           await t.enterText(find.byKey(const ValueKey('jump-page')), '2');
+          assets.held = 'assets/mushaf/2.json';
           await t.tap(find.byKey(const ValueKey('jump-go')));
+          await t.pump();
+          await t.pump();
+          assets.release.complete();
           target = 2;
         case 'search':
           await readerMenu(t, 'بحث');
@@ -331,6 +476,7 @@ void main() {
       }
       await settleFlagged(t);
       shown(target);
+      header(t, target);
       expect(find.byKey(const ValueKey('exit-flagged')), findsNothing);
       expect(navigation.lastPage, target);
       if (route == 'search' || route == 'wird') {

@@ -360,8 +360,8 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
       if (!mounted) return;
       final flagged = <int>{
         for (final word in quran.words)
-          if (widget.store.state(wordKey(word.location)).black ||
-              !widget.store.marks(wordKey(word.location)).isEmpty)
+          if (_projected(wordKey(word.location)).black ||
+              !_projected(wordKey(word.location)).marks.isEmpty)
             word.page,
       };
       if (flagged.isEmpty) {
@@ -463,12 +463,24 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     );
   }
 
-  void _goTo(NavTarget? target) {
+  Future<void> _goTo(NavTarget? target) async {
     if (target == null || !mounted || _groups.isEmpty) return;
     final selected = widget.pages.indexWhere((p) => p['page'] == target.page);
 
     if (selected < 0) return;
     if (_flaggedPages != null) {
+      final bundle = widget.bundle;
+      if (bundle != null) {
+        try {
+          final loaded = await bundle.loadNear(target.page);
+          if (!mounted || !loaded) return;
+          _measureBundle();
+          _bundleRevision.value++;
+        } catch (_) {
+          _showLoadError(() => unawaited(_goTo(target)));
+          return;
+        }
+      }
       setState(() {
         _flaggedPages = null;
         _normalPage = null;
@@ -610,7 +622,8 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
           ),
         );
     if (target == null || !mounted) return;
-    _goTo(pageTarget(target.page));
+    await _goTo(pageTarget(target.page));
+    if (!mounted) return;
     _rangeHighlight.value = target.range;
   }
 
@@ -1609,7 +1622,6 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
         !groups.any(
           (g) => g.any((p) => p['page'] == widget.pages[_selected]['page']),
         )) {
-      // An unflagged landscape partner disappears when returning to portrait.
       final number = widget.pages[_selected]['page'] as int;
       final partner = number.isOdd ? number + 1 : number - 1;
       _selected = widget.pages.indexWhere((p) => p['page'] == partner);

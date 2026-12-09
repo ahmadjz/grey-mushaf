@@ -639,3 +639,16 @@ records "done" for yesterday without rebuilding yesterday's window; a non-contig
 blocked with a message rather than saved as a second log. A مراجعة/نظرة سريعة entry for أمس when a
 new start point was set today is saved and counted in the stats, but does not move today's portion
 (the new start point wins).
+
+## R156–R158 (2026-12-09, owner): Latin digits and a UI font
+
+156. **App numbers use Latin digits (109).** Every number the app itself shows (top bar, menus,
+     navigation, search, quick jump, wird, dialogs, hints and error messages) is Latin. The page's own
+     chrome keeps R30/R60: the page number under each page and «الجزء ١١» in the page header line stay
+     Arabic-Indic, in their current font. Mushaf artwork (words, ayah circles, surah headings) is untouched.
+157. **The app's UI font is Tajawal** (OFL, bundled in the app, so it works offline and on the web
+     before sign-in). Dubai is not used: its licence does not allow a public app to ship it. Page
+     chrome and mushaf fonts keep their own fonts.
+158. **The /app download page is not changed** in this run (R137's text and browser fonts stay).
+
+Claude's default (2026-12-09): number fields keep accepting both ١٢٣ and 123 and show what was typed.

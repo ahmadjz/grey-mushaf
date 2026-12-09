@@ -8,6 +8,9 @@
 ai-pages/
 assets-src/
 *.ttf
+!app/fonts/tajawal/Tajawal-Regular.ttf
+!app/fonts/tajawal/Tajawal-Medium.ttf
+!app/fonts/tajawal/Tajawal-Bold.ttf
 *.otf
 *.woff
 *.woff2

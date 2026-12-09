@@ -197,6 +197,19 @@ void main() {
           const Color(0xFF303030),
         );
         expect(
+          tester
+              .widget<RichText>(
+                find.descendant(
+                  of: find.text("تعذر الحفظ"),
+                  matching: find.byType(RichText),
+                ),
+              )
+              .text
+              .style!
+              .fontFamily,
+          'Tajawal',
+        );
+        expect(
           testText(tester, find.text("تعذر الحفظ")).style!.color,
           Colors.white,
         );

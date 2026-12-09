@@ -215,6 +215,25 @@ void main() {
       find.descendant(of: header, matching: find.text('يونس')),
       findsOneWidget,
     );
+    final baseline = ThemeData().textTheme.bodyMedium!;
+    for (final finder in [
+      find.descendant(of: header, matching: find.text('الجزء ١١')),
+      find.descendant(of: header, matching: find.text('يونس')),
+      find.byKey(const ValueKey('page-number-215')),
+    ]) {
+      final rich = tester.widget<RichText>(
+        find.descendant(of: finder, matching: find.byType(RichText)),
+      );
+      expect(rich.text.style!.fontFamily, baseline.fontFamily);
+      expect(rich.text.style!.fontFamilyFallback, baseline.fontFamilyFallback);
+    }
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('page-number-215'))).data,
+      '٢١٥',
+    );
+    final readerTheme = Theme.of(tester.element(header));
+    expect(readerTheme.textTheme.bodyMedium!.fontFamily, 'Tajawal');
+    expect(readerTheme.textTheme.titleLarge!.fontFamily, 'Tajawal');
     final juz = tester.getRect(
       find.descendant(of: header, matching: find.text('الجزء ١١')),
     );

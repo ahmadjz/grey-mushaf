@@ -115,6 +115,7 @@ Future<void> main() async {
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
+          fontFamily: 'Tajawal',
           colorScheme: ColorScheme.fromSeed(seedColor: Colors.grey),
         ),
         home: home,
@@ -127,6 +128,7 @@ Future<void> main() async {
         locale: const Locale('ar'),
         supportedLocales: const [Locale('ar')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        theme: ThemeData(fontFamily: 'Tajawal'),
         home: Scaffold(
           body: Center(child: const Text('تعذر فتح المصحف، أعد تشغيل التطبيق')),
         ),
@@ -251,11 +253,18 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     );
   }
 
+  // Capture the platform typography before applying the UI family, including
+  // its fallback chain. The whole printed header and footer keep this style.
+  late final _chromeTextStyle = ThemeData().textTheme.bodyMedium!;
+
   ThemeData get _theme => ThemeData(
+    fontFamily: 'Tajawal',
     colorScheme: _scheme,
     snackBarTheme: SnackBarThemeData(
       backgroundColor: _darkMode ? const Color(0xFF303030) : null,
-      contentTextStyle: _darkMode ? const TextStyle(color: Colors.white) : null,
+      contentTextStyle: _darkMode
+          ? const TextStyle(fontFamily: 'Tajawal', color: Colors.white)
+          : null,
       actionTextColor: _darkMode ? Colors.white : null,
       behavior: SnackBarBehavior.floating,
       insetPadding: EdgeInsets.fromLTRB(
@@ -2445,7 +2454,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                                         textScaler: TextScaler.noScaling,
                                         softWrap: false,
                                         overflow: TextOverflow.clip,
-                                        style: TextStyle(
+                                        style: _chromeTextStyle.copyWith(
                                           fontSize: 10,
                                           height: 1.2,
                                           color: chrome,
@@ -2526,7 +2535,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                                     arabicDigits(number),
                                     key: ValueKey('page-number-$number'),
                                     textScaler: TextScaler.noScaling,
-                                    style: TextStyle(
+                                    style: _chromeTextStyle.copyWith(
                                       fontSize: 10,
                                       height: 1.2,
                                       color: chrome,

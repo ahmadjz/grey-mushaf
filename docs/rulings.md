@@ -652,3 +652,31 @@ new start point was set today is saved and counted in the stats, but does not mo
 158. **The /app download page is not changed** in this run (R137's text and browser fonts stay).
 
 Claude's default (2026-12-09): number fields keep accepting both ١٢٣ and 123 and show what was typed.
+
+## R159–R165 (2026-12-09, owner): invite-only self sign-up, part 1
+
+159. **R11 clarified: "no Firebase" means no Firebase backend or storage.** Other Firebase services,
+     such as push messaging, are allowed when they are the better choice.
+160. **Invites.** Only the owner's account sees «دعوة صديق» in the account screen. It creates a
+     single-use code valid for 7 days, which the owner sends on WhatsApp. The server accepts only
+     invites created by the owner's account. The app is still not published (R16); invites are how
+     friends join without the owner setting up their phone.
+161. **Sign-up.** The sign-in screen gets «إنشاء حساب»: invite code, name, email, password. A
+     verification email is sent; after tapping its link the friend signs in (R81 still holds). No valid
+     code, no account. This replaces R82's "no sign-up" and narrows R11's "anyone can sign up".
+162. **Forgot password.** «نسيت كلمة المرور» → email → the reset link opens a small page on
+     mushaf.ahmadjz.tech to choose a new password.
+163. **Arabic emails.** The verification and reset emails are Arabic, right to left, and each says to
+     check the spam folder. PocketBase's app name becomes «مصحف التثبيت».
+164. **The web build gets the same screens.**
+165. **No account deletion in this part.** The owner deletes accounts in the admin page.
+
+Claude's defaults (2026-12-09): the owner's account is fixed on the server (its record id in the
+server configuration, not in the app or the repo); without it nobody can create invites. The invite
+code is short enough to paste from WhatsApp (letters only, no look-alike characters) and is rate
+limited. The sign-in screen offers «إعادة إرسال رسالة التفعيل» for an account that is not verified yet.
+On a device or browser already bound to an account (R83), «إنشاء حساب» is disabled with the R83
+message, so an invite is never used up on an account that device would refuse. A password-reset link
+also verifies an unverified email (it proves the same mailbox). Signing up never signs in by itself.
+The verify and reset pages are plain pages that load no mushaf assets. Google sign-in and wird
+reminders are later parts.

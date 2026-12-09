@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'sync.dart';
 
@@ -17,20 +19,28 @@ class AccountScreen extends StatefulWidget {
   State<AccountScreen> createState() => _AccountScreenState();
 }
 
+enum _AccountMode { signIn, signUp, reset }
+
 class _AccountScreenState extends State<AccountScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _name = TextEditingController();
+  final _code = TextEditingController();
+  _AccountMode _mode = _AccountMode.signIn;
   bool _busy = false;
+  bool _resend = false;
   String? _message;
 
   @override
   void dispose() {
-    _email.dispose();
-    _password.dispose();
+    for (final controller in [_email, _password, _name, _code]) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
   String get _address => _email.text.trim();
+  bool get _bound => widget.engine.local.syncValue('owner') != null;
 
   Future<void> _run(Future<String?> Function() action) async {
     if (_address.isEmpty) {
@@ -44,10 +54,13 @@ class _AccountScreenState extends State<AccountScreen> {
     String? message;
     try {
       message = await action();
+    } on NotVerified catch (error) {
+      _resend = true;
+      message = error.message;
     } on SyncProblem catch (error) {
       message = error.message;
     } catch (_) {
-      message = 'تعذر تسجيل الدخول، حاول مجددًا';
+      message = 'تعذر إتمام الطلب، حاول مجددًا';
     }
     if (!mounted) return;
     setState(() {
@@ -56,54 +69,243 @@ class _AccountScreenState extends State<AccountScreen> {
     });
   }
 
-  Future<void> _signIn() => _run(() async {
-    await widget.engine.signIn(_address, _password.text);
-    if (mounted && widget.popOnSignIn) Navigator.pop(context);
-    return null;
+  void _switch(_AccountMode mode) => setState(() {
+    _mode = mode;
+    _message = null;
+    _resend = false;
   });
+
+  Future<void> _submit() => _run(() async {
+    switch (_mode) {
+      case _AccountMode.signIn:
+        await widget.engine.signIn(_address, _password.text);
+        if (mounted && widget.popOnSignIn) {
+          Navigator.pop(context);
+        }
+        return null;
+      case _AccountMode.signUp:
+        final sent = await widget.engine.register(
+          _code.text,
+          _name.text,
+          _address,
+          _password.text,
+        );
+        if (!mounted) return null;
+        _mode = _AccountMode.signIn;
+        _resend = true;
+        _password.clear();
+        return sent
+            ? 'أرسلنا رسالة التفعيل. افتح رابطها ثم سجّل الدخول. تحقق من مجلد الرسائل غير المرغوب فيها.'
+            : 'تم إنشاء الحساب، وتعذر إرسال رسالة التفعيل. أعد إرسالها من الزر أدناه.';
+      case _AccountMode.reset:
+        await widget.engine.api.requestPasswordReset(_address);
+        return 'إن كان لهذا البريد حساب، فستصلك رسالة لتعيين كلمة مرور جديدة. تحقق من مجلد الرسائل غير المرغوب فيها.';
+    }
+  });
+
+  Widget _field(
+    String key,
+    TextEditingController controller,
+    String label, {
+    bool password = false,
+    bool email = false,
+    bool latin = false,
+  }) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: TextField(
+      key: ValueKey(key),
+      controller: controller,
+      enabled: !_busy,
+      textDirection: email || latin || password ? TextDirection.ltr : null,
+      keyboardType: email ? TextInputType.emailAddress : TextInputType.text,
+      autofillHints: email
+          ? const [AutofillHints.email]
+          : password
+          ? const [AutofillHints.password]
+          : null,
+      obscureText: password,
+      decoration: InputDecoration(labelText: label),
+      onSubmitted: password ? (_) => unawaited(_submit()) : null,
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.engine,
+    builder: (context, _) {
+      if (widget.engine.signedIn) {
+        return _SignedInAccount(engine: widget.engine);
+      }
+      final title = switch (_mode) {
+        _AccountMode.signIn => 'الحساب',
+        _AccountMode.signUp => 'إنشاء حساب',
+        _AccountMode.reset => 'نسيت كلمة المرور',
+      };
+      return Scaffold(
+        appBar: AppBar(title: Text(title)),
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (_mode != _AccountMode.signIn)
+                TextButton(
+                  onPressed: _busy ? null : () => _switch(_AccountMode.signIn),
+                  child: const Text('العودة لتسجيل الدخول'),
+                ),
+              if (_mode == _AccountMode.signUp) ...[
+                _field('account-invite', _code, 'رمز الدعوة', latin: true),
+                _field('account-name', _name, 'الاسم'),
+              ],
+              _field('account-email', _email, 'البريد الإلكتروني', email: true),
+              if (_mode != _AccountMode.reset)
+                _field(
+                  'account-password',
+                  _password,
+                  'كلمة المرور',
+                  password: true,
+                ),
+              if (_message != null)
+                Semantics(
+                  liveRegion: true,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(_message!),
+                  ),
+                ),
+              FilledButton(
+                onPressed: _busy || (_mode == _AccountMode.signUp && _bound)
+                    ? null
+                    : _submit,
+                child: Text(switch (_mode) {
+                  _AccountMode.signIn => 'تسجيل الدخول',
+                  _AccountMode.signUp => 'إنشاء الحساب',
+                  _AccountMode.reset => 'إرسال رابط الاستعادة',
+                }),
+              ),
+              if (_mode == _AccountMode.signIn) ...[
+                TextButton(
+                  onPressed: _busy || _bound
+                      ? null
+                      : () => _switch(_AccountMode.signUp),
+                  child: const Text('إنشاء حساب'),
+                ),
+                if (_bound) Text(const OtherAccount().message),
+                TextButton(
+                  onPressed: _busy ? null : () => _switch(_AccountMode.reset),
+                  child: const Text('نسيت كلمة المرور'),
+                ),
+                if (_resend)
+                  TextButton(
+                    onPressed: _busy
+                        ? null
+                        : () => _run(() async {
+                            await widget.engine.api.requestVerification(
+                              _address,
+                            );
+                            return 'إن كان الحساب بحاجة إلى تفعيل، فستصلك رسالة. تحقق من مجلد الرسائل غير المرغوب فيها.';
+                          }),
+                    child: const Text('إعادة إرسال رسالة التفعيل'),
+                  ),
+              ],
+              if (_busy) const LinearProgressIndicator(),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _SignedInAccount extends StatefulWidget {
+  const _SignedInAccount({required this.engine});
+  final SyncEngine engine;
+  @override
+  State<_SignedInAccount> createState() => _SignedInAccountState();
+}
+
+class _SignedInAccountState extends State<_SignedInAccount> {
+  late final Future<bool> _capability = widget.engine.api.canInvite(
+    widget.engine.local.syncValue('token')!,
+  );
+  String? _code;
+  String? _message;
+  bool _busy = false;
+
+  Future<void> _invite() async {
+    setState(() {
+      _busy = true;
+      _message = null;
+      _code = null;
+    });
+    try {
+      final code = await widget.engine.api.createInvite(
+        widget.engine.local.syncValue('token')!,
+      );
+      if (mounted) setState(() => _code = code);
+    } on SyncProblem catch (error) {
+      if (mounted) setState(() => _message = error.message);
+    } catch (_) {
+      if (mounted) setState(() => _message = 'تعذر إنشاء الدعوة، حاول مجددًا');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String get _shareText =>
+      'دعوة إلى مصحف التثبيت: $_code\nالرمز صالح لسبعة أيام ولمرة واحدة.\nhttps://mushaf.ahmadjz.tech';
+
+  Future<void> _share() async {
+    try {
+      final opened = await launchUrl(
+        Uri.https('wa.me', '/', {'text': _shareText}),
+        mode: LaunchMode.externalApplication,
+      );
+      if (opened || !mounted) return;
+    } catch (_) {
+      /* Copy remains available when WhatsApp cannot open. */
+    }
+    if (mounted) {
+      setState(() => _message = 'تعذر فتح واتساب. انسخ الرمز وأرسله لصديقك.');
+    }
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('الحساب')),
-    body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          TextField(
-            key: const ValueKey('account-email'),
-            controller: _email,
-            enabled: !_busy,
-            keyboardType: TextInputType.emailAddress,
-            autofillHints: const [AutofillHints.email],
-            decoration: const InputDecoration(labelText: 'البريد الإلكتروني'),
+    body: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text(widget.engine.email ?? '', textDirection: TextDirection.ltr),
+        FutureBuilder<bool>(
+          future: _capability,
+          builder: (context, snapshot) => snapshot.data == true
+              ? FilledButton(
+                  onPressed: _busy ? null : _invite,
+                  child: const Text('دعوة صديق'),
+                )
+              : snapshot.hasError
+              ? const Text('تعذر تحميل صلاحيات الحساب، افتح الصفحة مجددًا')
+              : const SizedBox.shrink(),
+        ),
+        if (_code case final code?) ...[
+          SelectableText(
+            RegExp(r'.{1,4}').allMatches(code).map((m) => m[0]).join('-'),
+            key: const ValueKey('invite-code'),
+            textDirection: TextDirection.ltr,
           ),
-          const SizedBox(height: 12),
-          TextField(
-            key: const ValueKey('account-password'),
-            controller: _password,
-            enabled: !_busy,
-            obscureText: true,
-            autofillHints: const [AutofillHints.password],
-            decoration: const InputDecoration(labelText: 'كلمة المرور'),
-            onSubmitted: (_) => unawaited(_signIn()),
+          const Text('صالح لسبعة أيام ولمرة واحدة'),
+          TextButton(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: code));
+              if (mounted) setState(() => _message = 'تم نسخ رمز الدعوة');
+            },
+            child: const Text('نسخ الرمز'),
           ),
-          const SizedBox(height: 16),
-          if (_message != null)
-            Semantics(
-              liveRegion: true,
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Text(_message!),
-              ),
-            ),
-          FilledButton(
-            onPressed: _busy ? null : _signIn,
-            child: const Text('تسجيل الدخول'),
-          ),
-          const SizedBox(height: 8),
-          if (_busy) const LinearProgressIndicator(),
+          TextButton(onPressed: _share, child: const Text('إرسال عبر واتساب')),
         ],
-      ),
+        if (_message != null) Text(_message!),
+        if (_busy) const LinearProgressIndicator(),
+      ],
     ),
   );
 }
@@ -173,6 +375,15 @@ class SyncSettings extends StatelessWidget {
             leading: const Icon(Icons.account_circle),
             title: const Text('الحساب'),
             subtitle: Text(engine.email ?? ''),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => Theme(
+                  data: theme,
+                  child: AccountScreen(engine: engine),
+                ),
+              ),
+            ),
             trailing: TextButton(
               onPressed: () => unawaited(engine.signOut()),
               child: const Text('تسجيل الخروج'),

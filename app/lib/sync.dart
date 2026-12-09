@@ -130,6 +130,65 @@ class PocketBaseApi {
     throw Refused(_message(body) ?? 'تعذر تسجيل الدخول ($status)');
   }
 
+  Future<bool> canInvite(String token) async {
+    final (status, body) = await _send(
+      'GET',
+      '/api/mushaf/account-capabilities',
+      token: token,
+    );
+    if (status == 200 && body is Map) return body['canInvite'] == true;
+    if (status == 401 || status == 403) throw const SignedOut();
+    throw Refused(_message(body) ?? 'تعذر تحميل بيانات الحساب');
+  }
+
+  Future<String> createInvite(String token) async {
+    final (status, body) = await _send(
+      'POST',
+      '/api/mushaf/invites',
+      token: token,
+      body: {},
+    );
+    if (status == 201 && body is Map && body['code'] is String) {
+      return body['code'] as String;
+    }
+    throw Refused(_message(body) ?? 'تعذر إنشاء الدعوة');
+  }
+
+  Future<bool> register(
+    String code,
+    String name,
+    String email,
+    String password,
+  ) async {
+    final (status, body) = await _send(
+      'POST',
+      '/api/mushaf/signup',
+      body: {
+        'code': code,
+        'name': name.trim(),
+        'email': email.trim(),
+        'password': password,
+      },
+    );
+    if (status == 201 && body is Map) return body['verificationSent'] == true;
+    throw Refused(_message(body) ?? 'تعذر إنشاء الحساب');
+  }
+
+  Future<void> requestVerification(String email) =>
+      _requestEmail('request-verification', email);
+  Future<void> requestPasswordReset(String email) =>
+      _requestEmail('request-password-reset', email);
+
+  Future<void> _requestEmail(String action, String email) async {
+    final (status, body) = await _send(
+      'POST',
+      '/api/collections/users/$action',
+      body: {'email': email.trim()},
+    );
+    if (status == 204) return;
+    throw Refused(_message(body) ?? 'تعذر إرسال الرسالة، حاول لاحقًا');
+  }
+
   Future<void> openWebSession(String token) async {
     final (status, body) = await _send(
       'POST',
@@ -362,6 +421,16 @@ class SyncEngine extends ChangeNotifier {
 
   void _check(int generation) {
     if (generation != _generation) throw const _Stale();
+  }
+
+  Future<bool> register(
+    String code,
+    String name,
+    String email,
+    String password,
+  ) {
+    if (local.syncValue('owner') != null) throw const OtherAccount();
+    return api.register(code, name, email, password);
   }
 
   Future<void> signIn(String email, String password) async {

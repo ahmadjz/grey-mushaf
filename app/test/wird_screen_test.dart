@@ -401,7 +401,7 @@ void main() {
       ),
     );
     await t.pumpAndSettle();
-    expect(find.text('صفحة 201–210'), findsOneWidget);
+    expect(find.text('صفحة \u2066201–210\u2069'), findsOneWidget);
     await t.tap(find.text('تسجيل المراجعة'));
     await t.pumpAndSettle();
     await t.enterText(find.byKey(const ValueKey('review-end')), '205');
@@ -677,7 +677,7 @@ void main() {
         ),
       );
       await t.pumpAndSettle();
-      expect(find.text('صفحة 3–4'), findsOneWidget);
+      expect(find.text('صفحة \u20663–4\u2069'), findsOneWidget);
       await t.tap(find.text('الخطة'));
       await t.pumpAndSettle();
       await t.enterText(find.byKey(const ValueKey('review-amount')), '1');

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'mushaf_index.dart';
 import 'navigation_screen.dart';
 import 'quran_index.dart';
+import 'ui_digits.dart';
 
 Future<NavTarget?> showQuickJump(
   BuildContext context,
@@ -107,7 +108,7 @@ class _QuickJumpState extends State<_QuickJump> {
             keyboardType: TextInputType.number,
             decoration: InputDecoration(
               labelText: 'الآية',
-              hintText: '1–${widget.index.ayahCount(_surah)}',
+              hintText: ltrNumberGroup('1–${widget.index.ayahCount(_surah)}'),
             ),
             onChanged: (_) {
               if (_page.text.isNotEmpty) _page.clear();

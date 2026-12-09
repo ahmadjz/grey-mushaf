@@ -17,6 +17,7 @@ import 'package:sqflite/sqflite.dart';
 import '../test/memory_reveal_store.dart';
 import '../test/navigation_test.dart' show MemoryNavigation;
 import '../test/wird_screen_test.dart' show MemoryWird, words;
+import '../test/rtl_numbers_test.dart' show expectNumbersLeftToRight;
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -134,8 +135,11 @@ void main() {
           ),
         );
         await t.pumpAndSettle();
-        expect(find.text('صفحة 1–2'), findsOneWidget);
-        assertions.add('wird Latin range and Tajawal theme');
+        expect(find.text('صفحة \u20661–2\u2069'), findsOneWidget);
+        expectNumbersLeftToRight(t, find.text('صفحة \u20661–2\u2069'));
+        assertions.add(
+          'wird Latin range glyphs ordered left to right and Tajawal theme',
+        );
         debugPrint('DIGITS_FONT_SHOT wird');
         await t.runAsync(
           () => Future<void>.delayed(const Duration(seconds: 8)),

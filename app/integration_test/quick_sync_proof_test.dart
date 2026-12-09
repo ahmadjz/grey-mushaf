@@ -126,7 +126,7 @@ void main() {
         await show();
       }
       expect(find.text('نظرة سريعة'), findsOneWidget);
-      expect(find.text('صفحة 10–11'), findsOneWidget);
+      expect(find.text('صفحة \u206610–11\u2069'), findsOneWidget);
       await t.tap(find.text('الإحصائيات'));
       await t.pumpAndSettle();
       expect(find.text('نظرة سريعة · هذا الأسبوع 1/3'), findsOneWidget);

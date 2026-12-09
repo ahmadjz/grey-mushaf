@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:greymushaf/main.dart' as app;
+import 'package:greymushaf/quran_index.dart';
+
+import 'rtl_numbers_test.dart' show expectNumbersLeftToRight;
 
 import 'memory_reveal_store.dart';
 import 'word_target.dart';
@@ -48,7 +51,7 @@ void main() {
       final errorTheme = t.widget<MaterialApp>(find.byType(MaterialApp)).theme!;
       final themes = ValueNotifier(errorTheme);
       addTearDown(themes.dispose);
-      final pages = (await app.loadPages())
+      final pages = (await t.runAsync(app.loadPages))!
           .where((p) => p['page'] == 1)
           .toList();
       await t.pumpWidget(
@@ -97,6 +100,47 @@ void main() {
         () => ThemeData.lerp(errorTheme, localized, .5),
         throwsFlutterError,
       );
+    },
+  );
+  testWidgets(
+    'real quick jump uses Tajawal for dialog input and hint with LTR range glyphs',
+    (t) async {
+      final pages = (await t.runAsync(app.loadPages))!
+          .where((p) => p['page'] == 1)
+          .toList();
+      final index = (await t.runAsync(() => QuranIndex.load(rootBundle)))!;
+      await t.pumpWidget(
+        MaterialApp(
+          home: app.Reader(
+            pages: pages,
+            store: MemoryRevealStore(),
+            index: index,
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      await openMenuItem(t, 'انتقال سريع');
+      String? family(Finder text) => t
+          .widget<RichText>(
+            find.descendant(of: text, matching: find.byType(RichText)),
+          )
+          .text
+          .style!
+          .fontFamily;
+      expect(family(find.text('انتقال سريع')), 'Tajawal');
+      final ayah = find.byKey(const ValueKey('jump-ayah'));
+      final hint = t.widget<TextField>(ayah).decoration!.hintText!;
+      expect(family(find.text(hint)), 'Tajawal');
+      expectNumbersLeftToRight(t, find.text(hint));
+      await t.enterText(ayah, '٣');
+      await t.pumpAndSettle();
+      final editable = t
+          .state<EditableTextState>(
+            find.descendant(of: ayah, matching: find.byType(EditableText)),
+          )
+          .renderEditable;
+      expect(editable.text!.style!.fontFamily, 'Tajawal');
+      expect(t.widget<TextField>(ayah).controller!.text, '٣');
     },
   );
 }

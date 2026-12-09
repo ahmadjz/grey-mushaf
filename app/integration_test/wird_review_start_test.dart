@@ -68,7 +68,7 @@ void main() {
         await t.pumpAndSettle();
         await t.tap(find.text('اليوم'));
         await t.pumpAndSettle();
-        expect(find.text('صفحة 201–210'), findsOneWidget);
+        expect(find.text('صفحة \u2066201–210\u2069'), findsOneWidget);
         assertions.add('Today 201–210 after setting start 201');
         await t.tap(find.text('الإحصائيات'));
         await t.pumpAndSettle();
@@ -96,7 +96,7 @@ void main() {
         await t.pumpAndSettle();
         now = now.add(const Duration(days: 1));
         await open();
-        expect(find.text('صفحة 211–220'), findsOneWidget);
+        expect(find.text('صفحة \u2066211–220\u2069'), findsOneWidget);
         assertions.add('Tomorrow 211–220 after same-day log saved after start');
       } finally {
         await t.pumpWidget(const SizedBox());

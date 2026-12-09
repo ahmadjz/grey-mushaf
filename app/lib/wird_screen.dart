@@ -8,6 +8,7 @@ import 'quran_index.dart';
 import 'reveal_store.dart';
 import 'sync_local.dart';
 import 'wird_planner.dart';
+import 'ui_digits.dart';
 
 abstract class WirdRepository {
   Stream<SyncChange> get remoteChanges;
@@ -306,7 +307,9 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
       while (i < pages.length && pages[i] == last + 1) {
         last = pages[i++];
       }
-      chunks.add(first == last ? first.toString() : '$first–$last');
+      chunks.add(
+        first == last ? first.toString() : ltrNumberGroup('$first–$last'),
+      );
     }
     return 'صفحة ${chunks.join('، ')}';
   }
@@ -733,7 +736,9 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
           ),
         if (_hifz != null)
           _card('تقدم الحفظ', [
-            Text('الحفظ: ${stats.memorizedPages} / ${stats.hifzPages} صفحة'),
+            Text(
+              'الحفظ: ${ltrNumberGroup('${stats.memorizedPages} / ${stats.hifzPages}')} صفحة',
+            ),
             const SizedBox(height: 8),
             LinearProgressIndicator(
               key: const ValueKey('hifz-progress'),

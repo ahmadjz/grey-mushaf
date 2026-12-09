@@ -283,7 +283,7 @@ void main() {
           .widget<TextField>(find.byKey(const ValueKey('jump-ayah')))
           .decoration!
           .hintText,
-      '1–110',
+      '\u20661–110\u2069',
     );
     await tester.enterText(find.byKey(const ValueKey('jump-page')), '700');
     await tester.tap(find.byKey(const ValueKey('jump-go')));

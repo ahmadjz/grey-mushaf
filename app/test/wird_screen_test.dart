@@ -69,6 +69,120 @@ final words = QuranWords([
     for (var a = 1; a <= 4; a++) PlannerWord(p, '1:${(p - 1) * 4 + a}:1'),
 ]);
 void main() {
+  for (final kind in ['review', 'quick', 'hifz', 'recent']) {
+    testWidgets(
+      '$kind offers yesterday, cancel writes nothing and today stays undone',
+      (t) async {
+        t.view.physicalSize = const Size(1000, 1600);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.resetPhysicalSize);
+        addTearDown(t.view.resetDevicePixelRatio);
+        final repo = MemoryWird()..seed();
+        addTearDown(repo.changes.close);
+        if (kind == 'quick') {
+          repo.plans.add({...repo.plans.first, 'kind': 'quick'});
+        }
+        if (kind == 'recent') {
+          repo.logs.add({
+            'kind': 'hifz',
+            'date': '2026-11-28',
+            'data': {'start': '1:17:1', 'end': '1:20:1'},
+          });
+        }
+        var now = DateTime(2026, 11, 30, 23, 59);
+        await t.pumpWidget(
+          MaterialApp(
+            home: WirdScreen(
+              repository: repo,
+              quran: words,
+              now: () => now,
+              onOpen: (_) {},
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        final action = switch (kind) {
+          'review' => 'تسجيل المراجعة',
+          'quick' => 'تسجيل النظرة السريعة',
+          'hifz' => 'حفظته ✓',
+          _ => 'تمت المراجعة',
+        };
+        final before = repo.logs.length;
+        await t.tap(find.text(action));
+        await t.pumpAndSettle();
+        expect(find.text('٢٠٢٦-١١-٣٠'), findsOneWidget);
+        await t.tap(find.text('أمس'));
+        await t.pumpAndSettle();
+        expect(find.text('٢٠٢٦-١١-٢٩'), findsOneWidget);
+        await t.tap(find.text('إلغاء'));
+        await t.pumpAndSettle();
+        expect(repo.logs.length, before);
+        await t.tap(find.text(action));
+        await t.pumpAndSettle();
+        await t.tap(find.text('أمس'));
+        await t.pumpAndSettle();
+        now = DateTime(2026, 12, 1);
+        await t.tap(find.text('تسجيل'));
+        await t.pumpAndSettle();
+        final row = repo.logs.last;
+        expect(row['date'], '2026-11-29');
+        if (kind == 'review' || kind == 'quick') {
+          expect((row['data'] as Map)['pages'], [1, 2]);
+          expect((row['data'] as Map)['at'], now.millisecondsSinceEpoch);
+          expect(find.text('تم التسجيل ✓'), findsNothing);
+        }
+        if (kind == 'hifz') {
+          expect(find.text('تم الحفظ ✓'), findsNothing);
+        }
+        if (kind == 'recent') {
+          expect(
+            t.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+            false,
+          );
+        }
+      },
+    );
+  }
+  for (final kind in ['review', 'quick']) {
+    testWidgets('$kind warns before replacing the selected day', (t) async {
+      final repo = MemoryWird()..seed();
+      addTearDown(repo.changes.close);
+      if (kind == 'quick') {
+        repo.plans.add({...repo.plans.first, 'kind': 'quick'});
+      }
+      repo.logs.add({
+        'kind': kind,
+        'date': '2026-11-29',
+        'data': {
+          'pages': [1],
+        },
+      });
+      await t.pumpWidget(
+        MaterialApp(
+          home: WirdScreen(
+            repository: repo,
+            quran: words,
+            now: () => DateTime(2026, 11, 30),
+            onOpen: (_) {},
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      await t.tap(
+        find.text(kind == 'review' ? 'تسجيل المراجعة' : 'تسجيل النظرة السريعة'),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('سيحل هذا التسجيل محل تسجيل هذا اليوم'), findsNothing);
+      await t.tap(find.text('أمس'));
+      await t.pumpAndSettle();
+      expect(find.text('سيحل هذا التسجيل محل تسجيل هذا اليوم'), findsOneWidget);
+      await t.tap(find.text('تسجيل'));
+      await t.pumpAndSettle();
+      expect(repo.logs.single['date'], '2026-11-29');
+      expect((repo.logs.single['data'] as Map)['pages'], [2, 3]);
+      expect(find.text('تم التسجيل ✓'), findsNothing);
+    });
+  }
   testWidgets('review start hint follows a partial log saved today', (t) async {
     final repo = MemoryWird()..seed();
     addTearDown(repo.changes.close);
@@ -218,10 +332,14 @@ void main() {
         expect(opened?.end, '1:18:1');
         await t.tap(find.text('حفظته ✓'));
         await t.pumpAndSettle();
+        await t.tap(find.text('تسجيل'));
+        await t.pumpAndSettle();
         expect(find.text('تم الحفظ ✓'), findsOneWidget);
         await t.tap(find.text('زيادة'));
         await t.pumpAndSettle();
         await t.tap(find.text('حفظته ✓'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('تسجيل'));
         await t.pumpAndSettle();
         expect((repo.logs.single['data'] as Map)['end'], '1:20:1');
         await t.tap(find.text('تسجيل المراجعة'));
@@ -327,6 +445,8 @@ void main() {
       await t.ensureVisible(find.text('تمت المراجعة'));
       await t.pumpAndSettle();
       await t.tap(find.text('تمت المراجعة'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('تسجيل'));
       await t.pumpAndSettle();
       expect((repo.logs.last['data'] as Map)['done'], true);
       repo.logs.last['data'] = {'done': false};

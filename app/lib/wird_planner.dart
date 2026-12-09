@@ -216,6 +216,24 @@ class WirdPlanner {
   bool canExtendHifz(Portion current, Portion? extra) =>
       extra != null && quran.index(current.end) + 1 == quran.index(extra.start);
 
+  /// Build a dated entry without allowing yesterday to overwrite later progress.
+  DayLog hifzEntry(Portion portion, List<DayLog> logs, {required String date}) {
+    final entries = _logs(logs).where((l) => l.kind == 'hifz');
+    final today = localDate(now());
+    if (date != today && entries.any((l) => l.date == today)) {
+      throw StateError('لا يمكن تسجيل حفظ أمس بعد تسجيل حفظ اليوم');
+    }
+    final existing = entries.where((l) => l.date == date);
+    if (existing.isEmpty) return DayLog.hifz(date, portion);
+    final previous = existing.last;
+    if (!canExtendHifz(previous.portion!, portion)) {
+      throw StateError(
+        'لا يمكن زيادة الحفظ: المقطع غير متصل بالحفظ المسجل لهذا اليوم',
+      );
+    }
+    return previous.extend(portion);
+  }
+
   Portion? todayHifz(HifzPlan plan, List<DayLog> logs) {
     final today = _logs(logs)
         .where((l) => l.kind == 'hifz' && l.date == localDate(now()));

@@ -13,6 +13,55 @@ void main() {
   final quran = QuranWords([
     for (final p in [1, 2, 3, 48, 49, 50]) ...page(p),
   ]);
+  test('dated hifz rejects today collision and noncontiguous yesterday', () {
+    final p = WirdPlanner(
+      QuranWords([for (var i = 1; i <= 6; i++) PlannerWord(1, '1:1:$i')]),
+      now: () => today,
+    );
+    const first = Portion('1:1:1', '1:1:2');
+    const next = Portion('1:1:3', '1:1:4');
+    final yesterday = DayLog.hifz('2026-11-29', first);
+    expect(
+      p.hifzEntry(next, [yesterday], date: '2026-11-29').portion!.start,
+      first.start,
+    );
+    expect(p.hifzEntry(next, [], date: '2026-11-29').portion, same(next));
+    expect(
+      () => p.hifzEntry(next, [
+        DayLog.hifz('2026-11-30', first),
+      ], date: '2026-11-29'),
+      throwsStateError,
+    );
+    expect(
+      () => p.hifzEntry(first, [yesterday], date: '2026-11-29'),
+      throwsStateError,
+    );
+    expect(
+      () => p.hifzEntry(const Portion('1:1:5', '1:1:6'), [
+        yesterday,
+      ], date: '2026-11-29'),
+      throwsStateError,
+    );
+  });
+  test(
+    'backdating follows latest dated review and quick logs in window and stats',
+    () {
+      final p = WirdPlanner(quran, now: () => today);
+      final plan = ReviewPlan([PageRange(1, 3)], 1, 5);
+      final logs = [
+        DayLog.review('2026-11-29', [1]),
+        DayLog.quick('2026-11-29', [2]),
+      ];
+      expect(p.review(plan, logs).pages, [2]);
+      expect(p.quick(plan, logs).pages, [3]);
+      expect(p.stats(plan, null, logs).thisWeek, 1);
+      expect(p.stats(plan, null, logs).quickThisWeek, 1);
+      logs.insert(0, DayLog.review('2026-11-30', [2]));
+      logs.add(DayLog.review('2026-11-28', [3]));
+      expect(p.review(plan, logs).pages, [3]);
+      expect(logs.where((l) => l.date == '2026-11-30').single.pages, [2]);
+    },
+  );
   test('review start ignores earlier logs and survives plan edits', () {
     final planner = WirdPlanner(quran, now: () => DateTime(2026, 12, 2));
     final ranges = [PageRange(1, 404), PageRange(515, 537)];

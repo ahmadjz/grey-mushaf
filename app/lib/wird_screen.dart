@@ -362,8 +362,132 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
     return 'هذا الأسبوع ${arabicDigits(n)}/${arabicDigits(target)}';
   }
 
+  Widget _recordDay(
+    DateTime opening,
+    String selected,
+    ValueChanged<String> change,
+  ) {
+    final today = localDate(opening);
+    final yesterday = localDate(
+      DateTime(opening.year, opening.month, opening.day - 1),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Wrap(
+          spacing: 8,
+          children: [
+            ChoiceChip(
+              key: const ValueKey('record-today'),
+              label: const Text('اليوم'),
+              selected: selected == today,
+              onSelected: (_) => change(today),
+            ),
+            ChoiceChip(
+              key: const ValueKey('record-yesterday'),
+              label: const Text('أمس'),
+              selected: selected == yesterday,
+              onSelected: (_) => change(yesterday),
+            ),
+          ],
+        ),
+        Text(
+          selected.replaceAllMapped(
+            RegExp(r'\d'),
+            (m) => arabicDigits(int.parse(m[0]!)),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<String?> _confirmRecord(
+    String title,
+    DateTime opening, {
+    String? Function(String)? validate,
+  }) {
+    var date = localDate(opening);
+    return showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) {
+          final error = validate?.call(date);
+          return Directionality(
+            textDirection: TextDirection.rtl,
+            child: AlertDialog(
+              title: Text(title),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _recordDay(
+                    opening,
+                    date,
+                    (value) => update(() => date = value),
+                  ),
+                  if (error != null) Text(error),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('إلغاء'),
+                ),
+                TextButton(
+                  onPressed: error != null
+                      ? null
+                      : () => Navigator.pop(context, date),
+                  child: const Text('تسجيل'),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _logHifz(Portion portion) async {
+    final opening = widget.now();
+    final planner = WirdPlanner(widget.quran, now: () => opening);
+    String? validate(String date) {
+      try {
+        planner.hifzEntry(portion, _logs, date: date);
+        return null;
+      } on StateError catch (error) {
+        return error.message;
+      }
+    }
+
+    final date = await _confirmRecord(
+      'تسجيل الحفظ',
+      opening,
+      validate: validate,
+    );
+    if (date == null || !mounted) return;
+    await _write(() async {
+      final next = planner.hifzEntry(portion, _logs, date: date).portion!;
+      await widget.repository.save(SyncKind.dayLog, 'hifz', {
+        'start': next.start,
+        'end': next.end,
+      }, date: date);
+      _extra = false;
+    });
+  }
+
+  Future<void> _logRecent(bool done) async {
+    final date = await _confirmRecord('مراجعة المحفوظ الجديد', widget.now());
+    if (date == null || !mounted) return;
+    await _write(
+      () => widget.repository.save(SyncKind.dayLog, 'recent', {
+        'done': done,
+      }, date: date),
+    );
+  }
+
   Future<void> _logReview(List<int> target, {String kind = 'review'}) async {
-    final date = localDate(widget.now());
+    final opening = widget.now();
+    var date = localDate(opening);
     final plan = kind == 'quick' ? _quick! : _review!;
     final all = ({
       ...rangePages(plan.ranges),
@@ -379,15 +503,28 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
           textDirection: TextDirection.rtl,
           child: AlertDialog(
             title: const Text('إلى أي صفحة قرأت؟'),
-            content: TextFormField(
-              initialValue: input,
-              onChanged: (value) => input = value,
-              key: ValueKey('$kind-end'),
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                labelText: 'صفحة النهاية',
-                errorText: error,
-              ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _recordDay(
+                  opening,
+                  date,
+                  (value) => update(() => date = value),
+                ),
+                if (_logs.any((l) => l.kind == kind && l.date == date))
+                  const Text('سيحل هذا التسجيل محل تسجيل هذا اليوم'),
+                TextFormField(
+                  initialValue: input,
+                  onChanged: (value) => input = value,
+                  key: ValueKey('$kind-end'),
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: 'صفحة النهاية',
+                    errorText: error,
+                  ),
+                ),
+              ],
             ),
             actions: [
               TextButton(
@@ -490,20 +627,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
                   ),
               ] else
                 TextButton(
-                  onPressed: _busy
-                      ? null
-                      : () => _write(() async {
-                          final next = completed == null
-                              ? portion
-                              : completed.extend(portion).portion!;
-                          await widget.repository.save(
-                            SyncKind.dayLog,
-                            'hifz',
-                            {'start': next.start, 'end': next.end},
-                            date: _date,
-                          );
-                          _extra = false;
-                        }),
+                  onPressed: _busy ? null : () => _logHifz(portion),
                   child: const Text('حفظته ✓'),
                 ),
             ],
@@ -516,16 +640,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
               CheckboxListTile(
                 title: const Text('تمت المراجعة'),
                 value: _today('recent')?.done ?? false,
-                onChanged: _busy
-                    ? null
-                    : (done) => _write(
-                        () => widget.repository.save(
-                          SyncKind.dayLog,
-                          'recent',
-                          {'done': done!},
-                          date: _date,
-                        ),
-                      ),
+                onChanged: _busy ? null : (done) => _logRecent(done!),
               ),
             ],
           ]),

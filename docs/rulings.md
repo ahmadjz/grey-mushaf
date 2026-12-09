@@ -620,3 +620,20 @@ a short Arabic message; leaving returns to the page you were on before.
      reader at that page.
 150. **If the app closes during the mode,** it reopens in the normal reader at the page you were on
      before entering it.
+
+## R151–R155 (2026-12-09, owner): choose the day when recording a wird entry
+
+151. **Every record action (مراجعة, نظرة سريعة, حفظ جديد/زيادة, مراجعة المحفوظ الجديد) offers اليوم or
+     أمس,** default اليوم. No full date picker, no future dates.
+152. **The dialog shows the concrete date.** If that kind already has a log on the chosen day, it says
+     the save will replace it (review/quick) before saving.
+153. **Hifz on أمس** extends yesterday's hifz log only when contiguous (same rule as `canExtendHifz`);
+     backdating hifz is blocked with a clear Arabic message when a hifz log dated today exists.
+154. **Recording أمس never flips today's** "تم التسجيل ✓", hifz done or recent checkbox.
+155. **`at` stays the real save time;** the midnight timer, the dialog's starting date and sync are
+     unchanged. No server change (`wird.pb.js` accepts any real date).
+
+Claude's defaults (2026-12-09): choosing أمس keeps the portion the dialog is showing and only changes
+its date (after midnight that is the portion meant for yesterday); for مراجعة المحفوظ الجديد أمس
+records "done" for yesterday without rebuilding yesterday's window; a non-contiguous hifz on أمس is
+blocked with a message rather than saved as a second log.

@@ -1,0 +1,47 @@
+# invite-signup run log
+
+mode codex-only · route sensitive (PocketBase accounts/auth, access rules, migration on settings) · dual exploration: no (codex-only)
+
+base 82aab94 · dirty files at start: none · rulings commit 50e4a99
+
+## Step 1 block
+Problem: friends can only get accounts the owner creates by hand in admin (R82); no sign-up, no reset.
+Rulings: R159–R165 owner (chat 2026-12-09), Claude defaults under them. No owner questions left open.
+Design (writer): owner id via server env `MUSHAF_OWNER_USER_ID` (owner record yn6pgfqcnu7d8wf); `invites`
+collection (code_hash, created_by, expires_at, used_at, used_by; all rules null); endpoints
+GET /api/mushaf/account-capabilities, POST /api/mushaf/invites, POST /api/mushaf/signup (transaction:
+claim invite + create unverified user; verification mail after commit); public pages /auth/verify and
+/auth/reset-password (token in fragment, no-store, CSP); migration for appName + Arabic templates; rate limits.
+Surfaces: account_screen.dart:59/169, sync.dart:367 (R83 binding), web_shell.dart:130, web.pb.js:4/19,
+owner_creates_accounts.js:5 (createRule null), sync_collections.js:42/56, trust_caddy_ip.js:5,
+deploy_web.sh:14, tests/test_pocketbase_rules.py (PB_BIN fixture).
+Checked by Claude: /_/ returns 200 publicly but Caddy 404s superuser API (Caddyfile:136), so admin login is
+not reachable; out of scope. APK bundles assets publicly (R18/R129) — known, not changed by this run.
+Risks: invite forwarding; SMTP failure after commit (resend); reset verifies; rate limits keyed by real IP.
+Proof: local PB 0.40.4 server tests (owner/non-owner/anon, expired/reused/concurrent, field injection,
+rollback, resend, rate limits); local SMTP capture for Arabic mail + links; flutter analyze/test; emulator
++ Chrome screens; VPS pending gate: deploy, env owner id, migration, real Gmail verify/reset journey.
+Sessions: writer gpt-6.1-sol high 01a25c42-917d-7581-a5d7-6889ca3c100c (old 01a25bbe at FULL) ·
+pre-check Astra medium (fresh) · reviewers Astra medium + Sol medium (fresh) · gate Opus medium (session)
+
+## Steps
+0 done · 1 done · 2 done (no questions; defaults recorded)
+3 done: Astra 01a25c47-abd6-7fa2-b806-4da71ac06159, 5 HIGH + 9 MEDIUM relayed; writer rejected none. Claude's
+  default for duplicate email: generic «تعذّر إنشاء الحساب بهذا البريد…» message, invite not consumed.
+4 in progress (paused by owner 2026-12-09 at a safe checkpoint): commits efd31cc, 2f31d1a, 5206bf5, e1ce5f6
+  (range 82aab94..e1ce5f6, all local, not pushed); vps-infra 6e103b7 (owner env in compose, local).
+  Writer rotated 01a25c42 → 01a25c5a-ee43-7010-a857-0c0d9f2fedb8 (FULL). Writer evidence:
+  docs/runs/2026-12-09-invite-signup-writer.md.
+
+## Evidence (writer-reported, not yet reviewed)
+- flutter analyze ok · flutter test 355 passed · pytest 137 passed (fixture no longer writes migrations)
+- emulator: invite, signup, resend, forgot password, R83 guard passed
+- Chrome: verify/reset pages pass (token stripped, no session); signup 201 + success message pass
+- not run: Chrome unverified-account message (locator timed out twice despite HTTP 403; bug or proof
+  issue undecided), Chrome resend/recovery/owner invite; VPS deploy + real Gmail journey (pending gate)
+
+## Next action
+Resume on writer thread 01a25c5a: decide whether the Chrome unverified-message timeout is an app bug, fix
+or prove it, finish Chrome resend/owner-invite proofs. Then Step 5 (Astra 01a25c47 + fresh Sol medium
+reviewer, cross-verified), 7 fixes, 8 Opus closing gate, then VPS (compose up with env, copy hooks +
+migrations, real Gmail verify/reset), push.

@@ -130,9 +130,9 @@ void main() {
     expect(bar.width, 914);
     expect(bar.height, greaterThan(24 + 40));
     expect(find.text('يونس'), findsWidgets);
-    expect(find.text('صفحة ٢١٥، جزء ١١'), findsOneWidget);
+    expect(find.text('صفحة 215، جزء 11'), findsOneWidget);
     expect(
-      tester.getRect(find.text('صفحة ٢١٥، جزء ١١')).right,
+      tester.getRect(find.text('صفحة 215، جزء 11')).right,
       lessThan(tester.getRect(find.byTooltip('القائمة')).left),
     );
     expect(
@@ -153,13 +153,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tapAt(const Offset(3, 450));
     await tester.pumpAndSettle();
-    expect(find.text('صفحة ٢١٥، جزء ١١'), findsOneWidget);
+    expect(find.text('صفحة 215، جزء 11'), findsOneWidget);
     await tester.fling(find.byType(PageView), const Offset(400, 0), 2000);
     await tester.pumpAndSettle();
-    expect(find.text('صفحة ٢١٦، جزء ١١'), findsOneWidget);
+    expect(find.text('صفحة 216، جزء 11'), findsOneWidget);
     tester.view.physicalSize = const Size(914, 411);
     await tester.pumpAndSettle();
-    expect(find.text('صفحة ٢١٥، جزء ١١'), findsOneWidget);
+    expect(find.text('صفحة 215، جزء 11'), findsOneWidget);
   });
 
   testWidgets('the menu holds the dark mode switch and Settings', (

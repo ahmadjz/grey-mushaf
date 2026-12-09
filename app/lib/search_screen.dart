@@ -58,14 +58,14 @@ class _SearchScreenState extends State<SearchScreen> {
         ListTile(
           key: const ValueKey('search-page'),
           leading: const Icon(Icons.description_outlined),
-          title: Text('صفحة ${arabicDigits(number)}'),
+          title: Text('صفحة $number'),
           onTap: () => Navigator.pop(context, pageTarget(number)),
         ),
       if (number != null && number >= 1 && number <= 30)
         ListTile(
           key: const ValueKey('search-juz'),
           leading: const Icon(Icons.menu_book_outlined),
-          title: Text('الجزء ${arabicDigits(number)}'),
+          title: Text('الجزء $number'),
           onTap: () =>
               Navigator.pop(context, pageTarget(widget.index.juzPage(number))),
         ),
@@ -74,7 +74,7 @@ class _SearchScreenState extends State<SearchScreen> {
           key: ValueKey('search-surah-$surah'),
           leading: const Icon(Icons.list),
           title: Text('سورة ${surahNames[surah - 1]}'),
-          trailing: Text(arabicDigits(widget.index.surahPage(surah))),
+          trailing: Text(widget.index.surahPage(surah).toString()),
           onTap: () =>
               Navigator.pop(context, pageTarget(widget.index.surahPage(surah))),
         ),
@@ -110,7 +110,7 @@ class _SearchScreenState extends State<SearchScreen> {
         overflow: maxLines == 1 ? TextOverflow.ellipsis : null,
       ),
       subtitle: Text(
-        'سورة (${arabicDigits(ayah.surah)}) ${surahNames[ayah.surah - 1]}: ${arabicDigits(ayah.ayah)} (صفحة ${arabicDigits(ayah.page)})',
+        'سورة (${ayah.surah}) ${surahNames[ayah.surah - 1]}: ${ayah.ayah} (صفحة ${ayah.page})',
       ),
       onTap: () => Navigator.pop(context, (
         page: ayah.page,
@@ -159,9 +159,7 @@ class _SearchScreenState extends State<SearchScreen> {
               ? [
                   ListTile(
                     key: const ValueKey('search-count'),
-                    title: Text(
-                      '${arabicDigits(hits.length)} نتيجة في البحث عن "$query"',
-                    ),
+                    title: Text('${hits.length} نتيجة في البحث عن "$query"'),
                   ),
                   for (final ayah in hits) _ayahRow(ayah, query, maxLines: 10),
                 ]
@@ -175,9 +173,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     const ListTile(
                       key: ValueKey('search-unavailable'),
                       title: Text('البحث في النص غير متاح'),
-                      subtitle: Text(
-                        'البحث في نص الآيات غير متاح حاليًا',
-                      ),
+                      subtitle: Text('البحث في نص الآيات غير متاح حاليًا'),
                     ),
                   for (final ayah in hits.take(suggestionCount))
                     _ayahRow(ayah, query, maxLines: 1),

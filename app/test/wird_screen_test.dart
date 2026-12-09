@@ -124,10 +124,10 @@ void main() {
               .selected,
           isFalse,
         );
-        expect(find.text('٢٠٢٦-١١-٣٠'), findsOneWidget);
+        expect(find.text('2026-11-30'), findsOneWidget);
         await t.tap(find.text('أمس'));
         await t.pumpAndSettle();
-        expect(find.text('٢٠٢٦-١١-٢٩'), findsOneWidget);
+        expect(find.text('2026-11-29'), findsOneWidget);
         await t.tap(find.text('إلغاء'));
         await t.pumpAndSettle();
         expect(repo.logs.length, before);
@@ -247,13 +247,13 @@ void main() {
               )
               .controller
               .text;
-          expect(endText(), '٤');
+          expect(endText(), '4');
           await t.tap(find.byKey(const ValueKey('record-yesterday')));
           await t.pumpAndSettle();
-          expect(endText(), '٢');
+          expect(endText(), '2');
           await t.tap(find.byKey(const ValueKey('record-today')));
           await t.pumpAndSettle();
-          expect(endText(), '٤');
+          expect(endText(), '4');
           if (saveYesterday) {
             await t.tap(find.byKey(const ValueKey('record-yesterday')));
             await t.pumpAndSettle();
@@ -401,7 +401,7 @@ void main() {
       ),
     );
     await t.pumpAndSettle();
-    expect(find.text('صفحة ٢٠١–٢١٠'), findsOneWidget);
+    expect(find.text('صفحة 201–210'), findsOneWidget);
     await t.tap(find.text('تسجيل المراجعة'));
     await t.pumpAndSettle();
     await t.enterText(find.byKey(const ValueKey('review-end')), '205');
@@ -416,7 +416,7 @@ void main() {
     ]);
     await t.tap(find.text('الخطة'));
     await t.pumpAndSettle();
-    expect(find.text('الموضع الحالي ٢٠٦'), findsOneWidget);
+    expect(find.text('الموضع الحالي 206'), findsOneWidget);
   });
   testWidgets('review start validates, clears and survives an empty re-save', (
     t,
@@ -477,7 +477,7 @@ void main() {
       find.byKey(const ValueKey('review-start')),
     );
     expect(field.controller!.text, isEmpty);
-    expect(find.text('الموضع الحالي ٣'), findsOneWidget);
+    expect(find.text('الموضع الحالي 3'), findsOneWidget);
     await t.enterText(find.byKey(const ValueKey('review-amount')), '1');
     await save();
     expect(repo.plans.firstWhere((r) => r['kind'] == 'review')['data'], {
@@ -555,13 +555,13 @@ void main() {
           findsOneWidget,
         );
         expect(
-          find.descendant(of: pagesCard, matching: find.text('٣')),
+          find.descendant(of: pagesCard, matching: find.text('3')),
           findsOneWidget,
         );
         expect(find.textContaining('صفحات المراجعة:'), findsNothing);
         expect(find.byKey(const ValueKey('stats-streak')), findsOneWidget);
-        expect(find.text('مراجعة · هذا الأسبوع ١/٥'), findsOneWidget);
-        expect(find.text('حفظ · هذا الأسبوع ١/٥'), findsOneWidget);
+        expect(find.text('مراجعة · هذا الأسبوع 1/5'), findsOneWidget);
+        expect(find.text('حفظ · هذا الأسبوع 1/5'), findsOneWidget);
         expect(
           t
               .widget<LinearProgressIndicator>(
@@ -608,7 +608,7 @@ void main() {
         await t.pumpAndSettle();
         await t.tap(find.text('اليوم'));
         await t.pumpAndSettle();
-        expect(find.textContaining('١/٣'), findsOneWidget);
+        expect(find.textContaining('1/3'), findsOneWidget);
         expect(t.takeException(), isNull);
       });
     }
@@ -677,7 +677,7 @@ void main() {
         ),
       );
       await t.pumpAndSettle();
-      expect(find.text('صفحة ٣–٤'), findsOneWidget);
+      expect(find.text('صفحة 3–4'), findsOneWidget);
       await t.tap(find.text('الخطة'));
       await t.pumpAndSettle();
       await t.enterText(find.byKey(const ValueKey('review-amount')), '1');
@@ -687,7 +687,7 @@ void main() {
       expect((repo.logs.single['data'] as Map)['pages'], [1, 2]);
       await t.tap(find.text('اليوم'));
       await t.pumpAndSettle();
-      expect(find.text('صفحة ٣'), findsOneWidget);
+      expect(find.text('صفحة 3'), findsOneWidget);
     },
   );
   testWidgets('review dialog keeps the opening date over midnight', (t) async {

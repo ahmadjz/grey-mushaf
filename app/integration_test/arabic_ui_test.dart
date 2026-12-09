@@ -68,7 +68,7 @@ void main() {
       await tester.tap(next);
       await tester.pumpAndSettle();
       expect(controller.page, 1);
-      expect(find.text('صفحة ٢، جزء ١'), findsOneWidget);
+      expect(find.text('صفحة 2، جزء 1'), findsOneWidget);
       debugPrint('ARABIC_ARROW_SHOT ready');
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(seconds: 20)),

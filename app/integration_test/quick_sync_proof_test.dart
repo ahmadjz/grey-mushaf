@@ -126,11 +126,11 @@ void main() {
         await show();
       }
       expect(find.text('نظرة سريعة'), findsOneWidget);
-      expect(find.text('صفحة ١٠–١١'), findsOneWidget);
+      expect(find.text('صفحة 10–11'), findsOneWidget);
       await t.tap(find.text('الإحصائيات'));
       await t.pumpAndSettle();
-      expect(find.text('نظرة سريعة · هذا الأسبوع ١/٣'), findsOneWidget);
-      expect(find.text('مراجعة · هذا الأسبوع ١/٥'), findsOneWidget);
+      expect(find.text('نظرة سريعة · هذا الأسبوع 1/3'), findsOneWidget);
+      expect(find.text('مراجعة · هذا الأسبوع 1/5'), findsOneWidget);
       final logs = await store.wirdValues(SyncKind.dayLog);
       expect(logs.where((r) => r['kind'] == 'quick'), hasLength(1));
       expect(

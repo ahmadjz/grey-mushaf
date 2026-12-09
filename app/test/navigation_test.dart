@@ -154,7 +154,7 @@ void main() {
     await tester.tap(find.byTooltip('قائمة السور'));
     await tester.pumpAndSettle();
     expect(find.text('سورة الفاتحة'), findsOneWidget);
-    expect(find.text('مكية - ٧ آيات'), findsOneWidget);
+    expect(find.text('مكية - 7 آيات'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('surah-8')),
       300,
@@ -170,7 +170,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('juz-9')),
-        matching: find.text('١٦٢'),
+        matching: find.text('162'),
       ),
       findsOneWidget,
     );
@@ -196,8 +196,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('العلامات'));
       await tester.pumpAndSettle();
-      expect(find.text('صفحة ٥٠'), findsOneWidget);
-      expect(find.text('سورة آل عمران، جزء ٣'), findsOneWidget);
+      expect(find.text('صفحة 50'), findsOneWidget);
+      expect(find.text('سورة آل عمران، جزء 3'), findsOneWidget);
       await tester.tap(find.byTooltip('إزالة العلامة'));
       await tester.pumpAndSettle();
       expect(store.saved, isEmpty);
@@ -259,21 +259,49 @@ void main() {
     await open(tester);
     await menu(tester, 'انتقال سريع');
     await tester.enterText(find.byKey(const ValueKey('jump-page')), '٣٠٠');
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('jump-page')))
+          .controller!
+          .text,
+      '٣٠٠',
+    );
     await tester.tap(find.byKey(const ValueKey('jump-go')));
     await settleJump(tester);
     expect(shown(300), isTrue);
 
     await menu(tester, 'انتقال سريع');
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('jump-page')))
+          .decoration!
+          .hintText,
+      '300',
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('jump-ayah')))
+          .decoration!
+          .hintText,
+      '1–110',
+    );
     await tester.enterText(find.byKey(const ValueKey('jump-page')), '700');
     await tester.tap(find.byKey(const ValueKey('jump-go')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('jump-error')), findsOneWidget);
+    expect(find.text('صفحة من 1 إلى 604'), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('jump-page')), '22');
     await tester.tap(find.byKey(const ValueKey('jump-go')));
     await settleJump(tester);
     await menu(tester, 'انتقال سريع');
-    expect(find.text('٢. البقرة'), findsOneWidget);
-    await tester.enterText(find.byKey(const ValueKey('jump-ayah')), '255');
+    expect(find.text('2. البقرة'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('jump-ayah')), '٢٥٥');
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('jump-ayah')))
+          .controller!
+          .text,
+      '٢٥٥',
+    );
     await tester.tap(find.byKey(const ValueKey('jump-go')));
     await settleJump(tester);
     final page = index.pageOf(2, 255)!;
@@ -294,7 +322,7 @@ void main() {
     final all = search.find('أيها الذين');
     expect(all.length, greaterThan(5));
     expect(find.byKey(const ValueKey('search-ayah-2:104')), findsOneWidget);
-    expect(find.text('سورة (٢) البقرة: ١٠٤ (صفحة ١٦)'), findsOneWidget);
+    expect(find.text('سورة (2) البقرة: 104 (صفحة 16)'), findsOneWidget);
     expect(find.byKey(const ValueKey('search-full')), findsOneWidget);
     expect(
       find.byWidgetPredicate(
@@ -306,15 +334,7 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('search-full')));
     await tester.pumpAndSettle();
-    expect(
-      find.textContaining(
-        '${all.length}'.replaceAllMapped(
-          RegExp(r'\d'),
-          (m) => '٠١٢٣٤٥٦٧٨٩'[int.parse(m[0]!)],
-        ),
-      ),
-      findsOneWidget,
-    );
+    expect(find.textContaining('${all.length}'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('search-ayah-2:104')));
     await settleJump(tester);
     expect(shown(16), isTrue);
@@ -332,9 +352,9 @@ void main() {
     await menu(tester, 'بحث');
     await tester.enterText(find.byKey(const ValueKey('search-field')), '٣٠');
     await tester.pumpAndSettle();
-    expect(find.text('صفحة ٣٠'), findsOneWidget);
-    expect(find.text('الجزء ٣٠'), findsOneWidget);
-    await tester.tap(find.text('الجزء ٣٠'));
+    expect(find.text('صفحة 30'), findsOneWidget);
+    expect(find.text('الجزء 30'), findsOneWidget);
+    await tester.tap(find.text('الجزء 30'));
     await settleJump(tester);
     expect(shown(index.juzPage(30)), isTrue);
 

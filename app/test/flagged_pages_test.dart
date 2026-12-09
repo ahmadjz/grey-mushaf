@@ -132,9 +132,7 @@ void main() {
     expect(
       find.descendant(
         of: bar,
-        matching: find.text(
-          'صفحة ${arabicDigits(page)}، جزء ${arabicDigits(place.juz)}',
-        ),
+        matching: find.text('صفحة $page، جزء ${place.juz}'),
       ),
       findsOneWidget,
     );

@@ -91,7 +91,7 @@ void main() {
         );
         await tab('اليوم');
         expect(find.byType(Card), findsOneWidget);
-        expect(find.text('صفحة ١–١٠'), findsOneWidget);
+        expect(find.text('صفحة 1–10'), findsOneWidget);
         expect(find.text('حفظ جديد'), findsNothing);
         expect(find.text('مراجعة المحفوظ الجديد'), findsNothing);
         assertions.add('Review-only Today has one card, target 1–10');

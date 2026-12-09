@@ -72,8 +72,8 @@ void main() {
       expect((repo.logs.single['data'] as Map)['pages'], [3, 4, 5]);
       await t.tap(find.text('الإحصائيات'));
       await t.pumpAndSettle();
-      expect(find.text('نظرة سريعة · هذا الأسبوع ١/٣'), findsOneWidget);
-      expect(find.text('مراجعة · هذا الأسبوع ٠/٥'), findsOneWidget);
+      expect(find.text('نظرة سريعة · هذا الأسبوع 1/3'), findsOneWidget);
+      expect(find.text('مراجعة · هذا الأسبوع 0/5'), findsOneWidget);
       await t.tap(find.text('الخطة'));
       await t.pumpAndSettle();
       await tap('quick-delete');

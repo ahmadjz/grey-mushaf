@@ -103,7 +103,7 @@ void main() {
           t
               .widget<TextFormField>(find.byKey(const ValueKey('review-end')))
               .initialValue,
-          '١٠',
+          '10',
         );
         await t.tap(find.text('تسجيل'));
         await t.pumpAndSettle();
@@ -179,15 +179,15 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('stats-pages')),
-          matching: find.text('١٠'),
+          matching: find.text('10'),
         ),
         findsOneWidget,
       );
-      expect(find.text('صفحات المراجعة: ١٠'), findsNothing);
+      expect(find.text('صفحات المراجعة: 10'), findsNothing);
       expect(find.byKey(const ValueKey('stats-streak')), findsOneWidget);
       expect(find.byKey(const ValueKey('hifz-progress')), findsOneWidget);
-      expect(find.text('مراجعة · هذا الأسبوع ١/٥'), findsOneWidget);
-      expect(find.text('حفظ · هذا الأسبوع ١/٥'), findsOneWidget);
+      expect(find.text('مراجعة · هذا الأسبوع 1/5'), findsOneWidget);
+      expect(find.text('حفظ · هذا الأسبوع 1/5'), findsOneWidget);
       assertions.add(
         'Today logged state and statistics verified ($phase process)',
       );

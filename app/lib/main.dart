@@ -2009,8 +2009,8 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                           ),
                         Text(
                           place == null
-                              ? 'صفحة ${arabicDigits(number)}'
-                              : 'صفحة ${arabicDigits(number)}، جزء ${arabicDigits(place.juz)}',
+                              ? 'صفحة $number'
+                              : 'صفحة $number، جزء ${place.juz}',
                           textDirection: TextDirection.rtl,
                           style: const TextStyle(fontSize: 13),
                         ),

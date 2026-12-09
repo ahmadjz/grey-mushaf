@@ -306,11 +306,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
       while (i < pages.length && pages[i] == last + 1) {
         last = pages[i++];
       }
-      chunks.add(
-        first == last
-            ? arabicDigits(first)
-            : '${arabicDigits(first)}–${arabicDigits(last)}',
-      );
+      chunks.add(first == last ? first.toString() : '$first–$last');
     }
     return 'صفحة ${chunks.join('، ')}';
   }
@@ -338,7 +334,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
 
   String _ayahLabel(String word) {
     final parts = word.split(':').map(int.parse).toList();
-    return '${surahNames[parts[0] - 1]}:${arabicDigits(parts[1])}';
+    return '${surahNames[parts[0] - 1]}:${parts[1]}';
   }
 
   Widget _card(String title, List<Widget> children) => Card(
@@ -359,7 +355,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
       'quick' => _stats!.quickThisWeek,
       _ => _stats!.hifzThisWeek,
     };
-    return 'هذا الأسبوع ${arabicDigits(n)}/${arabicDigits(target)}';
+    return 'هذا الأسبوع $n/$target';
   }
 
   Widget _recordDay(
@@ -392,12 +388,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
             ),
           ],
         ),
-        Text(
-          selected.replaceAllMapped(
-            RegExp(r'\d'),
-            (m) => arabicDigits(int.parse(m[0]!)),
-          ),
-        ),
+        Text(selected),
       ],
     );
   }
@@ -500,7 +491,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
 
     final initial = selectedPages();
     var start = initial.first;
-    var input = arabicDigits(initial.last);
+    var input = initial.last.toString();
     String? error;
     final pages = await showDialog<List<int>>(
       context: context,
@@ -519,7 +510,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
                     date = value;
                     final pages = selectedPages();
                     start = pages.first;
-                    input = arabicDigits(pages.last);
+                    input = pages.last.toString();
                     error = null;
                   });
                 }),
@@ -699,7 +690,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
                 children: [
                   if (_review != null) ...[
                     Text(
-                      '🔥 ${arabicDigits(stats.weekStreak)} أسابيع',
+                      '🔥 ${stats.weekStreak} أسابيع',
                       style: Theme.of(context).textTheme.headlineSmall,
                     ),
                     const Text('سلسلة أسابيع المراجعة'),
@@ -726,7 +717,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
                 child: metric(
                   'stats-cycles',
                   'ختمات',
-                  arabicDigits(stats.reviewCycles),
+                  stats.reviewCycles.toString(),
                   Icons.menu_book_outlined,
                 ),
               ),
@@ -734,7 +725,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
                 child: metric(
                   'stats-pages',
                   'صفحات المراجعة',
-                  arabicDigits(stats.pagesReviewed),
+                  stats.pagesReviewed.toString(),
                   Icons.auto_stories_outlined,
                 ),
               ),
@@ -742,9 +733,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
           ),
         if (_hifz != null)
           _card('تقدم الحفظ', [
-            Text(
-              'الحفظ: ${arabicDigits(stats.memorizedPages)} / ${arabicDigits(stats.hifzPages)} صفحة',
-            ),
+            Text('الحفظ: ${stats.memorizedPages} / ${stats.hifzPages} صفحة'),
             const SizedBox(height: 8),
             LinearProgressIndicator(
               key: const ValueKey('hifz-progress'),
@@ -755,13 +744,13 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
               semanticsValue: '${(ratio * 100).round()}%',
             ),
             const SizedBox(height: 8),
-            Text('${arabicDigits((ratio * 100).round())}٪'),
+            Text('${(ratio * 100).round()}٪'),
           ]),
         if (_hifz != null)
           metric(
             'stats-recent',
             'مراجعات المحفوظ الجديد',
-            arabicDigits(stats.recentDays),
+            stats.recentDays.toString(),
             Icons.done_all,
           ),
         if (_review != null)
@@ -776,7 +765,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
                       child: Text(
                         localDate(_weeks[i].first)
                             .split('-')
-                            .map((s) => arabicDigits(int.parse(s)))
+                            .map((s) => int.parse(s).toString())
                             .join('/'),
                         style: Theme.of(context).textTheme.labelMedium,
                       ),
@@ -797,7 +786,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
                     SizedBox(
                       width: 32,
                       child: Text(
-                        arabicDigits(_weeks[i].pages),
+                        _weeks[i].pages.toString(),
                         textAlign: TextAlign.end,
                       ),
                     ),
@@ -999,14 +988,14 @@ class _PlanCardState extends State<_PlanCard> {
     super.initState();
     final ranges = widget.review?.ranges ?? widget.hifz?.ranges ?? [];
     for (final r in ranges) {
-      _addRow(arabicDigits(r.first), arabicDigits(r.last));
+      _addRow(r.first.toString(), r.last.toString());
     }
     if (_rows.isEmpty) _addRow('', '');
     _amount = TextEditingController(
-      text: arabicDigits(widget.review?.pagesPerDay ?? 10),
+      text: (widget.review?.pagesPerDay ?? 10).toString(),
     );
     _recent = TextEditingController(
-      text: arabicDigits(widget.hifz?.recentPages ?? 10),
+      text: (widget.hifz?.recentPages ?? 10).toString(),
     );
     _days = widget.isReview ? widget.review?.daysPerWeek ?? 5 : widget.hifzDays;
     _unit = widget.hifz?.unit ?? HifzUnit.half;
@@ -1066,7 +1055,7 @@ class _PlanCardState extends State<_PlanCard> {
 
   String? _pageError(String text) {
     if (text.trim().isEmpty) return 'أدخل رقم الصفحة';
-    return _page(text) == null ? 'من ١ إلى ٦٠٤' : null;
+    return _page(text) == null ? 'من 1 إلى 604' : null;
   }
 
   String? _endError(int i) {
@@ -1128,9 +1117,7 @@ class _PlanCardState extends State<_PlanCard> {
         decoration: InputDecoration(labelText: label),
         validator: (v) {
           final n = readNumber(v!);
-          return n == null || n < min || n > 604
-              ? 'من ${arabicDigits(min)} إلى ٦٠٤'
-              : null;
+          return n == null || n < min || n > 604 ? 'من $min إلى 604' : null;
         },
       );
 
@@ -1144,7 +1131,7 @@ class _PlanCardState extends State<_PlanCard> {
           : 'أبدأ المراجعة من صفحة (اختياري)',
       hintText: widget.currentPage == null
           ? null
-          : 'الموضع الحالي ${arabicDigits(widget.currentPage!)}',
+          : 'الموضع الحالي ${widget.currentPage!}',
     ),
     validator: (value) {
       if (value!.trim().isEmpty) return null;
@@ -1185,7 +1172,7 @@ class _PlanCardState extends State<_PlanCard> {
           for (var d = 1; d <= 7; d++)
             ChoiceChip(
               key: ValueKey('$_kind-day-$d'),
-              label: Text(arabicDigits(d)),
+              label: Text(d.toString()),
               selected: _days == d,
               showCheckmark: false,
               onSelected: (_) => setState(() => _days = d),

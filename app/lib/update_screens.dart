@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'app_updates.dart';
+import 'ui_digits.dart';
 
 typedef OpenDownload = Future<bool> Function(Uri page);
 
@@ -222,7 +223,7 @@ class ReleaseNotes extends StatelessWidget {
       children: [
         for (final release in changelog) ...[
           Text(
-            release.version,
+            latinDigits(release.version),
             textDirection: TextDirection.ltr,
             textAlign: TextAlign.end,
             style: theme.textTheme.titleSmall,
@@ -231,7 +232,10 @@ class ReleaseNotes extends StatelessWidget {
           for (final change in release.changes)
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
-              child: Text('• $change', style: theme.textTheme.bodyMedium),
+              child: Text(
+                '• ${latinDigits(change)}',
+                style: theme.textTheme.bodyMedium,
+              ),
             ),
           const SizedBox(height: 12),
         ],

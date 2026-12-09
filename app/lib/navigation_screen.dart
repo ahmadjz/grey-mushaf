@@ -64,8 +64,8 @@ class _NavigationScreenState extends State<NavigationScreen> {
             key: ValueKey('juz-$juz'),
             tileColor: muted,
             dense: true,
-            title: Text('الجزء ${arabicDigits(juz)}'),
-            trailing: Text(arabicDigits(juzPage)),
+            title: Text('الجزء $juz'),
+            trailing: Text(juzPage.toString()),
             onTap: () => Navigator.pop(context, pageTarget(juzPage)),
           ),
         );
@@ -77,13 +77,13 @@ class _NavigationScreenState extends State<NavigationScreen> {
           key: ValueKey('surah-$surah'),
           leading: SizedBox(
             width: 32,
-            child: Center(child: Text(arabicDigits(surah))),
+            child: Center(child: Text(surah.toString())),
           ),
           title: Text('سورة ${surahNames[surah - 1]}'),
           subtitle: Text(
-            '${medinanSurahs.contains(surah) ? 'مدنية' : 'مكية'} - ${arabicDigits(count)} آيات',
+            '${medinanSurahs.contains(surah) ? 'مدنية' : 'مكية'} - $count آيات',
           ),
-          trailing: Text(arabicDigits(page)),
+          trailing: Text(page.toString()),
           onTap: () => Navigator.pop(context, pageTarget(page)),
         ),
       );
@@ -104,9 +104,9 @@ class _NavigationScreenState extends State<NavigationScreen> {
           ListTile(
             key: ValueKey('bookmark-$page'),
             leading: const Icon(Icons.bookmark),
-            title: Text('صفحة ${arabicDigits(page)}'),
+            title: Text('صفحة $page'),
             subtitle: Text(
-              'سورة ${surahNames[widget.index.place(page).surah - 1]}، جزء ${arabicDigits(widget.index.place(page).juz)}',
+              'سورة ${surahNames[widget.index.place(page).surah - 1]}، جزء ${widget.index.place(page).juz}',
             ),
             trailing: IconButton(
               tooltip: 'إزالة العلامة',

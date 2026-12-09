@@ -68,14 +68,14 @@ void main() {
         await t.pumpAndSettle();
         await t.tap(find.text('اليوم'));
         await t.pumpAndSettle();
-        expect(find.text('صفحة ٢٠١–٢١٠'), findsOneWidget);
+        expect(find.text('صفحة 201–210'), findsOneWidget);
         assertions.add('Today 201–210 after setting start 201');
         await t.tap(find.text('الإحصائيات'));
         await t.pumpAndSettle();
         expect(
           find.descendant(
             of: find.byKey(const ValueKey('stats-pages')),
-            matching: find.text('٠'),
+            matching: find.text('0'),
           ),
           findsOneWidget,
         );
@@ -90,13 +90,13 @@ void main() {
           t
               .widget<TextFormField>(find.byKey(const ValueKey('review-end')))
               .initialValue,
-          '٢١٠',
+          '210',
         );
         await t.tap(find.text('تسجيل'));
         await t.pumpAndSettle();
         now = now.add(const Duration(days: 1));
         await open();
-        expect(find.text('صفحة ٢١١–٢٢٠'), findsOneWidget);
+        expect(find.text('صفحة 211–220'), findsOneWidget);
         assertions.add('Tomorrow 211–220 after same-day log saved after start');
       } finally {
         await t.pumpWidget(const SizedBox());

@@ -44,7 +44,7 @@ class _QuickJumpState extends State<_QuickJump> {
     if (_page.text.trim().isNotEmpty) {
       final page = readNumber(_page.text);
       if (page == null || page < 1 || page > 604) {
-        setState(() => _error = 'صفحة من ١ إلى ٦٠٤');
+        setState(() => _error = 'صفحة من 1 إلى 604');
         return;
       }
       Navigator.pop(context, pageTarget(page));
@@ -57,9 +57,7 @@ class _QuickJumpState extends State<_QuickJump> {
     final ayah = readNumber(_ayah.text);
     final page = ayah == null ? null : index.pageOf(_surah, ayah);
     if (page == null) {
-      setState(
-        () => _error = 'آية من ١ إلى ${arabicDigits(index.ayahCount(_surah))}',
-      );
+      setState(() => _error = 'آية من 1 إلى ${index.ayahCount(_surah)}');
       return;
     }
     Navigator.pop(context, (page: page, surah: _surah, ayah: ayah));
@@ -80,7 +78,7 @@ class _QuickJumpState extends State<_QuickJump> {
             keyboardType: TextInputType.number,
             decoration: InputDecoration(
               labelText: 'الصفحة',
-              hintText: arabicDigits(widget.currentPage),
+              hintText: widget.currentPage.toString(),
             ),
             onSubmitted: (_) => _go(),
           ),
@@ -94,9 +92,7 @@ class _QuickJumpState extends State<_QuickJump> {
               for (var surah = 1; surah <= 114; surah++)
                 DropdownMenuItem(
                   value: surah,
-                  child: Text(
-                    '${arabicDigits(surah)}. ${surahNames[surah - 1]}',
-                  ),
+                  child: Text('$surah. ${surahNames[surah - 1]}'),
                 ),
             ],
             onChanged: (surah) => setState(() {
@@ -111,7 +107,7 @@ class _QuickJumpState extends State<_QuickJump> {
             keyboardType: TextInputType.number,
             decoration: InputDecoration(
               labelText: 'الآية',
-              hintText: '١–${arabicDigits(widget.index.ayahCount(_surah))}',
+              hintText: '1–${widget.index.ayahCount(_surah)}',
             ),
             onChanged: (_) {
               if (_page.text.isNotEmpty) _page.clear();

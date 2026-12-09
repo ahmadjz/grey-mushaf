@@ -79,6 +79,23 @@ class Harness {
 }
 
 void main() {
+  testWidgets(
+    'release notes display Latin digits without changing server data',
+    (t) async {
+      final json = configJson();
+      final releases = json['changelog'] as List;
+      (releases.single as Map)['changes'] = ['تحسين ١٢ صفحة'];
+      final config = AppConfig.fromJson(json);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: ReleaseNotes(changelog: config.changelog)),
+        ),
+      );
+      expect(find.text('• تحسين 12 صفحة'), findsOneWidget);
+      expect(config.changelog.single.changes, ['تحسين ١٢ صفحة']);
+    },
+  );
+
   group('AppConfig', () {
     test('reads a config whose apk link is null or missing', () {
       expect(AppConfig.fromJson(configJson()).update, UpdateKind.optional);

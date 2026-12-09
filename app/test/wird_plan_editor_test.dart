@@ -90,6 +90,52 @@ void main() {
     );
   });
 
+  testWidgets('Arabic-Indic plan inputs stay typed and save numerically', (
+    t,
+  ) async {
+    final repo = MemoryWird();
+    await open(t, repo);
+    await tab(t, 'الخطة');
+    for (final entry in {
+      'review-from-0': '١',
+      'review-to-0': '٤',
+      'review-amount': '٢',
+      'review-start': '٢',
+    }.entries) {
+      await type(t, entry.key, entry.value);
+      expect(
+        t
+            .widget<TextFormField>(find.byKey(ValueKey(entry.key)))
+            .controller!
+            .text,
+        entry.value,
+      );
+    }
+    await tap(t, 'review-save');
+    expect(plan(repo, 'review')!['ranges'], [
+      [1, 4],
+    ]);
+    expect(plan(repo, 'review')!['amount'], 2);
+    await tab(t, 'اليوم');
+    await t.tap(find.text('تسجيل المراجعة'));
+    await t.pumpAndSettle();
+    final end = find.byKey(const ValueKey('review-end'));
+    await t.enterText(end, '٣');
+    await t.pump();
+    expect(
+      t
+          .widget<EditableText>(
+            find.descendant(of: end, matching: find.byType(EditableText)),
+          )
+          .controller
+          .text,
+      '٣',
+    );
+    await t.tap(find.text('تسجيل'));
+    await t.pumpAndSettle();
+    expect((repo.logs.single['data'] as Map)['pages'], [2, 3]);
+  });
+
   testWidgets('a re-created memorization plan starts from five days', (
     t,
   ) async {
@@ -113,7 +159,7 @@ void main() {
     await type(t, 'review-from-0', '9');
     await type(t, 'review-to-0', '605');
     await tap(t, 'review-save');
-    expect(find.text('من ١ إلى ٦٠٤'), findsOneWidget);
+    expect(find.text('من 1 إلى 604'), findsOneWidget);
     await type(t, 'review-to-0', '8');
     await tap(t, 'review-save');
     expect(find.text('لا تقل عن صفحة البداية'), findsOneWidget);

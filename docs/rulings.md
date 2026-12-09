@@ -636,4 +636,6 @@ a short Arabic message; leaving returns to the page you were on before.
 Claude's defaults (2026-12-09): choosing أمس keeps the portion the dialog is showing and only changes
 its date (after midnight that is the portion meant for yesterday); for مراجعة المحفوظ الجديد أمس
 records "done" for yesterday without rebuilding yesterday's window; a non-contiguous hifz on أمس is
-blocked with a message rather than saved as a second log.
+blocked with a message rather than saved as a second log. A مراجعة/نظرة سريعة entry for أمس when a
+new start point was set today is saved and counted in the stats, but does not move today's portion
+(the new start point wins).

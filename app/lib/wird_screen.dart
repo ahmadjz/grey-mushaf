@@ -749,7 +749,7 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
               semanticsValue: '${(ratio * 100).round()}%',
             ),
             const SizedBox(height: 8),
-            Text('${(ratio * 100).round()}٪'),
+            Text('${(ratio * 100).round()}%'),
           ]),
         if (_hifz != null)
           metric(

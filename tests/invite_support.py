@@ -98,7 +98,8 @@ class LocalPB:
 
     def start(self):
         self.log = open(self.directory / 'server.log', 'ab')
-        self.process = subprocess.Popen([self.binary, 'serve', f'--http=127.0.0.1:{self.port}', *self.args],
+        self.process = subprocess.Popen([self.binary, 'serve', '--automigrate=false',
+            f'--http=127.0.0.1:{self.port}', *self.args],
             stdout=self.log, stderr=self.log, env=self.env)
         for _ in range(100):
             try:

@@ -9,7 +9,7 @@ import threading
 import time
 
 from invite_support import LocalPB, PASSWORD, ROOT
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 OUT = ROOT / 'docs/runs/shots'
 FLUTTER = '/home/ahmadjz/development/flutter/bin/flutter'
@@ -55,7 +55,7 @@ def capture_android(stop):
             raw = OUT / f'invite-android-{phase}-raw.png'
             with raw.open('wb') as output:
                 subprocess.run([ADB, '-s', 'emulator-5554', 'exec-out', 'screencap', '-p'], stdout=output, check=True)
-            subprocess.run(['magick', str(raw), '-resize', '720x>', str(OUT / f'invite-android-{phase}-preview.png')], check=True)
+            subprocess.run(['magick', str(raw), '-resize', '720x720>', str(OUT / f'invite-android-{phase}-preview.png')], check=True)
         stop.wait(.2)
 
 
@@ -100,27 +100,47 @@ try:
             page.goto(pb.base)
             page.locator('flt-semantics-placeholder').evaluate('(element) => element.click()')
             page.get_by_role('textbox', name='البريد الإلكتروني').wait_for()
+        def enter(field, value):
+            # Flutter's semantics input needs real focus and keyboard events.
+            field.click()
+            expect(field).to_be_focused()
+            # Allow Flutter to finish applying focus before the first keystroke.
+            field.page.wait_for_timeout(250)
+            field.press('ControlOrMeta+A')
+            field.press_sequentially(value, delay=80)
+            expect(field).to_have_value(value)
+
         shell()
-        page.get_by_role('textbox', name='البريد الإلكتروني').fill('owner@test.local')
-        page.get_by_role('textbox', name='كلمة المرور', exact=True).fill(PASSWORD)
+        enter(page.get_by_role('textbox', name='البريد الإلكتروني'), 'owner@test.local')
+        enter(page.get_by_role('textbox', name='كلمة المرور', exact=True), PASSWORD)
         page.get_by_role('button', name='إنشاء حساب', exact=True).click()
         _, invitation = pb.invite()
-        page.get_by_role('textbox', name='رمز الدعوة').fill(invitation['code'])
-        page.get_by_role('textbox', name='الاسم', exact=True).fill('صديق الويب')
-        page.get_by_role('textbox', name='البريد الإلكتروني').fill('chrome@test.local')
-        page.get_by_role('textbox', name='كلمة المرور', exact=True).fill(PASSWORD)
+        enter(page.get_by_role('textbox', name='رمز الدعوة'), invitation['code'])
+        enter(page.get_by_role('textbox', name='الاسم', exact=True), 'صديق الويب')
+        enter(page.get_by_role('textbox', name='البريد الإلكتروني'), 'chrome@test.local')
+        enter(page.get_by_role('textbox', name='كلمة المرور', exact=True), PASSWORD)
         page.screenshot(path=str(OUT / 'invite-chrome-signup.png'))
-        page.get_by_role('button', name='إنشاء الحساب', exact=True).click()
-        page.get_by_text('أرسلنا رسالة التفعيل.', exact=False).wait_for()
-        page.get_by_role('textbox', name='كلمة المرور', exact=True).fill(PASSWORD)
-        page.get_by_role('button', name='تسجيل الدخول', exact=True).click()
-        page.get_by_text('لم يتم تفعيل هذا الحساب بعد', exact=True).wait_for()
+        with page.expect_response(lambda response: response.url.endswith('/api/mushaf/signup')) as signup:
+            page.get_by_role('button', name='إنشاء الحساب', exact=True).click()
+        submitted = signup.value.request.post_data_json
+        assert submitted['email'] == 'chrome@test.local'
+        assert submitted['password'] == PASSWORD
+        assert signup.value.status == 201
+        print('Chrome signup: HTTP 201', flush=True)
+        page.locator('flt-semantics-host').get_by_text('أرسلنا رسالة التفعيل.', exact=False).wait_for()
+        enter(page.get_by_role('textbox', name='كلمة المرور', exact=True), PASSWORD)
+        with page.expect_response(lambda response: response.url.endswith('/users/auth-with-password')) as login:
+            page.get_by_role('button', name='تسجيل الدخول', exact=True).click()
+        assert login.value.request.post_data_json == {'identity': 'chrome@test.local', 'password': PASSWORD}
+        print(f'Chrome unverified login: HTTP {login.value.status}', flush=True)
+        assert login.value.status == 403
+        page.locator('flt-semantics-host').get_by_text('لم يتم تفعيل هذا الحساب بعد', exact=True).wait_for()
         page.get_by_role('button', name='إعادة إرسال رسالة التفعيل', exact=True).click()
-        page.get_by_text('إن كان الحساب بحاجة إلى تفعيل', exact=False).wait_for()
+        page.locator('flt-semantics-host').get_by_text('إن كان الحساب بحاجة إلى تفعيل', exact=False).wait_for()
         page.screenshot(path=str(OUT / 'invite-chrome-resend.png'))
         page.get_by_role('button', name='نسيت كلمة المرور', exact=True).click()
         page.get_by_role('button', name='إرسال رابط الاستعادة', exact=True).click()
-        page.get_by_text('فستصلك رسالة لتعيين كلمة مرور جديدة', exact=False).wait_for()
+        page.locator('flt-semantics-host').get_by_text('فستصلك رسالة لتعيين كلمة مرور جديدة', exact=False).wait_for()
         page.screenshot(path=str(OUT / 'invite-chrome-forgot.png'))
         assert not private and not context.cookies()
         print('Chrome signup/resend/forgot: controls work; zero mushaf requests; no cookies', flush=True)
@@ -135,11 +155,11 @@ try:
         owner_page = owner_context.new_page()
         owner_page.goto(pb.base)
         owner_page.locator('flt-semantics-placeholder').evaluate('(element) => element.click()')
-        owner_page.get_by_role('textbox', name='البريد الإلكتروني').fill('owner@test.local')
-        owner_page.get_by_role('textbox', name='كلمة المرور', exact=True).fill(PASSWORD)
+        enter(owner_page.get_by_role('textbox', name='البريد الإلكتروني'), 'owner@test.local')
+        enter(owner_page.get_by_role('textbox', name='كلمة المرور', exact=True), PASSWORD)
         owner_page.get_by_role('button', name='تسجيل الدخول', exact=True).click()
         owner_page.get_by_role('button', name='دعوة صديق', exact=True).click()
-        owner_page.get_by_text('صالح لسبعة أيام ولمرة واحدة', exact=True).wait_for()
+        owner_page.locator('flt-semantics-host').get_by_text('صالح لسبعة أيام ولمرة واحدة', exact=True).wait_for()
         owner_page.screenshot(path=str(OUT / 'invite-chrome-invite.png'))
         print('Chrome owner invite: server capability, code generation, share/copy actions visible', flush=True)
         browser.close()

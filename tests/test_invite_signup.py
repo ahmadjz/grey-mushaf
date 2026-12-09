@@ -26,6 +26,20 @@ def records(pb, name):
     return pb.request('GET', f'/api/collections/{name}/records?perPage=100', token=pb.admin)[1]['items']
 
 
+def test_fixture_collection_changes_leave_source_migrations_unchanged(tmp_path):
+    migrations = tmp_path / 'migrations'
+    shutil.copytree(ROOT / 'server/pb_migrations', migrations)
+    before = {path.name: path.read_bytes() for path in migrations.glob('*.js')}
+    instance = LocalPB(migrations=migrations)
+    try:
+        status, result = instance.request('PATCH', '/api/collections/users',
+            {'passwordResetToken': {'duration': 10}}, instance.admin)
+        assert status == 200, result
+        assert {path.name: path.read_bytes() for path in migrations.glob('*.js')} == before
+    finally:
+        instance.close()
+
+
 def token_from(pb, marker):
     for _ in range(100):
         for raw in reversed(pb.smtp.messages):

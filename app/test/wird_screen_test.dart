@@ -71,7 +71,7 @@ final words = QuranWords([
 void main() {
   for (final kind in ['review', 'quick', 'hifz', 'recent']) {
     testWidgets(
-      '$kind offers yesterday, cancel writes nothing and today stays undone',
+      '$kind defaults to today, offers yesterday, cancel writes nothing and today stays undone',
       (t) async {
         t.view.physicalSize = const Size(1000, 1600);
         t.view.devicePixelRatio = 1;
@@ -110,6 +110,20 @@ void main() {
         final before = repo.logs.length;
         await t.tap(find.text(action));
         await t.pumpAndSettle();
+        expect(
+          t
+              .widget<ChoiceChip>(find.byKey(const ValueKey('record-today')))
+              .selected,
+          isTrue,
+        );
+        expect(
+          t
+              .widget<ChoiceChip>(
+                find.byKey(const ValueKey('record-yesterday')),
+              )
+              .selected,
+          isFalse,
+        );
         expect(find.text('٢٠٢٦-١١-٣٠'), findsOneWidget);
         await t.tap(find.text('أمس'));
         await t.pumpAndSettle();
@@ -179,8 +193,186 @@ void main() {
       await t.tap(find.text('تسجيل'));
       await t.pumpAndSettle();
       expect(repo.logs.single['date'], '2026-11-29');
-      expect((repo.logs.single['data'] as Map)['pages'], [2, 3]);
+      expect((repo.logs.single['data'] as Map)['pages'], [1]);
       expect(find.text('تم التسجيل ✓'), findsNothing);
+    });
+  }
+  for (final kind in ['review', 'quick']) {
+    for (final saveYesterday in [true, false]) {
+      testWidgets(
+        '$kind range follows selected day and restores today, saveYesterday=$saveYesterday',
+        (t) async {
+          final repo = MemoryWird()..seed();
+          addTearDown(repo.changes.close);
+          if (kind == 'quick') {
+            repo.plans.add({...repo.plans.first, 'kind': 'quick'});
+          }
+          repo.logs.addAll([
+            {
+              'kind': kind,
+              'date': '2026-11-29',
+              'data': {
+                'pages': [1, 2],
+              },
+            },
+            {
+              'kind': kind,
+              'date': '2026-11-30',
+              'data': {
+                'pages': [3, 4],
+              },
+            },
+          ]);
+          await t.pumpWidget(
+            MaterialApp(
+              home: WirdScreen(
+                repository: repo,
+                quran: words,
+                now: () => DateTime(2026, 11, 30),
+                onOpen: (_) {},
+              ),
+            ),
+          );
+          await t.pumpAndSettle();
+          await t.tap(
+            find.text(
+              kind == 'review' ? 'تسجيل المراجعة' : 'تسجيل النظرة السريعة',
+            ),
+          );
+          await t.pumpAndSettle();
+          final field = find.byKey(ValueKey('$kind-end'));
+          String endText() => t
+              .widget<EditableText>(
+                find.descendant(of: field, matching: find.byType(EditableText)),
+              )
+              .controller
+              .text;
+          expect(endText(), '٤');
+          await t.tap(find.byKey(const ValueKey('record-yesterday')));
+          await t.pumpAndSettle();
+          expect(endText(), '٢');
+          await t.tap(find.byKey(const ValueKey('record-today')));
+          await t.pumpAndSettle();
+          expect(endText(), '٤');
+          if (saveYesterday) {
+            await t.tap(find.byKey(const ValueKey('record-yesterday')));
+            await t.pumpAndSettle();
+          }
+          await t.tap(find.text('تسجيل'));
+          await t.pumpAndSettle();
+          expect(
+            repo.logs.last['date'],
+            saveYesterday ? '2026-11-29' : '2026-11-30',
+          );
+          expect(
+            (repo.logs.last['data'] as Map)['pages'],
+            saveYesterday ? [1, 2] : [3, 4],
+          );
+          expect(repo.logs.length, 2);
+        },
+      );
+    }
+    testWidgets(
+      '$kind replacement warning ignores another kind on selected day',
+      (t) async {
+        final repo = MemoryWird()..seed();
+        addTearDown(repo.changes.close);
+        if (kind == 'quick') {
+          repo.plans.add({...repo.plans.first, 'kind': 'quick'});
+        }
+        for (final day in ['2026-11-29', '2026-11-30']) {
+          repo.logs.add({
+            'kind': kind == 'review' ? 'quick' : 'review',
+            'date': day,
+            'data': {
+              'pages': [1, 2],
+            },
+          });
+        }
+        await t.pumpWidget(
+          MaterialApp(
+            home: WirdScreen(
+              repository: repo,
+              quran: words,
+              now: () => DateTime(2026, 11, 30),
+              onOpen: (_) {},
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        await t.tap(
+          find.text(
+            kind == 'review' ? 'تسجيل المراجعة' : 'تسجيل النظرة السريعة',
+          ),
+        );
+        await t.pumpAndSettle();
+        expect(find.text('سيحل هذا التسجيل محل تسجيل هذا اليوم'), findsNothing);
+        await t.tap(find.byKey(const ValueKey('record-yesterday')));
+        await t.pumpAndSettle();
+        expect(find.text('سيحل هذا التسجيل محل تسجيل هذا اليوم'), findsNothing);
+        await t.tap(find.text('إلغاء'));
+        await t.pumpAndSettle();
+        expect(repo.logs.length, 2);
+      },
+    );
+  }
+  for (final todayExists in [true, false]) {
+    testWidgets('yesterday hifz through UI, today collision=$todayExists', (
+      t,
+    ) async {
+      final repo = MemoryWird()..seed();
+      addTearDown(repo.changes.close);
+      repo.logs.add({
+        'kind': 'hifz',
+        'date': todayExists ? '2026-11-30' : '2026-11-29',
+        'data': {'start': '1:17:1', 'end': '1:18:1'},
+      });
+      await t.pumpWidget(
+        MaterialApp(
+          home: WirdScreen(
+            repository: repo,
+            quran: words,
+            now: () => DateTime(2026, 11, 30),
+            onOpen: (_) {},
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      if (todayExists) {
+        await t.tap(find.text('زيادة'));
+        await t.pumpAndSettle();
+      }
+      await t.tap(find.text('حفظته ✓'));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('record-yesterday')));
+      await t.pumpAndSettle();
+      if (todayExists) {
+        expect(
+          find.text('لا يمكن تسجيل حفظ أمس بعد تسجيل حفظ اليوم'),
+          findsOneWidget,
+        );
+        expect(
+          t
+              .widget<TextButton>(find.widgetWithText(TextButton, 'تسجيل'))
+              .onPressed,
+          isNull,
+        );
+        await t.tap(find.text('إلغاء'));
+        await t.pumpAndSettle();
+        expect((repo.logs.single['data'] as Map)['end'], '1:18:1');
+      } else {
+        expect(
+          t
+              .widget<TextButton>(find.widgetWithText(TextButton, 'تسجيل'))
+              .onPressed,
+          isNotNull,
+        );
+        await t.tap(find.text('تسجيل'));
+        await t.pumpAndSettle();
+        expect(repo.logs.single['date'], '2026-11-29');
+        expect(repo.logs.single['data'], {'start': '1:17:1', 'end': '1:20:1'});
+        expect(find.text('تم الحفظ ✓'), findsNothing);
+      }
     });
   }
   testWidgets('review start hint follows a partial log saved today', (t) async {

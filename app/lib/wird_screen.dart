@@ -493,8 +493,14 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
       ...rangePages(plan.ranges),
       if (kind == 'review') ..._promotedPages,
     }).toList()..sort();
-    final start = target.first;
-    var input = arabicDigits((_today(kind)?.pages ?? target).last);
+    List<int> selectedPages() {
+      final logs = _logs.where((l) => l.kind == kind && l.date == date);
+      return logs.isEmpty ? target : logs.last.pages;
+    }
+
+    final initial = selectedPages();
+    var start = initial.first;
+    var input = arabicDigits(initial.last);
     String? error;
     final pages = await showDialog<List<int>>(
       context: context,
@@ -507,21 +513,29 @@ class _WirdScreenState extends State<WirdScreen> with WidgetsBindingObserver {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _recordDay(
-                  opening,
-                  date,
-                  (value) => update(() => date = value),
-                ),
+                _recordDay(opening, date, (value) {
+                  if (value == date) return;
+                  update(() {
+                    date = value;
+                    final pages = selectedPages();
+                    start = pages.first;
+                    input = arabicDigits(pages.last);
+                    error = null;
+                  });
+                }),
                 if (_logs.any((l) => l.kind == kind && l.date == date))
                   const Text('سيحل هذا التسجيل محل تسجيل هذا اليوم'),
-                TextFormField(
-                  initialValue: input,
-                  onChanged: (value) => input = value,
-                  key: ValueKey('$kind-end'),
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    labelText: 'صفحة النهاية',
-                    errorText: error,
+                KeyedSubtree(
+                  key: ValueKey(date),
+                  child: TextFormField(
+                    initialValue: input,
+                    onChanged: (value) => input = value,
+                    key: ValueKey('$kind-end'),
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: 'صفحة النهاية',
+                      errorText: error,
+                    ),
                   ),
                 ),
               ],

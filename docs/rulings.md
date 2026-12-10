@@ -693,7 +693,8 @@ reminders are later parts.
      seconds; web and Boox behave the same.
 167. **A tap on a word with no tap action toggles the bars like empty space.** That is a grey word
      with no marks (replaces R62's "a grey word with no marks ignores a tap"), a first/last word shown
-     by R136, or a word whose change is still saving. A revealed word still turns grey on a tap (R3)
+     by R136, or a word whose own reveal or re-grey is still saving (a revealed word with only a mark
+     still saving keeps its re-grey tap). A revealed word still turns grey on a tap (R3)
      and a marked word still opens its box (R48), so a second tap on a word just greyed shows the
      bars. With the floating strip open, a tap outside it still only closes it (R62).
 168. **No double-tap guard.** Two quick taps on a revealed word grey it, then toggle the bars; there

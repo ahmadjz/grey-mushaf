@@ -147,6 +147,7 @@ footer a{color:inherit}
 <p>مصحف التثبيت: مصحف المدينة (١٤٤١) بكلمات باهتة، تُظهر فيه الكلمات التي تنساها وتعلّمها لتراها كلما راجعت، مع ورد يومي لمراجعة المحفوظ والحفظ الجديد وإحصائيات، ومزامنة بين الهاتف والجهاز اللوحي والويب.</p>
 <span class="version">آخر إصدار: <span dir="ltr">${escape(config.latest_apk_version)}</span> · أندرويد</span>
 ${action}
+<a href="/tutorials">شروحات</a>
 </div>
 ${notes === "" ? "" : `<div class="notes"><h2>ما الجديد</h2>${notes}</div>`}
 <footer>تم التطوير من قبل أحمد جمعة زبادنة · <a href="https://ahmadjz.tech" dir="ltr">ahmadjz.tech</a></footer>

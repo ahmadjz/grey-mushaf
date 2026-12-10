@@ -1,6 +1,7 @@
 # source and generated assets: large, and not ours to redistribute
 *.zip
 *.apk
+*.mp4
 *.pdf
 *.ai
 /*.png

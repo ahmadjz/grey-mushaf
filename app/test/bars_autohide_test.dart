@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,13 +12,14 @@ import 'package:greymushaf/quran_index.dart';
 import 'package:greymushaf/reveal_store.dart';
 import 'package:greymushaf/update_screens.dart';
 import 'package:greymushaf/word_marks.dart';
+import 'package:greymushaf/wird_planner.dart';
 
 import 'app_updates_test.dart' show MemoryOffers, configJson;
 import 'marks_test.dart' show MemoryToolbar, red;
 import 'memory_reveal_store.dart';
 import 'navigation_test.dart' show MemoryNavigation;
 import 'reader_chrome_test.dart' show TestSettings;
-import 'wird_screen_test.dart' show MemoryWird, words;
+import 'wird_screen_test.dart' show MemoryWird;
 import 'word_target.dart';
 
 class HeldStore extends MemoryRevealStore {
@@ -46,6 +48,7 @@ void main() {
   late MemoryNavigation navigation;
   late GlobalKey<NavigatorState> navigator;
   late List<bool> native;
+  Completer<void>? heldDarkWrite;
   bool fixturesLoaded = false;
 
   Future<void> mount(
@@ -117,6 +120,11 @@ void main() {
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
       call,
     ) async {
+      final held = heldDarkWrite;
+      if (call.method == 'setDarkMode' && held != null) {
+        heldDarkWrite = null;
+        await held.future;
+      }
       if (call.method == 'setBarsVisible') native.add(call.arguments as bool);
       return <String, double>{'statusTop': 24};
     });
@@ -159,7 +167,12 @@ void main() {
           navigation: navigation,
           index: index,
           wird: wird,
-          loadWird: () async => words,
+          loadWird: () async => QuranWords([
+            for (final page in pages)
+              for (final line in page['lines'] as List)
+                for (final word in line['words'] as List)
+                  PlannerWord(page['page'] as int, word['location'] as String),
+          ]),
         ),
       ),
     );
@@ -206,28 +219,191 @@ void main() {
     },
   );
 
+  testWidgets('top bar pointer down restarts and a held press defers expiry', (
+    t,
+  ) async {
+    await mount(t);
+    await toggle(t);
+    await t.pump(const Duration(seconds: 9));
+    final pointer = await t.startGesture(
+      t.getCenter(find.text('الفاتحة').last),
+    );
+    await t.pump(const Duration(seconds: 11));
+    expect(bar, findsOneWidget);
+    await pointer.up();
+    await t.pump();
+    // The title has no action; an expired press hides only after release.
+    expect(bar, findsNothing);
+  });
+
+  for (final activation in [
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.space,
+  ]) {
+    testWidgets(
+      '${activation.keyLabel} activates the focused bar button and restarts expiry',
+      (t) async {
+        await mount(t);
+        await toggle(t);
+        final icon = find.descendant(
+          of: find.byKey(const ValueKey('bookmark-button')),
+          matching: find.byType(Icon),
+        );
+        final focus = Focus.of(t.element(icon));
+        focus.requestFocus();
+        await t.pump();
+        expect(focus.hasPrimaryFocus, true);
+        await t.pump(const Duration(seconds: 9));
+        await t.sendKeyEvent(activation);
+        await t.pumpAndSettle();
+        expect(navigation.bookmarkSavedAt.keys, [1]);
+        await fresh(t);
+      },
+    );
+  }
+
   testWidgets(
-    'top bar pointer down and keyboard activation restart the countdown',
+    'quick jump and its real surah dropdown keep bars covered until both close',
     (t) async {
       await mount(t);
       await toggle(t);
-      await t.pump(const Duration(seconds: 9));
-      final pointer = await t.startGesture(
-        t.getCenter(find.text('الفاتحة').last),
-      );
-      await t.pump(const Duration(seconds: 11));
+      await menu(t, 'انتقال سريع');
+      await t.tap(find.byKey(const ValueKey('jump-surah')));
+      await t.pumpAndSettle();
+      expect(find.text('2. البقرة'), findsOneWidget);
+      await t.pump(const Duration(seconds: 20));
       expect(bar, findsOneWidget);
-      await pointer.up();
-      await t.pump();
-      // The title has no action; an expired press hides only after release.
-      expect(bar, findsNothing);
-      await toggle(t);
-      await t.pump(const Duration(seconds: 9));
-      t
-          .widget<IconButton>(find.byKey(const ValueKey('bookmark-button')))
-          .onPressed!();
+      navigator.currentState!.pop();
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('quick-jump')), findsOneWidget);
+      await t.pump(const Duration(seconds: 20));
+      expect(bar, findsOneWidget);
+      navigator.currentState!.pop();
       await t.pump();
       await fresh(t);
+    },
+  );
+
+  for (final interruption in ['dispose', 'background', 'resume superseded']) {
+    testWidgets('held native apply is invalidated by $interruption', (t) async {
+      await mount(t);
+      final held = Completer<void>();
+      heldDarkWrite = held;
+      await toggle(t);
+      expect(native, [false]);
+      if (interruption == 'dispose') {
+        await t.pumpWidget(const SizedBox());
+      } else {
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        if (interruption == 'resume superseded') {
+          t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+          await t.pump();
+          expect(native.last, true);
+          await t.pump(const Duration(seconds: 9));
+        }
+      }
+      final beforeCompletion = List<bool>.of(native);
+      held.complete();
+      await t.pumpAndSettle();
+      expect(native, beforeCompletion);
+      if (interruption == 'resume superseded') {
+        await t.pump(const Duration(seconds: 1));
+        expect(bar, findsNothing);
+        expect(native.last, false);
+      } else {
+        await t.pump(const Duration(seconds: 20));
+        expect(native, beforeCompletion);
+        if (interruption == 'background') {
+          expect(bar, findsOneWidget);
+          t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+          await t.pump();
+          expect(native.last, true);
+          await fresh(t);
+        }
+      }
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  testWidgets(
+    'completion of a held native bar apply at nine seconds preserves the deadline',
+    (t) async {
+      await mount(t);
+      final held = Completer<void>();
+      heldDarkWrite = held;
+      await toggle(t);
+      await t.pump(const Duration(seconds: 9));
+      expect(bar, findsOneWidget);
+      expect(native, [false]);
+      held.complete();
+      await t.pump();
+      expect(native.last, true);
+      await t.pump(const Duration(seconds: 1));
+      expect(bar, findsNothing);
+      expect(native.last, false);
+    },
+  );
+
+  for (final action in ['mark', 'wheel', 'key']) {
+    testWidgets('$action at nine seconds preserves the deadline', (t) async {
+      await mount(t, tools: const ToolbarPrefs(tools: [MarkTool.singleLine]));
+      await toggle(t);
+      await t.pump(const Duration(seconds: 9));
+      if (action == 'mark') {
+        await longPressTarget(t, first);
+        await t.pump();
+        expect(store.marks(key).line, red);
+        expect(store.state(key), greyWord);
+      } else if (action == 'wheel') {
+        await t.sendEventToBinding(
+          PointerScrollEvent(
+            position: t.getCenter(find.byType(PageView)),
+            scrollDelta: const Offset(0, 120),
+          ),
+        );
+      } else {
+        await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      }
+      await t.pumpAndSettle();
+      if (action != 'mark') {
+        expect(t.widget<PageView>(find.byType(PageView)).controller!.page, 1);
+      }
+      await t.pump(const Duration(seconds: 1));
+      expect(bar, findsNothing);
+    });
+  }
+
+  testWidgets(
+    'flagged swipe crosses expiry and lands on the next flagged page after release',
+    (t) async {
+      await mount(t);
+      store.states[key] = (black: true, count: 1);
+      final second = (pages[1]['lines'] as List)
+          .expand((line) => line['words'] as List)
+          .first;
+      store.states[wordKey(second['location'] as String)] = (
+        black: true,
+        count: 1,
+      );
+      await toggle(t);
+      await menu(t, 'صفحات الكلمات المعلّمة');
+      expect(find.byKey(const ValueKey('page-1')), findsOneWidget);
+      await t.pump(const Duration(seconds: 9));
+      final swipe = await t.startGesture(const Offset(80, 450));
+      await swipe.moveBy(const Offset(80, 0));
+      await t.pump(const Duration(milliseconds: 100));
+      await t.pump(const Duration(seconds: 2));
+      expect(bar, findsOneWidget);
+      await swipe.moveBy(const Offset(220, 0));
+      await swipe.up();
+      await t.pumpAndSettle();
+      expect(bar, findsNothing);
+      expect(t.widget<PageView>(find.byType(PageView)).controller!.page, 1);
+      expect(
+        navigation.lastPage,
+        1,
+      ); // Flagged navigation does not replace the normal page.
+      expect(find.byKey(const ValueKey('page-2')), findsOneWidget);
     },
   );
 
@@ -266,19 +442,18 @@ void main() {
     });
   }
 
-  testWidgets(
-    'reading and native reapply at nine seconds do not reset expiry',
-    (t) async {
-      await mount(t);
-      await toggle(t);
-      await t.pump(const Duration(seconds: 9));
-      await t.longPressAt(testCenter(t, first));
-      t.binding.handleMetricsChanged();
-      await t.pump(const Duration(seconds: 1));
-      expect(bar, findsNothing);
-      expect(store.state(key).black, true);
-    },
-  );
+  testWidgets('reveal and inset reads at nine seconds do not reset expiry', (
+    t,
+  ) async {
+    await mount(t);
+    await toggle(t);
+    await t.pump(const Duration(seconds: 9));
+    await t.longPressAt(testCenter(t, first));
+    t.binding.handleMetricsChanged();
+    await t.pump(const Duration(seconds: 1));
+    expect(bar, findsNothing);
+    expect(store.state(key).black, true);
+  });
 
   testWidgets('popup survives expiry and cancel starts a fresh countdown', (
     t,

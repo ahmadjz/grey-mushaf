@@ -224,6 +224,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   static const _platform = MethodChannel('tech.ahmadjz.greymushaf/reader');
   bool _barsVisible = false;
   Timer? _barsHideTimer;
+  int _barsApplyGeneration = 0;
   ModalRoute<dynamic>? _readerRoute;
   bool _readerRouteCurrent = true;
   bool _barsHideDue = false;
@@ -887,9 +888,19 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   }
 
   Future<void> _setBars() async {
+    final generation = ++_barsApplyGeneration;
+    bool current() =>
+        mounted &&
+        _lifecycle == AppLifecycleState.resumed &&
+        generation == _barsApplyGeneration;
+    if (!current()) return;
+    final dark = _darkMode;
+    final visible = _barsVisible;
     try {
-      await _platform.invokeMethod<void>('setDarkMode', _darkMode);
-      await _platform.invokeMethod<void>('setBarsVisible', _barsVisible);
+      await _platform.invokeMethod<void>('setDarkMode', dark);
+      if (!current()) return;
+      await _platform.invokeMethod<void>('setBarsVisible', visible);
+      if (!current()) return;
       await _readInsets();
     } on MissingPluginException {
       // Native Android owns the system bars.

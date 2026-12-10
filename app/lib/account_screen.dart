@@ -84,6 +84,9 @@ class _AccountScreenState extends State<AccountScreen> {
         }
         return null;
       case _AccountMode.signUp:
+        if (_password.text.runes.length < 8) {
+          return 'كلمة المرور يجب أن تكون 8 أحرف على الأقل';
+        }
         final sent = await widget.engine.register(
           _code.text,
           _name.text,
@@ -124,7 +127,12 @@ class _AccountScreenState extends State<AccountScreen> {
           ? const [AutofillHints.password]
           : null,
       obscureText: password,
-      decoration: InputDecoration(labelText: label),
+      decoration: InputDecoration(
+        labelText: label,
+        helperText: password && _mode == _AccountMode.signUp
+            ? '8 أحرف على الأقل'
+            : null,
+      ),
       onSubmitted: password ? (_) => unawaited(_submit()) : null,
     ),
   );

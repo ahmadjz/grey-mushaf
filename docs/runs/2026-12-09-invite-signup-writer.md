@@ -7,9 +7,9 @@ All 14 pre-check items (5 HIGH + 9 MEDIUM) were accepted; none were rejected. Th
 Red first: missing signup UI failed; invite endpoint returned 404 before implementation.
 The initial async environment setup later overwrote invite-server-red.log; the original 404 result is in the tool transcript.
 
-- Python: 143 passed in 42.37s (Step 7; clean migrations)
-- Flutter: 03:00 +395: All tests passed! (Step 7)
-- Analyze: No issues found! (ran in 2.1s; Step 7)
+- Python: 151 passed in 48.99s (closing gate G1; clean migrations)
+- Flutter: 02:59 +396: All tests passed! (closing gate G1)
+- Analyze: No issues found! (ran in 1.8s; closing gate G1)
 - Android: passed
 - Chrome: Step 4 passed; Step 7 passed public auth flows but production persisted-binding proof remains incomplete (see below).
 
@@ -90,3 +90,19 @@ Step 7 fixes (2026-12-10; resumed from 1dfbd5b):
 - Cleanup: invite-step7-cleanup.json lists every created user, superuser, invite, plan/day-log record and token purpose by record ID, with four complete source ledgers including red tests, both live attempts and the production diagnostic. All isolated PB directories/SMTP captures removed in finally cleanup; no proof PB process remains. No token values retained. FakeLocal/MockClient cases created no external records.
 - Not run to completion: production persisted-binding proof and the remainder of the Step 7 live script. Not run: production deployment, VPS checks, real SMTP delivery, clipboard or WhatsApp actions. Emulator remains available for review. No VPS access/change or push; run log untouched.
 - Step 7 status: findings 1, 2, 4 and 5 addressed; finding 3 partially implemented and unverified after the retry limit. No app implementation changes were required by null/omitted response tests. NEEDS_DECISION: none; the remaining issue is proof automation, not an unsettled behavior choice.
+
+Closing gate G1 (2026-12-10; resumed from 6ef25dd):
+
+- Test first: invite-g1-server-red.log / .exit = 1 (six original cases showed the duplicate message for invalid email/short passwords and custom bounds); invite-g1-widget-red.log / .exit = 1 (missing short-password message/client rejection).
+- server/pb_hooks/account.js:46 validates the email with PocketBase's users email field validator and checks password bounds before the duplicate lookup. Min/max come from the users password field; max=0 follows PocketBase's built-in 71-character fallback. Unicode code points match PasswordField.ValidateValue in the pinned 0.40.4 source. Duplicate and last-resort save fallback messages remain unchanged.
+- tests/test_invite_signup.py:338 adds eight regressions: short ASCII and Unicode passwords, default maximum, duplicate-email plus short-password precedence, three malformed-email cases, and a collection min/max changed to 10/12. Each rejection returns its specific Arabic 400, leaves users and invite usage unchanged, and the same invite then accepts corrected input. The first green attempt exposed PocketBase's automatic trailing period; exact wire-message expectations were corrected (invite-g1-pytest-first.log).
+- app/lib/account_screen.dart:87 rejects passwords shorter than eight Unicode characters before register/request; :132 adds the signup-only helper text «8 أحرف على الأقل». The widget regression checks zero requests/local mutations for seven characters, one request after correction to eight, and hint absence in sign-in mode.
+- invite-g1-widget-green.log / .exit = 0: focused widget regression passed.
+- invite-g1-pytest.log / .exit = 0: 151 passed in 48.99s; duplicate/rate-limit/invite redemption regressions also remain green.
+- Flutter gates: invite-g1-analyze.log / .exit = 0: no issues in 1.8s; invite-g1-flutter.log / .exit = 0: heavy flutter test --concurrency=2 passed all 396 tests in 2:59.
+- Live Chrome proof uses the release lib/main.dart build, real AccountScreen/SQLite and isolated PB/SMTP capture, with local copies of the shipped renderer. invite-g1-live-final.log:1: signup hint visible and seven-character password blocked with zero signup requests. :2: malformed email gives the specific Arabic 400 and leaves invite unused. :3: correcting email with an eight-character password creates the account with the same invite (201) and no session cookie.
+- invite-g1-web-build.exit = 0; invite-g1-live-final.exit = 0. The final browser run reused that exact compiled release build with a fresh isolated server. The first live assertion differed only in PocketBase's trailing period (invite-g1-live.log); no app behavior changed for that correction.
+- Visual proof: invite-g1-short-password-preview.png and invite-g1-bad-email-preview.png inspected together (two images, each maximum dimension 720 px); hint and specific errors are readable, with no clipping.
+- Cleanup: invite-g1-cleanup.json lists every created user, superuser, invite, plan/day-log record and token purpose by record ID, with four complete source ledgers including schema inspections, red tests, both Python gate attempts and both browser runs. All isolated PB directories/SMTP captures removed by finally cleanup; no proof PB server remains. MockClient widget tests created no external records. No token values retained.
+- No VPS access/change, production SMTP, deployment or push. Run log untouched. The earlier Step 7 production persisted-binding proof remains unverified and was not rerun for this scoped G1 fix. NEEDS_DECISION: none.
+- Final G1 checks: git diff --check passed; run log unchanged from 6ef25dd. G1 complete; only the two implementation files, their server/widget tests and this report changed.

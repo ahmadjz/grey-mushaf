@@ -37,6 +37,58 @@ void main() {
     engine.dispose();
   });
 
+  testWidgets('signup rejects short password before sending a request', (
+    tester,
+  ) async {
+    final requests = <http.Request>[];
+    final local = FakeLocal()..values['sentinel'] = 'kept';
+    final engine = SyncEngine(
+      local,
+      PocketBaseApi(
+        'http://pb',
+        client: MockClient((request) async {
+          requests.add(request);
+          return http.Response(jsonEncode({'verificationSent': true}), 201);
+        }),
+      ),
+      online: const Stream.empty(),
+      poll: null,
+    );
+    await tester.pumpWidget(MaterialApp(home: AccountScreen(engine: engine)));
+    expect(find.text('8 أحرف على الأقل'), findsNothing);
+    await tester.tap(find.text('إنشاء حساب'));
+    await tester.pumpAndSettle();
+    for (final (key, value) in [
+      ('account-invite', 'CODE'),
+      ('account-name', 'صديق'),
+      ('account-email', 'friend@test.local'),
+      ('account-password', '1234567'),
+    ]) {
+      await tester.enterText(find.byKey(ValueKey(key)), value);
+    }
+    await tester.ensureVisible(find.text('إنشاء الحساب'));
+    await tester.tap(find.text('إنشاء الحساب'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('كلمة المرور يجب أن تكون 8 أحرف على الأقل'),
+      findsOneWidget,
+    );
+    expect(find.text('8 أحرف على الأقل'), findsOneWidget);
+    expect(requests, isEmpty);
+    expect(local.values, {'sentinel': 'kept'});
+    await tester.enterText(
+      find.byKey(const ValueKey('account-password')),
+      '12345678',
+    );
+    await tester.ensureVisible(find.text('إنشاء الحساب'));
+    await tester.tap(find.text('إنشاء الحساب'));
+    await tester.pumpAndSettle();
+    expect(requests, hasLength(1));
+    expect(find.textContaining('أرسلنا رسالة التفعيل'), findsOneWidget);
+    expect(find.text('8 أحرف على الأقل'), findsNothing);
+    engine.dispose();
+  });
+
   test(
     'registration and email requests preserve all local auth and data',
     () async {

@@ -43,10 +43,19 @@ const signup = (e) => {
     const address = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
     const name = typeof body.name === "string" ? body.name.trim() : "";
     if (!name || name.length > 255 || typeof body.password !== "string") throw new BadRequestError("تحقق من الاسم وكلمة المرور");
+    const users = txApp.findCollectionByNameOrId("users");
+    user = new Record(users);
+    user.setEmail(address);
+    try { users.fields.getByName("email").validateValue(e.request.context(), txApp, user); }
+    catch (_) { throw new BadRequestError("البريد الإلكتروني غير صالح"); }
+    const password = users.fields.getByName("password");
+    const length = Array.from(body.password).length;
+    // PocketBase's PasswordField uses rune length and defaults max=0 to 71.
+    const max = password.max > 0 ? password.max : 71;
+    if (length < password.min) throw new BadRequestError(`كلمة المرور يجب أن تكون ${password.min} أحرف على الأقل`);
+    if (length > max) throw new BadRequestError(`كلمة المرور يجب ألا تتجاوز ${max} حرفًا`);
     const duplicate = txApp.findRecordsByFilter("users", "email = {:email}", "", 1, 0, {email: address});
     if (duplicate.length) throw new BadRequestError(duplicateMessage);
-    user = new Record(txApp.findCollectionByNameOrId("users"));
-    user.setEmail(address);
     user.set("name", name);
     user.setPassword(body.password);
     user.setVerified(false);

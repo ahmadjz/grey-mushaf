@@ -333,3 +333,40 @@ def test_verification_token_expiry(pb):
     time.sleep(10.3)
     assert pb.request('POST', '/api/collections/users/confirm-verification', {'token': token})[0] == 400
     assert next(user for user in records(pb, 'users') if user['email'] == 'verify-expired@test.local')['verified'] is False
+
+
+@pytest.mark.parametrize('fields,message', [
+    ({'password': '1234567'}, 'كلمة المرور يجب أن تكون 8 أحرف على الأقل'),
+    ({'password': '😀' * 7}, 'كلمة المرور يجب أن تكون 8 أحرف على الأقل'),
+    ({'password': 'x' * 72}, 'كلمة المرور يجب ألا تتجاوز 71 حرفًا'),
+    ({'email': 'owner@test.local', 'password': '1234567'}, 'كلمة المرور يجب أن تكون 8 أحرف على الأقل'),
+    ({'email': 'bad'}, 'البريد الإلكتروني غير صالح'),
+    ({'email': 'friend@@example.com'}, 'البريد الإلكتروني غير صالح'),
+    ({'email': 'friend space@example.com'}, 'البريد الإلكتروني غير صالح'),
+])
+def test_signup_validation_messages_preserve_usable_invite(pb, fields, message):
+    _, invitation = pb.invite()
+    before = len(records(pb, 'users'))
+    status, result = pb.signup(invitation['code'], **fields)
+    assert status == 400 and result['message'] == message + '.'
+    invite = records(pb, 'invites')[0]
+    assert invite['used_by'] == '' and invite['used_at'] == ''
+    assert len(records(pb, 'users')) == before
+    assert pb.signup(invitation['code'], email='corrected@test.local')[0] == 201
+
+
+def test_signup_password_messages_follow_collection_bounds(pb):
+    collection = pb.request('GET', '/api/collections/users', token=pb.admin)[1]
+    password = next(field for field in collection['fields'] if field['name'] == 'password')
+    password.update(min=10, max=12)
+    assert pb.request('PATCH', '/api/collections/users', {'fields': collection['fields']}, pb.admin)[0] == 200
+    _, invitation = pb.invite()
+    for value, message in [
+        ('123456789', 'كلمة المرور يجب أن تكون 10 أحرف على الأقل'),
+        ('1234567890123', 'كلمة المرور يجب ألا تتجاوز 12 حرفًا'),
+    ]:
+        status, result = pb.signup(invitation['code'], password=value)
+        assert status == 400 and result['message'] == message + '.'
+        invite = records(pb, 'invites')[0]
+        assert invite['used_by'] == '' and invite['used_at'] == ''
+    assert pb.signup(invitation['code'], password='1234567890')[0] == 201

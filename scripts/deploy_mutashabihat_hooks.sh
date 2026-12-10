@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Hooks only: no data, migrations, compose, web build or Caddy operations.
 set -euo pipefail
 [ "${1:-}" = --after-gate ] || { echo 'usage: bash deploy_mutashabihat_hooks.sh --after-gate' >&2; exit 2; }
 root=$(realpath "$(dirname "$0")/..")

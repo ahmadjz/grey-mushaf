@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Run on the VPS only after the closing gate.
 set -euo pipefail
 [ "${1:-}" = --after-gate ] || { echo 'usage: sudo bash provision_mutashabihat.sh --after-gate' >&2; exit 2; }
 site=/srv/mushaf.ahmadjz.tech

@@ -1,4 +1,3 @@
-// An explicit allowlist keeps staging, private mushaf assets and the SPA out of this API.
 const root = () => ($os.getenv("MUSHAF_WEB_DIR") || "/pb/web") + "/mutashabihat";
 const version = (value) => /^[1-9][0-9]{0,9}$/.test(value) && Number(value) <= 2147483647;
 const regularPath = (path) => {

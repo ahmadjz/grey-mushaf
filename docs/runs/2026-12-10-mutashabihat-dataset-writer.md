@@ -1,8 +1,8 @@
 # Mutashabihat dataset implementation — 2026-12-10
 
 Base: grey-mushaf `9f36e066d0d1350d795ac8e8f3c125171113e626`. New sibling checkout:
-`/home/ahmadjz/Documents/quran-mutashabihat`, root commit
-`6a2e14422343a66846ee178ef2c8f88a49964ba9`. Both use the existing author.
+`/home/ahmadjz/Documents/quran-mutashabihat`, current commit
+`e5c54212046ebb17ca73e4705a9c8b003ee676f5`. Both use the existing author.
 No remote was added to the new repository. No GitHub operation or VPS access was run.
 All pre-existing dirty/untracked files, including both analysis/run-log files and
 the page analysis, remain untouched. App integration is outside this change.
@@ -65,11 +65,11 @@ All raw logs below are under ignored `docs/runs/shots/`.
 - `mutashabihat-endpoint-red.log`: exit 1, integral float endpoint reached Python
   range; explicit integer type rejection added.
 - `mutashabihat-live-tool-red.log`: exit 1, HTTP proof CLI absent (expected).
-- `mutashabihat-dataset-final.log:2`: **26 passed**, exit 0. Command, from sibling:
+- `mutashabihat-style-dataset.log:2`: **28 passed**, exit 0. Command, from sibling:
   `uv run --no-project --with pytest --with jsonschema python3 -m pytest -q tests/`.
-- `mutashabihat-http-green.log:2`: **17 passed**, exit 0, real PB binary set explicitly.
-- `mutashabihat-grey-gate.log:9`: **182 passed**, exit 0. From grey-mushaf:
-  `PB_BIN="$PWD/docs/runs/shots/invite-tools/pocketbase" PROOF_IDENTIFIERS="$PWD/docs/runs/shots/mutashabihat-gate-identifiers.jsonl" uv run --no-project --with pytest --with pikepdf --with jsonschema python3 -m pytest -q tests/`.
+- `mutashabihat-style-http.log:2`: **17 passed**, exit 0, real PB binary set explicitly.
+- `mutashabihat-style-grey.log:4`: **182 passed**, exit 0. From grey-mushaf:
+  `PB_BIN="$PWD/docs/runs/shots/invite-tools/pocketbase" PROOF_IDENTIFIERS="$PWD/docs/runs/shots/mutashabihat-style-identifiers.jsonl" uv run --no-project --with pytest --with pikepdf --with jsonschema python3 -m pytest -q tests/ --basetemp="$PWD/docs/runs/shots/mutashabihat-style-pytest"`.
   The system Python has no pytest; uv supplies isolated test dependencies.
 - `mutashabihat-local-live.log:1`: v1 build is 8829 bytes, SHA-256
   `a0f2b307ad59baee4adffb76e648467b56af4665be235de0a136c431093cc68a`.
@@ -83,7 +83,7 @@ All raw logs below are under ignored `docs/runs/shots/`.
   dataset/generated dist. New repo has no remote.
 
 Full gate local accounts/records: identifiers and token purposes, never token
-values, are listed in `shots/mutashabihat-gate-identifiers.jsonl` (383 ledger rows,
+values, are listed in `shots/mutashabihat-style-identifiers.jsonl` (383 ledger rows,
 184 unique record/account IDs). Cleanup is by isolated PocketBase/pytest fixture
 directory removal after process shutdown, recorded per identifier. No production
 accounts, tokens or records were created.
@@ -93,6 +93,20 @@ production release retention (first publication has no earlier version).
 Pending gate: GitHub repository creation/push; VPS provisioning, hooks backup and
 deployment/restart, dataset upload and live smoke checks. No VPS backup made yet.
 
+## Closing gate fixes
+
+- `b7a4e7197cb919c4aac45531c0c8d9a6b95d5f0d` makes publisher contention
+  deterministic with events and a nonblocking real lock request, without sleeps.
+  `shots/mutashabihat-lock-red.log:38` shows the expected missing
+  `BlockingIOError` with locking temporarily disabled (three cases failed, exit 1).
+  The publisher was restored byte-for-byte before the 28-test green run.
+- `e5c54212046ebb17ca73e4705a9c8b003ee676f5` removes dataset comments and
+  docstrings. The matching grey-mushaf change removes the scoped hook/script
+  comments and HTTP test module docstring. Shebangs remain. All three CLI help
+  outputs are byte-identical; normalized Python ASTs are equivalent.
+- Final dataset and HTTP reruns are recorded above. GitHub and VPS remain pending
+  the closing gate; no publishing or deployment command has run.
+
 ## Exact post-gate commands (not executed)
 
 Only run once the closing gate covers both committed repositories. First confirm
@@ -101,7 +115,7 @@ their HEADs match the reviewed SHAs. GitHub account is explicitly `ahmadjz`.
 ```sh
 set -euo pipefail
 cd /home/ahmadjz/Documents/quran-mutashabihat
-test "$(git rev-parse HEAD)" = 6a2e14422343a66846ee178ef2c8f88a49964ba9
+test "$(git rev-parse HEAD)" = e5c54212046ebb17ca73e4705a9c8b003ee676f5
 gh auth switch --hostname github.com --user ahmadjz
 gh repo create ahmadjz/quran-mutashabihat --public --source=. --remote=origin
 git push -u origin main

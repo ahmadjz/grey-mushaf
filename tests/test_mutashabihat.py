@@ -1,4 +1,3 @@
-"""Real PocketBase HTTP contract: absence of a local binary is a failure, not a skip."""
 import hashlib
 import http.client
 import json

@@ -57,6 +57,23 @@ def test_search_text_skips_ayah_numbers_and_symbols(source):
     ]
 
 
+def test_cells_preserve_locations_not_space_tokens(source):
+    src, imlaei = source
+    with sqlite3.connect(imlaei) as db:
+        db.execute("UPDATE words SET text='يا ايها' WHERE location='2:2:1'")
+    cells = module.build_cells(imlaei, module.build_index(src, page_count=4))
+    assert cells['2:2'] == {'1': 'يا ايها', '2': 'الكتاب'}
+    assert cells['1:1'] == {'1': 'بسم', '2': 'الله'}
+
+
+def test_cells_refuse_missing_ayah(source):
+    src, imlaei = source
+    with sqlite3.connect(imlaei) as db:
+        db.execute("DELETE FROM words WHERE location LIKE '1:2:%'")
+    with pytest.raises(ValueError, match='Missing.*1:2'):
+        module.build_cells(imlaei, module.build_index(src, page_count=4))
+
+
 def test_missing_ayah_text_is_refused(source):
     src, imlaei = source
     with sqlite3.connect(imlaei) as db:

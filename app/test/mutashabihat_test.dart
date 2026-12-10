@@ -1,0 +1,287 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:greymushaf/mutashabihat.dart';
+import 'package:greymushaf/mutashabihat_screen.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+class MemoryMutashabihatCache implements MutashabihatCache {
+  DateTime? attempted;
+  CachedMutashabihat? value;
+  bool failSave = false;
+  @override
+  Future<CachedMutashabihat?> read() async => value;
+  @override
+  Future<bool> claim(DateTime now) async {
+    if (attempted != null &&
+        now.difference(attempted!) < const Duration(days: 1)) {
+      return false;
+    }
+    attempted = now;
+    return true;
+  }
+
+  @override
+  Future<void> save(CachedMutashabihat next) async {
+    if (failSave) throw StateError('disk full');
+    value = next;
+  }
+
+  @override
+  Future<void> close() async {}
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late MutashabihatRepository repo;
+  late MemoryMutashabihatCache cache;
+  late DateTime clock;
+  late int requests;
+  late int version;
+  late String failure;
+
+  Future<MutashabihatRepository> open() => MutashabihatRepository.open(
+    assets: rootBundle,
+    cache: cache,
+    now: () => clock,
+    client: MockClient((request) async {
+      requests++;
+      if (failure == 'offline') throw const SocketException('offline');
+      final payload = jsonDecode(
+        File('assets/mutashabihat/mutashabihat.json').readAsStringSync(),
+      ) as Map;
+      payload['version'] = version;
+      final bytes = utf8.encode(jsonEncode(payload));
+      final manifest = {
+        'schema': 1,
+        'version': version,
+        'url': 'releases/$version/mutashabihat.json',
+        'bytes': bytes.length,
+        'sha256': failure == 'hash'
+            ? '0' * 64
+            : sha256.convert(bytes).toString(),
+      };
+      if (failure == 'schema') manifest['schema'] = 999;
+      if (failure == 'url') manifest['url'] = 'https://other.invalid/data';
+      if (failure == 'size') manifest['bytes'] = bytes.length + 1;
+      return request.url.path.endsWith('version.json')
+          ? http.Response(jsonEncode(manifest), 200)
+          : http.Response.bytes(bytes, 200);
+    }),
+  );
+
+  setUp(() {
+    cache = MemoryMutashabihatCache();
+    clock = DateTime.utc(2026, 12, 10);
+    requests = 0;
+    version = 2;
+    failure = '';
+  });
+
+  tearDown(() async => repo.close());
+
+  test('offline bundle uses exact app cells and explicit diffs only', () async {
+    repo = await open();
+    failure = 'offline';
+    await repo.check();
+    expect(repo.data.version, 1);
+    expect(repo.texts.cells['8:15']!['1'], contains('يَا'));
+    expect(repo.data.places('12:11:10').keys, containsAll(['12:11', '12:12']));
+    expect(
+      repo.data.places('12:11:10').values.every((diff) => diff.isEmpty),
+      isTrue,
+    );
+    expect(repo.data.places('2:281:17').isEmpty, isTrue);
+    expect(repo.data.entries.length, 7);
+  });
+
+  test(
+    'upgrade is atomic, restart durable, throttled even across instances',
+    () async {
+      repo = await open();
+      await Future.wait([repo.check(), repo.check()]);
+      expect(repo.data.version, 2);
+      expect(requests, 2);
+      await repo.close();
+      repo = await open();
+      expect(repo.data.version, 2);
+      await repo.check();
+      expect(requests, 2);
+      clock = clock.add(const Duration(days: 1));
+      await repo.check();
+      expect(requests, 3); // same version needs only the manifest
+      version = 1;
+      clock = clock.add(const Duration(days: 1));
+      await repo.check();
+      expect(repo.data.version, 2);
+    },
+  );
+
+  for (final problem in ['offline', 'hash', 'schema', 'url', 'size', 'save']) {
+    test(
+      '$problem keeps last good bytes and throttles failed attempts',
+      () async {
+        repo = await open();
+        await repo.check();
+        final good = cache.value;
+        clock = clock.add(const Duration(days: 1));
+        version = 3;
+        failure = problem;
+        cache.failSave = problem == 'save';
+        await repo.check();
+        expect(repo.data.version, 2);
+        expect(cache.value, same(good));
+        final count = requests;
+        await repo.check();
+        expect(requests, count);
+      },
+    );
+  }
+
+  test(
+    'corrupt cache falls back and missing cell or forged index is rejected',
+    () async {
+      cache.value = CachedMutashabihat('{}', Uint8List.fromList([0]));
+      repo = await open();
+      expect(repo.data.version, 1);
+      final raw = jsonDecode(
+        File('assets/mutashabihat/mutashabihat.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      raw['by_word']['1:1:1'] = ['yusuf-guardians'];
+      expect(
+        () => MutashabihatData.decode(jsonEncode(raw), repo.texts, repo.index),
+        throwsFormatException,
+      );
+      final missing = QuranCells.fromJson({
+        '1:1': {'1': 'بسم'},
+      });
+      expect(
+        () => MutashabihatData.decode(
+          File('assets/mutashabihat/mutashabihat.json').readAsStringSync(),
+          missing,
+          repo.index,
+        ),
+        throwsFormatException,
+      );
+    },
+  );
+
+  testWidgets('R184 filters never remove or repeat origin; R185 no sources', (
+    t,
+  ) async {
+    repo = (await t.runAsync(open))!;
+    await t.pumpWidget(
+      MaterialApp(
+        home: MutashabihatScreen(
+          data: repo.data,
+          texts: repo.texts,
+          index: repo.index,
+          location: '16:127:6',
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    final origin = find.byKey(const ValueKey('mutashabihat-origin'));
+    expect(origin, findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('mutashabihat-ayah-16:127')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('mutashabihat-ayah-27:70')), findsNothing);
+    await t.tap(find.text('القرآن كله'));
+    await t.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('mutashabihat-ayah-27:70')),
+      findsOneWidget,
+    );
+    await t.tap(find.text('سور مختارة'));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('mutashabihat-surah-1')));
+    await t.tap(find.text('تم'));
+    await t.pumpAndSettle();
+    expect(origin, findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('mutashabihat-ayah-16:127')),
+      findsOneWidget,
+    );
+    expect(find.text('لا توجد متشابهات ضمن السور المختارة'), findsOneWidget);
+    expect(find.textContaining('owner'), findsNothing);
+    expect(find.textContaining('المصدر'), findsNothing);
+    expect(find.textContaining('memorizer'), findsNothing);
+    await t.pumpWidget(
+      MaterialApp(
+        home: MutashabihatScreen(
+          key: const ValueKey('fresh'),
+          data: repo.data,
+          texts: repo.texts,
+          index: repo.index,
+          location: '1:1:1',
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mutashabihat-origin')), findsOneWidget);
+    expect(find.text('لا توجد متشابهات مسجلة لهذه الكلمة'), findsOneWidget);
+  });
+  testWidgets(
+    'only sourced R183 cells get monochrome highlight; every lookup resets',
+    (t) async {
+      repo = (await t.runAsync(open))!;
+      Future<void> show(String cell) async {
+        await t.pumpWidget(
+          MaterialApp(
+            home: MutashabihatScreen(
+              key: ValueKey(cell),
+              data: repo.data,
+              texts: repo.texts,
+              index: repo.index,
+              location: cell,
+              blackWhite: true,
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+      }
+
+      await show('2:134:7');
+      final row = find.byKey(const ValueKey('mutashabihat-ayah-2:134'));
+      final text = t
+          .widgetList<Text>(
+            find.descendant(of: row, matching: find.byType(Text)),
+          )
+          .singleWhere((text) => text.textSpan != null);
+      final spans = (text.textSpan! as TextSpan).children!
+          .cast<TextSpan>()
+          .toList();
+      expect(spans.where((span) => span.style != null).length, 1);
+      expect(spans[6].style!.decoration, TextDecoration.underline);
+      expect(spans[6].text!.trim(), repo.texts.cells['2:134']!['7']);
+      await t.tap(find.text('القرآن كله'));
+      await t.pumpAndSettle();
+      await show('12:11:10');
+      final chip = t.widget<ChoiceChip>(
+        find.widgetWithText(ChoiceChip, 'السورة'),
+      );
+      expect(chip.selected, isTrue);
+      final yusuf = t
+          .widgetList<Text>(
+            find.descendant(
+              of: find.byKey(const ValueKey('mutashabihat-ayah-12:11')),
+              matching: find.byType(Text),
+            ),
+          )
+          .singleWhere((text) => text.textSpan != null);
+      expect(
+        (yusuf.textSpan! as TextSpan).children!.cast<TextSpan>().every(
+          (span) => span.style == null,
+        ),
+        isTrue,
+      );
+    },
+  );
+}

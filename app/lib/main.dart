@@ -23,6 +23,8 @@ import 'package:http/http.dart' as http;
 
 import 'app_updates.dart';
 import 'mushaf_bundle.dart';
+import 'mutashabihat.dart';
+import 'mutashabihat_screen.dart';
 import 'loaded_page_controller.dart';
 import 'heading_ink.dart';
 import 'mushaf_index.dart';
@@ -54,6 +56,8 @@ Future<void> main() async {
       final bundle = await MushafBundle.open(near: store.lastPage);
       final index = await QuranIndex.load(rootBundle);
       final eInk = await isEInkDevice();
+      final mutashabihat = await MutashabihatRepository.open();
+      unawaited(mutashabihat.check());
       return Reader(
         pages: bundle.pages,
         bundle: bundle,
@@ -63,6 +67,7 @@ Future<void> main() async {
         navigation: store,
         index: index,
         loadSearch: () => SearchIndex.load(rootBundle),
+        mutashabihat: mutashabihat,
         eInk: eInk,
         sync: sync,
       );
@@ -196,6 +201,7 @@ class Reader extends StatefulWidget {
     this.navigation,
     this.index,
     this.loadSearch,
+    this.mutashabihat,
     this.eInk = false,
     this.sync,
     this.websiteLauncher,
@@ -211,6 +217,7 @@ class Reader extends StatefulWidget {
   final NavigationStore? navigation;
   final QuranIndex? index;
   final Future<SearchIndex?> Function()? loadSearch;
+  final MutashabihatRepository? mutashabihat;
   final RevealStore store;
   final ReaderSettings? settings;
   final ToolbarSettings? toolbarSettings;
@@ -920,6 +927,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     widget.sync?.foreground = state == AppLifecycleState.resumed;
     if (state != AppLifecycleState.resumed) return;
     unawaited(_setBars());
+    unawaited(widget.mutashabihat?.check());
     if (widget.sync case final sync?) unawaited(sync.sync());
   }
 
@@ -1452,6 +1460,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _settingFailures.dispose();
     _shownPage.dispose();
+    unawaited(widget.mutashabihat?.close());
     _highlight.dispose();
     _rangeHighlight.dispose();
     _saveFailure.dispose();
@@ -1494,21 +1503,51 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     return nearestWord;
   }
 
+  Future<void> _openMutashabihat(String key) async {
+    final repository = widget.mutashabihat;
+    if (repository == null || widget.index == null) return;
+    final target = await Navigator.of(context).push<NavTarget>(
+      MaterialPageRoute(
+        builder: (_) => Theme(
+          data: _theme,
+          child: MutashabihatScreen(
+            data: repository.data,
+            texts: repository.texts,
+            index: widget.index!,
+            location: key.substring('qul-v4-hafs:'.length),
+            blackWhite: _blackWhite,
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    _end();
+    await _goTo(target);
+  }
+
   void _start(LongPressStartDetails details) {
     setState(() => _dragging = true);
     final id = _wordAt(details.globalPosition);
     if (id == null) return;
     final key = _wordKeys[id]!;
     final now = _projected(key);
+    var applied = false;
     for (final tool in _toolbar.tools) {
       final style = tool.style;
       if (style == null) {
-        if (!now.black && !_pinned(key)) _enqueue(WordAction(key, true));
+        if (!now.black && !_pinned(key)) {
+          applied = true;
+          _enqueue(WordAction(key, true));
+        }
       } else if (now.marks.of(style.kind)?.style != style) {
+        applied = true;
         _enqueue(
           MarkAction(key, style.kind, (style: style, color: _toolbar.color)),
         );
       }
+    }
+    if (!applied && (widget.store.state(key).black || _pinned(key))) {
+      unawaited(_openMutashabihat(key));
     }
   }
 

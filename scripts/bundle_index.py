@@ -94,6 +94,22 @@ def build_search(imlaei: Path, index: dict) -> list:
     return result
 
 
+def build_cells(imlaei: Path, index: dict) -> dict:
+    result = {}
+    with _read_only(imlaei) as db:
+        for location, text in db.execute('SELECT location, text FROM words ORDER BY id'):
+            clean = text.translate(SYMBOLS).strip()
+            if not clean or clean.isdigit():
+                continue
+            surah, ayah, cell = location.split(':')
+            result.setdefault(f'{surah}:{ayah}', {})[cell] = clean
+    for surah, entry in enumerate(index['surahs'], start=1):
+        for ayah in range(1, len(entry['ayahPages']) + 1):
+            if f'{surah}:{ayah}' not in result:
+                raise ValueError(f'Missing Imlaei cells for {surah}:{ayah}')
+    return result
+
+
 def write(source: Path, imlaei: Path | None, output: Path, page_count: int = 604) -> None:
     allowed = (ROOT / 'app/assets/index').resolve()
     if '..' in output.parts or output.absolute() != allowed:
@@ -101,12 +117,15 @@ def write(source: Path, imlaei: Path | None, output: Path, page_count: int = 604
     index = build_index(source, page_count)
     planner = build_planner(source, page_count)
     search = build_search(imlaei, index) if imlaei else None
+    cells = build_cells(imlaei, index) if imlaei else None
     output.mkdir(parents=True, exist_ok=True)
     (output / 'planner.json').write_text(json.dumps(planner, separators=(',', ':')))
     (output / 'index.json').write_text(json.dumps(index, separators=(',', ':')))
     if search is not None:
         (output / 'search.json').write_text(
             json.dumps(search, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+        (output / 'cells.json').write_text(
+            json.dumps(cells, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
 
 
 if __name__ == '__main__':

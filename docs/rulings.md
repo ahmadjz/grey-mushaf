@@ -710,7 +710,7 @@ reminders are later parts.
 171. **New videos need no app update.** The page lists the videos named in a list kept on the server
      beside the video files; adding a video means uploading it and adding it to that list.
 
-## R172–R175 (2026-12-10, mutashabihat)
+## R172–R177 (2026-12-10, mutashabihat)
 
 172. **A long-press on a black word opens a full «المتشابهات» page** (not a sheet) listing the places
      similar to that word, each with its whole ayah. If a mark tool is on and the word lacks that
@@ -725,3 +725,10 @@ reminders are later parts.
 175. **The متشابهات data is our own dataset, grown over time** from books and sites, each entry with
      its source. It can be published as open source. The feature can ship first with the free lists
      that already exist and grow as entries are added.
+176. **The app downloads the متشابهات data from our server**, not from the app itself, so new entries
+     need no app update. The app checks the data's version and downloads a newer set when there is
+     one. Claude's default: the app also carries a copy inside, so it works with no internet on the
+     first run.
+177. **The dataset lives in the owner's own GitHub repo**, started from the free GitHub list
+     (Waqar144/Quran_Mutashabihat_Data, CC0) with a note that it began from that list, then rebuilt
+     in our own format from the sources we judge best.

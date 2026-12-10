@@ -699,3 +699,13 @@ reminders are later parts.
      bars. With the floating strip open, a tap outside it still only closes it (R62).
 168. **No double-tap guard.** Two quick taps on a revealed word grey it, then toggle the bars; there
      is no delay that ignores the second tap.
+
+## R169–R171 (2026-12-10, tutorials page)
+
+169. **A public «شروحات» page** at mushaf.ahmadjz.tech/tutorials lists how-to videos, each with a short
+     Arabic title and description, a player and a download button. Anyone with the link can open it,
+     like the /app download page, even though the videos show mushaf pages.
+170. **Where it is linked:** the /app download page, and inside the app as «شروحات» in the ⋮ menu
+     next to Settings. It opens in the browser.
+171. **New videos need no app update.** The page lists the videos named in a list kept on the server
+     beside the video files; adding a video means uploading it and adding it to that list.

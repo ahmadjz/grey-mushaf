@@ -78,3 +78,8 @@ Proofs:
 - not observed: Boox (no device); authenticated production web; release APK (no release asked)
 
 Next action: none for this feature; next app release (scripts/release_vps.sh) ships it.
+
+## Release + tutorial video (owner ask, codex-only)
+- Video by Astra video-maker 01a25ef4: ~/Videos/mushaf-mutashabihat.mp4 (56 s, 860×1864), «عرض المتشابهات والانتقال إلى مواضعها»; live /tutorials 4 cards anonymous, video 200/206 video/mp4, sha256 777436e4… matches, old 3 unchanged. Manifest 7aad929.
+- Release 1.0.9 (a771382): dry run ok; APK 1.0.9 (code 2011) signer ok, latest 1.0.9, min 1.0.1 (optional); web deployed main.dart.js d3a05f01eb796f90. VPS inputs preflight passed both.
+- not observed: phone/Boox install of 1.0.9.

@@ -93,6 +93,20 @@ void main() {
       );
 
       await toggle();
+      final beforeInteraction = Stopwatch()..start();
+      await until(beforeInteraction, 8);
+      await t.tap(find.byKey(const ValueKey('bookmark-button')));
+      await t.pumpAndSettle();
+      final interacted = Stopwatch()..start();
+      await until(interacted, 8);
+      expect(bar, findsOneWidget);
+      await until(interacted, 11);
+      expect(bar, findsNothing);
+      assertions.add(
+        'real top-bar bookmark tap restarts expiry: visible 8 s later, hidden by 11 s',
+      );
+
+      await toggle();
       await menu('الإعدادات');
       await wait(const Duration(seconds: 11));
       expect(bar, findsOneWidget);
@@ -110,6 +124,13 @@ void main() {
       await shot('settings-return-hidden');
 
       store.states[key] = (black: true, count: 1);
+      final second = (bundle.pages[1]['lines'] as List)
+          .expand((line) => line['words'] as List)
+          .first;
+      store.states[wordKey(second['location'] as String)] = (
+        black: true,
+        count: 1,
+      );
       await toggle();
       await menu('صفحات الكلمات المعلّمة');
       await settleFlagged(t);
@@ -118,16 +139,21 @@ void main() {
       final before = t.getRect(label);
       final flagged = Stopwatch()..start();
       await until(flagged, 8);
-      final pointer = await t.startGesture(const Offset(3, 450));
+      final pointer = await t.startGesture(const Offset(80, 450));
+      await pointer.moveBy(const Offset(80, 0));
+      await t.pump(const Duration(milliseconds: 100));
       await until(flagged, 11);
       expect(bar, findsOneWidget);
       expect(t.getRect(label), before);
+      await pointer.moveBy(const Offset(220, 0));
       await pointer.up();
-      await t.pumpAndSettle();
+      await settleFlagged(t);
       expect(bar, findsNothing);
+      expect(t.widget<PageView>(find.byType(PageView)).controller!.page, 1);
+      expect(find.byKey(const ValueKey('page-2')), findsOneWidget);
       expect(t.getRect(label).top, lessThan(before.top));
       assertions.add(
-        'flagged mode expiry defers reflow until reading pointer releases',
+        'moving flagged swipe crosses expiry, lands on page 2 and hides bars after release',
       );
       for (final assertion in assertions) {
         debugPrint('BARS_ASSERT $assertion');

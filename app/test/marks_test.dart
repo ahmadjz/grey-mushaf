@@ -444,7 +444,7 @@ void main() {
     expect(settings.arrowSpots, hasLength(1));
   });
 
-  testWidgets('R24/R62: a grey word whose reveal failed ignores a tap', (
+  testWidgets('R24/R167: a failed reveal stays grey and its tap toggles bars', (
     tester,
   ) async {
     final store = FailingMarkStore()..failReveal = true;
@@ -452,8 +452,11 @@ void main() {
     await longPressTarget(tester, word);
     await tester.pumpAndSettle();
     expect(find.text("تعذر الحفظ"), findsOneWidget);
+    expect(find.byKey(const ValueKey('top-bar')), findsNothing);
     await tapTarget(tester, word);
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('top-bar')), findsOneWidget);
+    expect(label(tester), endsWith('; مخفي; مرات الإظهار 0'));
     store.failReveal = false;
     await tester.tap(find.text('إعادة المحاولة'));
     await tester.pumpAndSettle();

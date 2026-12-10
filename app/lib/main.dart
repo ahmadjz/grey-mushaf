@@ -1546,7 +1546,8 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
         );
       }
     }
-    if (!applied && (widget.store.state(key).black || _pinned(key))) {
+    if (!applied &&
+        ((widget.store.state(key).black && now.black) || _pinned(key))) {
       unawaited(_openMutashabihat(key));
     }
   }

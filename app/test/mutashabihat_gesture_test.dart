@@ -229,6 +229,26 @@ void lookupGestureProof({bool live = false}) {
           contains('; ظاهر; مرات الإظهار 2'),
         );
         expect(store.revealActions.map((a) => a.black), [true, false, true]);
+        toolbar.toolbar = const ToolbarPrefs(tools: []);
+        await mount('pending-re-grey-without-tools');
+        store.heldSave = Completer<void>();
+        await t.tapAt(unambiguousLeftInkPoint(word, shortTap: true));
+        await t.pumpAndSettle();
+        expect(store.state(key), (black: true, count: 2));
+        expect(store.revealActions.last.black, isFalse);
+        await t.longPressAt(unambiguousLeftInkPoint(word));
+        await t.pumpAndSettle();
+        expect(find.byType(MutashabihatScreen), findsNothing);
+        expect(store.reveals, 4);
+        store.heldSave!.complete();
+        await t.pumpAndSettle();
+        expect(store.state(key), (black: false, count: 2));
+        expect(store.revealActions.map((a) => a.black), [
+          true,
+          false,
+          true,
+          false,
+        ]);
         const edge = WordTarget(1);
         final before = store.reveals;
         expect(store.state(wordKey('1:1:1')), greyWord);
@@ -249,7 +269,7 @@ void lookupGestureProof({bool live = false}) {
         await t.pumpWidget(const SizedBox());
         await t.runAsync(repo.close);
         debugPrint(
-          'MUTASHABIHAT_GESTURE_PROOF grey; pending reveal; pending re-grey; pinned edge; back; swipe',
+          'MUTASHABIHAT_GESTURE_PROOF grey; pending reveal; pending re-grey; pending re-grey without tools; pinned edge; back; swipe',
         );
       } finally {
         semantics.dispose();

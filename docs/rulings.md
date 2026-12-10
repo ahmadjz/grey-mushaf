@@ -680,3 +680,21 @@ message, so an invite is never used up on an account that device would refuse. A
 also verifies an unverified email (it proves the same mailbox). Signing up never signs in by itself.
 The verify and reset pages are plain pages that load no mushaf assets. Google sign-in and wird
 reminders are later parts.
+
+## R166–R168 (2026-12-10, bars auto-hide)
+
+166. **The bars hide by themselves after 10 seconds.** Once the top bar and phone bars are shown (an
+     empty-space tap, a word tap per R167, or the floating toolbar's show-top-bar button, R51), they
+     hide again 10 seconds later. Only using the bar itself (its buttons, the surah name, the ⋮ menu)
+     restarts the 10 seconds; reading, swiping, revealing and marking do not. No Settings switch.
+     A tap while they are shown still hides them at once (R29). Claude's defaults: they never hide
+     while something opened from them is still up (the ⋮ menu, Settings, surah list, search, wird,
+     quick jump, a dialog, the floating toolbar strip); coming back from one starts a fresh 10
+     seconds; web and Boox behave the same.
+167. **A tap on a word with no tap action toggles the bars like empty space.** That is a grey word
+     with no marks (replaces R62's "a grey word with no marks ignores a tap"), a first/last word shown
+     by R136, or a word whose change is still saving. A revealed word still turns grey on a tap (R3)
+     and a marked word still opens its box (R48), so a second tap on a word just greyed shows the
+     bars. With the floating strip open, a tap outside it still only closes it (R62).
+168. **No double-tap guard.** Two quick taps on a revealed word grey it, then toggle the bars; there
+     is no delay that ignores the second tap.

@@ -8,6 +8,26 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+// Match the pinned web backend's persistent-database option restriction,
+// while exercising the cache against real SQLite on the host.
+class WebOptionsFactory implements DatabaseFactory {
+  WebOptionsFactory(this.directory);
+  final String directory;
+  @override
+  Future<Database> openDatabase(String name, {OpenDatabaseOptions? options}) {
+    if (options?.singleInstance == false) {
+      throw ArgumentError('singleInstance: false is not supported on the web');
+    }
+    return databaseFactoryFfi.openDatabase(
+      '$directory/mutashabihat.db',
+      options: options,
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() => sqliteLookupProof();
 
 void sqliteLookupProof({bool native = false}) {
@@ -38,6 +58,57 @@ void sqliteLookupProof({bool native = false}) {
     await dir.delete(recursive: true);
   });
 
+  if (!native) {
+    test(
+      'web-compatible shared cache remains usable after an old download closes',
+      () async {
+        final webFactory = WebOptionsFactory(dir.path);
+        Database? shared;
+        try {
+          final held = Completer<http.Response>();
+          final entered = Completer<void>();
+          final firstCache = await SqliteMutashabihatCache.open(
+            web: true,
+            factory: webFactory,
+          );
+          shared = firstCache.db;
+          final first = await MutashabihatRepository.open(
+            cache: firstCache,
+            client: MockClient((_) {
+              entered.complete();
+              return held.future;
+            }),
+          );
+          final checking = first.check();
+          await entered.future;
+          final closing = first.close();
+          final next = await SqliteMutashabihatCache.open(
+            web: true,
+            factory: webFactory,
+          );
+          expect(next.db, same(shared));
+          held.complete(http.Response('', 503));
+          await checking;
+          await closing;
+          expect(shared.isOpen, isTrue);
+          final good = CachedMutashabihat('newer', Uint8List.fromList([2]));
+          await next.save(good);
+          await next.close();
+          final reopened = await SqliteMutashabihatCache.open(
+            web: true,
+            factory: webFactory,
+          );
+          expect((await reopened.read())!.bytes, good.bytes);
+          expect(await reopened.claim(DateTime.now()), isFalse);
+          await reopened.close();
+        } finally {
+          // The application, rather than a reader, owns this connection.
+          await shared?.close();
+        }
+      },
+    );
+  }
+
   proof('disposed reader cannot close the next reader SQLite handle', () async {
     final held = Completer<http.Response>();
     final entered = Completer<void>();
@@ -61,6 +132,7 @@ void sqliteLookupProof({bool native = false}) {
       held.complete(http.Response('', 503));
       await checking;
       await closing;
+      expect(firstCache.db.isOpen, isFalse);
       expect(nextCache.db.isOpen, isTrue);
       expect(await nextCache.read(), isNull);
       expect(

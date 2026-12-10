@@ -172,26 +172,32 @@ abstract class MutashabihatCache {
 }
 
 class SqliteMutashabihatCache implements MutashabihatCache {
-  SqliteMutashabihatCache(this.db);
+  SqliteMutashabihatCache(this.db, {this.ownsDatabase = true});
   final Database db;
-  static Future<SqliteMutashabihatCache> open() async =>
-      SqliteMutashabihatCache(
-        await openDatabase(
-          kIsWeb
-              ? 'mutashabihat.db'
-              : path.join(await getDatabasesPath(), 'mutashabihat.db'),
-          version: 1,
-          // A disposed reader may still be awaiting HTTP while the next opens.
-          // Each repository must own the handle it eventually closes.
-          singleInstance: false,
-          onCreate: (db, _) async {
-            await db.execute(
-              'CREATE TABLE cache (id INTEGER PRIMARY KEY, attempted INTEGER, manifest TEXT, payload BLOB)',
-            );
-            await db.insert('cache', {'id': 1});
-          },
-        ),
-      );
+  final bool ownsDatabase;
+  static Future<SqliteMutashabihatCache> open({
+    bool web = kIsWeb,
+    DatabaseFactory? factory,
+  }) async => SqliteMutashabihatCache(
+    await (factory ?? databaseFactory).openDatabase(
+      web
+          ? 'mutashabihat.db'
+          : path.join(await getDatabasesPath(), 'mutashabihat.db'),
+      options: OpenDatabaseOptions(
+        version: 1,
+        // Web requires one application-owned connection. Native readers own
+        // separate handles so an old download cannot close a new reader's DB.
+        singleInstance: web,
+        onCreate: (db, _) async {
+          await db.execute(
+            'CREATE TABLE cache (id INTEGER PRIMARY KEY, attempted INTEGER, manifest TEXT, payload BLOB)',
+          );
+          await db.insert('cache', {'id': 1});
+        },
+      ),
+    ),
+    ownsDatabase: !web,
+  );
   @override
   Future<CachedMutashabihat?> read() async {
     final row = (await db.query('cache', where: 'id = 1')).single;
@@ -225,7 +231,12 @@ class SqliteMutashabihatCache implements MutashabihatCache {
   }
 
   @override
-  Future<void> close() => db.close();
+  Future<void> close() async {
+    // Shared web connections live until application shutdown or page reload.
+    if (ownsDatabase) {
+      await db.close();
+    }
+  }
 }
 
 class MutashabihatRepository {

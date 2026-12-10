@@ -750,3 +750,10 @@ reminders are later parts.
 183. **The first R178 family is only «ما كسبت / ما عملت»** (10 places, e.g. 2:281, 3:161, 16:111,
      39:70), not every ما/بما/مما + كسب/عمل form; wider forms can be added later as their own entries.
      Claude's default: the data is served at `mushaf.ahmadjz.tech/datasets/mutashabihat/`.
+
+## R184–R185 (2026-12-10, mutashabihat page)
+
+184. **The long-pressed ayah shows once at the top of the «المتشابهات» page** as the ayah you are on;
+     the similar places are listed below it, and the filters change only that list.
+185. **No source line on the page.** Each row shows only the surah name, the ayah number and the whole
+     ayah; sources stay in the dataset.

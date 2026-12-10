@@ -94,3 +94,49 @@ def test_release_refuses_unprovisioned_remote_before_push_or_build(tmp_path):
     assert result.returncode != 0
     assert 'index/index.json' in result.stderr
     assert not trace.exists(), 'must stop before push/build'
+
+
+@pytest.mark.parametrize('arguments,target', [([], 'quran'), (['--min', '1.2.3'], 'quran'), (['web'], 'quran-web')])
+@pytest.mark.parametrize('override', [None, '/custom/inputs/grey-mushaf'])
+def test_release_uses_builder_inputs_default_and_preserves_override(tmp_path, arguments, target, override):
+    import os
+    import subprocess
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    trace = tmp_path / 'trace'
+    stub = '''#!/usr/bin/env python3
+import json
+import os
+from pathlib import Path
+import sys
+name = Path(sys.argv[0]).name
+arguments = sys.argv[1:]
+if name == 'git' and arguments[0] == 'status':
+    sys.exit(0)
+with open(os.environ['TRACE'], 'a') as output:
+    output.write(json.dumps([name, *arguments]) + '\\n')
+if name == 'git' and arguments[0] == 'branch':
+    print('main')
+elif name == 'git' and arguments[0] == 'rev-parse':
+    print('reviewed-commit')
+'''
+    for name in ['git', 'gh', 'ssh']:
+        command = bin_dir / name
+        command.write_text(stub)
+        command.chmod(0o755)
+    env = {**os.environ, 'PATH': str(bin_dir) + ':' + os.environ['PATH'], 'TRACE': str(trace)}
+    env.pop('VPS_QURAN_INPUTS', None)
+    env.pop('SYNC_URL', None)
+    if override is not None:
+        env['VPS_QURAN_INPUTS'] = override
+    result = subprocess.run(['bash', 'scripts/release_vps.sh', *arguments], cwd=ROOT,
+                            env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    calls = [json.loads(line) for line in trace.read_text().splitlines()]
+    assert calls[0][:6] == ['ssh', 'vps', 'python3', '-', 'check-inputs',
+                            override or '/home/builder/inputs/grey-mushaf']
+    assert calls[0][6] == '--sha256' and len(calls[0][7:]) == 4
+    assert ['git', 'push', '-q', 'origin', 'main'] in calls[1:-1]
+    forwarded = arguments[1:] if arguments[:1] == ['web'] else arguments
+    assert calls[-1] == ['ssh', '-o', 'ServerAliveInterval=30', '-o', 'ServerAliveCountMax=6',
+                         'vps', 'build-release', target, '--ref', 'reviewed-commit', *forwarded]

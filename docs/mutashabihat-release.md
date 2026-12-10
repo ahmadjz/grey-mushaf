@@ -17,21 +17,24 @@ index assets. Only the CC0 release and its manifest are committed.
 
 No VPS changes have been made. The read-only inspection of
 `/usr/local/lib/build-release/build-app.sh` confirms `prepare` copies
-`$HOME/inputs/$repo/` after checkout; builds do not run `bundle_index.py`.
+`$HOME/inputs/$repo/` after checkout. The builder account's home is
+`/home/builder`, and this repo's existing inputs directory is
+`/home/builder/inputs/grey-mushaf`. Builds do not run `bundle_index.py`.
 The following commands are prepared for execution only after the closing gate.
-`INPUTS` must be the builder's existing `inputs/$repo` directory for the Quran
-prepare job, not the serving directory or a database directory.
+Stage the generated text locally, then copy only that file into the existing
+builder inputs tree, retaining every other input.
 
 ```sh
-# Locally, stage only the new ignored text for the existing input tree:
 mkdir -p docs/runs/shots/mutashabihat-provision
 python3 scripts/mutashabihat_assets.py provision docs/runs/shots/mutashabihat-provision
-# After gate, set INPUTS to the existing builder inputs directory for this repo.
-# Copy just the new file, retaining every existing input:
+INPUTS=/home/builder/inputs/grey-mushaf
 scp docs/runs/shots/mutashabihat-provision/app/assets/index/cells.json "vps:$INPUTS/app/assets/index/cells.json"
-# Run the release with the same absolute directory:
-VPS_QURAN_INPUTS="$INPUTS" scripts/release_vps.sh
+scripts/release_vps.sh
 ```
+
+`scripts/release_vps.sh [--min x.y.z]` and `scripts/release_vps.sh web` use
+`/home/builder/inputs/grey-mushaf` by default. Set `VPS_QURAN_INPUTS` to an
+absolute path to override it when using a different builder inputs tree.
 
 For builds started outside release_vps.sh, after the gate add this line in build-app.sh's `quran` and
 `quran-web` case branches, where the working directory is `app/`:
@@ -54,9 +57,10 @@ python3 ../scripts/mutashabihat_assets.py check-web build/web
 
 Both built checks compare exact included bytes against the checked input assets.
 A missing cells asset fails before publication. `release_vps.sh` validates the
-local set, then reads the explicit `VPS_QURAN_INPUTS` tree over SSH before push or
-build. Both private index files must match the validated local bytes; any CC0
-release overlay must also match (otherwise those files come from the commit).
+local set, then reads the default or overridden `VPS_QURAN_INPUTS` tree over SSH
+before push or build. Both private index files must match the validated local
+bytes; any CC0 release overlay must also match (otherwise those files come from
+the commit).
 Missing, stale or corrupt inputs refuse the release. The preflight writes nothing
 on the VPS. Direct remote build calls still need the build-app.sh guard above.
 

@@ -7,11 +7,11 @@ All ten pre-check items accepted; no disputed items.
 Red first: missing signup UI failed; invite endpoint returned 404 before implementation.
 The initial async environment setup later overwrote invite-server-red.log; the original 404 result is in the tool transcript.
 
-- Python: 137 passed in 28.60s (continuation; clean migrations)
-- Flutter: 03:05 +355: All tests passed!
-- Analyze: No issues found! (ran in 1.8s)
+- Python: 137 passed in 28.95s (2026-12-10; clean migrations)
+- Flutter: 03:05 +355: All tests passed! (rerun 2026-12-10)
+- Analyze: No issues found! (ran in 1.9s; 2026-12-10)
 - Android: passed
-- Chrome: signup and success message passed; later unverified-message locator unresolved. See continuation evidence below.
+- Chrome: passed signup, unverified message, resend/recovery, verify/reset and owner invite (2026-12-10).
 
 Evidence: docs/runs/shots/invite-{pytest-ledger,flutter-final,analyze-final,emulator,live}.log.
 Android report: docs/runs/shots/invite-emulator.json. Screenshots: invite-android-*-{raw,preview}.png.
@@ -46,3 +46,25 @@ Continuation (Step 4, 2026-12-09):
 - No VPS access/change, push, production SMTP use, or change to Claude's run log. VPS verification and real SMTP delivery remain not run, pending closing gate.
 - Code/test continuation commit: 5206bf5. Earlier implementation commits: efd31cc and 2f31d1a. Run base: 82aab94.
 - NEEDS_DECISION: none; behavior is settled by R159–R165 and defaults. The open item is proof diagnosis.
+
+Completion of Step 4 (2026-12-10; resumed from 6c44255):
+
+- Diagnosis: proof issue. sync.dart:119 maps HTTP 403 to NotVerified; SyncEngine.signIn forwards it; account_screen.dart:57 catches it, sets _resend and the Arabic _message, and :167 paints the message with a live region. WebShell uses this same AccountScreen with popOnSignIn=false.
+- The diagnostic Chrome screenshot shows the expected Arabic unverified message on the canvas, while the semantics-host text/accessibility snapshot omits it (invite-dec10-offline-diagnosis.log:8 and invite-dec10-unverified-preview.png). The old locator searched that subtree, so it timed out despite correct app behavior. No app fix was needed.
+- tests/invite_live_proof.py:154 now asserts the exact live-announcement text and captures the canvas; resend/recovery use their live announcements too. The full fixed proof passed once, without retry.
+- Renderer setup: two saved-build diagnostics stopped at Flutter startup; the instrumented run recorded an external CanvasKit load abort with ERR_NETWORK_CHANGED. Stopped those unchanged attempts. The proof now serves the exact renderer already shipped in the build for CDN requests, preserving real PB/SMTP requests. Both browser contexts use this local renderer.
+- Browser screenshots now get automatic previews bounded to 720 px on both dimensions.
+- invite-dec10-live.log:1-2: production web build and Android integration proof passed after restarting emulator-5554 with the SDK emulator. PB and SMTP capture were started by LocalPB.
+- invite-dec10-live.log:3-4: verification/reset POST success, URL token stripped, no session cookies, no mushaf asset requests or CSP errors on the landing pages.
+- invite-dec10-live.log:5-7: signup HTTP 201, correct unverified credentials submitted, login HTTP 403, exact Arabic live announcement and canvas screenshot passed.
+- invite-dec10-live.log:8: Chrome resend/recovery controls and confirmation messages passed, zero mushaf requests and no session cookies.
+- invite-dec10-live.log:9-11: owner account production widget build/stage passed; owner invite generation, code, seven-day/single-use text and share/copy actions visible.
+- Live command exit: invite-dec10-live.exit = 0. Structured summary: invite-live-summary.json.
+- Python gate: PB_BIN=docs/runs/shots/invite-tools/pocketbase python -m pytest -q tests/; 137 passed in 28.95s, invite-dec10-pytest.log / .exit = 0. No migration artifacts appeared.
+- Flutter gates: analyze clean in 1.9s; heavy flutter test --concurrency=2 passed all 355 tests in 3:05. invite-dec10-analyze.log / .exit = 0 and invite-dec10-flutter.log / .exit = 0.
+- Visual inspection: all seven Chrome previews (signup/unverified/resend/forgot/invite/verify/reset) and all four Android previews inspected, at most two images per check, maximum dimension 720 px; Arabic messages/code/actions readable and no clipping observed.
+- Cleanup: invite-dec10-cleanup.json lists every created user, superuser, invite, plan/day-log record and token purpose by record ID, with four complete source ledgers (17 user IDs, 21 superuser IDs, 15 invite IDs, 1 plan-action ID and 1 day-log-action ID). All isolated PB data directories and SMTP captures removed in finally cleanup; no proof PB process remains. No token values retained.
+- Full live proof IDs, also preserved in invite-dec10-live-identifiers.json: users owner0000000000, cpcslomqn3f62ej, ulgg1uvlt2w2cfv; superuser ywa4tm5dh5ji3l6; invites h4w7tyulrdxqbc9, ix2llglo5dzros8, qe7vm1iku87mbke. All removed with the isolated directory; auth/verification/reset tokens invalidated by that removal.
+- Not run: production deployment, VPS checks or real SMTP delivery (closing gate). WhatsApp delivery and clipboard actions were visible but not activated. No VPS access/change or push. The restarted emulator is left running for further review. Claude's run log at 6c44255 remains unchanged.
+- NEEDS_DECISION: none. Prior continuation's unresolved proof item is closed.
+- Final checks: git diff --check passed; run log unchanged from 6c44255. Only tests/invite_live_proof.py and this writer report changed in this completion. Run base remains 82aab94.

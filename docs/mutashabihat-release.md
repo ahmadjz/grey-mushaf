@@ -26,11 +26,14 @@ prepare job, not the serving directory or a database directory.
 # Locally, stage only the new ignored text for the existing input tree:
 mkdir -p docs/runs/shots/mutashabihat-provision
 python3 scripts/mutashabihat_assets.py provision docs/runs/shots/mutashabihat-provision
-# After gate, an operator copies that app/assets/index/cells.json to
-# "$INPUTS/app/assets/index/cells.json" on the builder, retaining existing inputs.
+# After gate, set INPUTS to the existing builder inputs directory for this repo.
+# Copy just the new file, retaining every existing input:
+scp docs/runs/shots/mutashabihat-provision/app/assets/index/cells.json "vps:$INPUTS/app/assets/index/cells.json"
+# Run the release with the same absolute directory:
+VPS_QURAN_INPUTS="$INPUTS" scripts/release_vps.sh
 ```
 
-Before either Quran build, add this line in build-app.sh's `quran` and
+For builds started outside release_vps.sh, after the gate add this line in build-app.sh's `quran` and
 `quran-web` case branches, where the working directory is `app/`:
 
 ```sh
@@ -50,8 +53,12 @@ python3 ../scripts/mutashabihat_assets.py check-web build/web
 ```
 
 Both built checks compare exact included bytes against the checked input assets.
-A missing cells asset fails before publication. `release_vps.sh` also checks the
-local asset set before its existing remote release workflow.
+A missing cells asset fails before publication. `release_vps.sh` validates the
+local set, then reads the explicit `VPS_QURAN_INPUTS` tree over SSH before push or
+build. Both private index files must match the validated local bytes; any CC0
+release overlay must also match (otherwise those files come from the commit).
+Missing, stale or corrupt inputs refuse the release. The preflight writes nothing
+on the VPS. Direct remote build calls still need the build-app.sh guard above.
 
 Native offline first launch uses the bundled release. Web proofs require an
 authenticated cookie session; private assets remain authenticated and no-store.

@@ -60,13 +60,29 @@ def check_apk(apk, expected):
         return check(root, expected)
 
 
+def check_inputs(inputs, hashes):
+    """Read-only preflight of the builder overlay against validated local bytes."""
+    for i, name in enumerate(FILES):
+        file = inputs / 'app/assets' / name
+        if i >= 2 and not file.exists():
+            continue  # These CC0 files come from the checked-out commit.
+        if not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest() != hashes[i]:
+            raise ValueError(f'Missing or differing VPS input {name}; provision inputs before release')
+    return 'VPS inputs'
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['import-release', 'check', 'check-apk', 'check-web', 'provision'])
+    parser.add_argument('action', choices=['import-release', 'check', 'check-apk', 'check-web', 'provision', 'check-inputs'])
     parser.add_argument('target', type=Path)
     parser.add_argument('--assets', type=Path, default=ROOT / 'app/assets')
+    parser.add_argument('--sha256', nargs=4)
     args = parser.parse_args()
-    if args.action == 'import-release':
+    if args.action == 'check-inputs':
+        if args.sha256 is None:
+            parser.error('check-inputs requires four --sha256 digests')
+        count = check_inputs(args.target, args.sha256)
+    elif args.action == 'import-release':
         release(args.target)
         dest = args.assets / 'mutashabihat'
         dest.mkdir(parents=True, exist_ok=True)

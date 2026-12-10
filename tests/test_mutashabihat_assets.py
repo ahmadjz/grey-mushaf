@@ -48,3 +48,49 @@ def test_built_apk_and_web_require_the_generated_text(tmp_path):
     (web / 'assets/assets/index/cells.json').unlink()
     with pytest.raises(ValueError, match='cells'):
         module.check(web / 'assets/assets', expected=assets)
+
+
+def test_vps_inputs_require_exact_private_assets_and_safe_overlays(tmp_path):
+    module = checker()
+    assets = ROOT / 'app/assets'
+    hashes = [__import__('hashlib').sha256((assets / name).read_bytes()).hexdigest()
+              for name in module.FILES]
+    with pytest.raises(ValueError, match='index/index.json'):
+        module.check_inputs(tmp_path, hashes)
+    for name in module.FILES[:2]:
+        dest = tmp_path / 'app/assets' / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes((assets / name).read_bytes())
+    module.check_inputs(tmp_path, hashes)
+    (tmp_path / 'app/assets/index/cells.json').write_text('{}')
+    with pytest.raises(ValueError, match='cells.json'):
+        module.check_inputs(tmp_path, hashes)
+    (tmp_path / 'app/assets/index/cells.json').write_bytes((assets / 'index/cells.json').read_bytes())
+    overlay = tmp_path / 'app/assets/mutashabihat/version.json'
+    overlay.parent.mkdir()
+    overlay.write_text('{}')
+    with pytest.raises(ValueError, match='version.json'):
+        module.check_inputs(tmp_path, hashes)
+
+
+def test_release_refuses_unprovisioned_remote_before_push_or_build(tmp_path):
+    import os
+    import subprocess
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    trace = tmp_path / 'trace'
+    for name, body in {
+        'git': 'if [ "$1" = status ]; then exit 0; fi\necho git >> "$TRACE"\n',
+        'gh': 'echo gh >> "$TRACE"\n',
+        'ssh': 'while [ "$1" = -o ]; do shift 2; done\nshift\nif [ "$1" = build-release ]; then echo build >> "$TRACE"; exit 0; fi\n"$@"\n',
+    }.items():
+        command = bin_dir / name
+        command.write_text('#!/bin/bash\n' + body)
+        command.chmod(0o755)
+    result = subprocess.run(['bash', 'scripts/release_vps.sh'], cwd=ROOT,
+                            env={**os.environ, 'PATH': str(bin_dir) + ':' + os.environ['PATH'],
+                                 'TRACE': str(trace), 'VPS_QURAN_INPUTS': str(tmp_path / 'inputs')},
+                            capture_output=True, text=True)
+    assert result.returncode != 0
+    assert 'index/index.json' in result.stderr
+    assert not trace.exists(), 'must stop before push/build'

@@ -44,6 +44,8 @@ void main() {
   late int requests;
   late int version;
   late String failure;
+  void Function(Map)? mutatePayload;
+  void Function(Map)? mutateManifest;
 
   Future<MutashabihatRepository> open() => MutashabihatRepository.open(
     assets: rootBundle,
@@ -56,6 +58,7 @@ void main() {
         File('assets/mutashabihat/mutashabihat.json').readAsStringSync(),
       ) as Map;
       payload['version'] = version;
+      mutatePayload?.call(payload);
       final bytes = utf8.encode(jsonEncode(payload));
       final manifest = {
         'schema': 1,
@@ -66,6 +69,7 @@ void main() {
             ? '0' * 64
             : sha256.convert(bytes).toString(),
       };
+      mutateManifest?.call(manifest);
       if (failure == 'schema') manifest['schema'] = 999;
       if (failure == 'url') manifest['url'] = 'https://other.invalid/data';
       if (failure == 'size') manifest['bytes'] = bytes.length + 1;
@@ -81,6 +85,8 @@ void main() {
     requests = 0;
     version = 2;
     failure = '';
+    mutatePayload = null;
+    mutateManifest = null;
   });
 
   tearDown(() async => repo.close());
@@ -141,6 +147,36 @@ void main() {
         expect(requests, count);
       },
     );
+  }
+
+  for (final problem in [
+    'kind', 'source type', 'null diff', 'orphan source ids', 'orphan evidence',
+  ]) {
+    test('correctly hashed invalid $problem preserves last good copy', () async {
+      repo = await open();
+      await repo.check();
+      final good = cache.value;
+      clock = clock.add(const Duration(days: 1));
+      version = 3;
+      mutatePayload = (raw) {
+        final entry = raw['entries'][0] as Map;
+        final member = entry['members'][0] as Map;
+        switch (problem) {
+          case 'kind': entry['kind'] = 'guessed';
+          case 'source type': entry['sources'][0]['type'] = 'algorithm';
+          case 'null diff': member['diff'] = null;
+          case 'orphan source ids':
+            member.remove('diff');
+            member['diff_source_ids'] = member['source_ids'];
+          case 'orphan evidence':
+            member.remove('diff');
+            member['diff_evidence'] = 'orphan';
+        }
+      };
+      await repo.check();
+      expect(repo.data.version, 2);
+      expect(cache.value, same(good));
+    });
   }
 
   test(

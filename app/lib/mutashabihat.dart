@@ -68,12 +68,14 @@ class MutashabihatData {
         final id = entry['id'] as String;
         if (id.isEmpty ||
             entries.containsKey(id) ||
-            entry['status'] != 'verified') {
+            entry['status'] != 'verified' ||
+            !const {'pair', 'family', 'continuation'}.contains(entry['kind'])) {
           throw const FormatException('Bad entry');
         }
         final sources = <String>{};
         for (final source in entry['sources'] as List) {
-          if ((source['ref'] as String).isEmpty ||
+          if (!const {'memorizer', 'book', 'list'}.contains(source['type']) ||
+              (source['ref'] as String).isEmpty ||
               (source['locator'] as String).isEmpty) {
             throw const FormatException('Missing source');
           }
@@ -92,7 +94,13 @@ class MutashabihatData {
             throw const FormatException('Bad member');
           }
           final ranges = positions(member['ranges']);
-          final diff = member['diff'] == null
+          final hasDiff = member.containsKey('diff') as bool;
+          if (!hasDiff &&
+              (member.containsKey('diff_source_ids') ||
+                  member.containsKey('diff_evidence'))) {
+            throw const FormatException('Orphan diff evidence');
+          }
+          final diff = !hasDiff
               ? <int>{}
               : positions(member['diff']);
           if (!ranges.containsAll(diff) ||

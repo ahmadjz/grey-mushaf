@@ -351,7 +351,7 @@ void main() {
   }
 
   testWidgets(
-    'grey tap does nothing; long press reveals; black tap re-greys; count increments only on reveal',
+    'grey tap toggles bars; long press reveals; black tap re-greys; count increments only on reveal',
     (tester) async {
       await mount(tester);
       expect(word(1).exists(tester), isTrue);
@@ -359,6 +359,7 @@ void main() {
       await tapTarget(tester, word(1));
       await tester.pump();
       expect(status(tester, 1), contains('; مخفي; مرات الإظهار 0'));
+      expect(find.byKey(const ValueKey('top-bar')), findsOneWidget);
       await longPressTarget(tester, word(1));
       await tester.pumpAndSettle();
       expect(status(tester, 1), contains('; ظاهر; مرات الإظهار 1'));

@@ -223,6 +223,76 @@ class Reader extends StatefulWidget {
 class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   static const _platform = MethodChannel('tech.ahmadjz.greymushaf/reader');
   bool _barsVisible = false;
+  Timer? _barsHideTimer;
+  ModalRoute<dynamic>? _readerRoute;
+  bool _readerRouteCurrent = true;
+  bool _barsHideDue = false;
+  AppLifecycleState _lifecycle = AppLifecycleState.resumed;
+  final _readerPointers = <int>{};
+
+  bool get _barsCanHide =>
+      mounted &&
+      _lifecycle == AppLifecycleState.resumed &&
+      _barsVisible &&
+      _readerRoute?.isCurrent != false &&
+      !_stripOpen;
+
+  void _restartBarsCountdown() {
+    _barsHideTimer?.cancel();
+    _barsHideDue = false;
+    if (!_barsCanHide) return;
+    _barsHideTimer = Timer(const Duration(seconds: 10), () {
+      if (!_barsCanHide) return;
+      _barsHideDue = true;
+      _hideExpiredBars();
+    });
+  }
+
+  void _hideExpiredBars() {
+    if (_barsHideDue && _barsCanHide && _readerPointers.isEmpty) {
+      _changeBars(false);
+    }
+  }
+
+  void _readerPointerDown(PointerDownEvent event) {
+    _readerPointers.add(event.pointer);
+  }
+
+  void _barPointerDown(PointerDownEvent event) {
+    _readerPointerDown(event);
+    _restartBarsCountdown();
+  }
+
+  void _readerPointerEnd(PointerEvent event) {
+    _readerPointers.remove(event.pointer);
+    // Let tap activation run before an expired press changes the layout.
+    scheduleMicrotask(_hideExpiredBars);
+  }
+
+  void _changeBars(bool visible) {
+    setState(() => _barsVisible = visible);
+    _restartBarsCountdown();
+    unawaited(_setBars());
+  }
+
+  void _setStripOpen(bool open) {
+    setState(() => _stripOpen = open);
+    _restartBarsCountdown();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // All routes above the reader cover it, including UpdateGate's dialog and
+    // nested screens. isCurrent changes at pop initiation, before transition end.
+    _readerRoute = ModalRoute.of(context);
+    final current = _readerRoute?.isCurrent ?? true;
+    if (current != _readerRouteCurrent) {
+      _readerRouteCurrent = current;
+      _restartBarsCountdown();
+    }
+  }
+
   EdgeInsets _cutout = EdgeInsets.zero;
   double _statusTop = 0;
   late int _greyLevel;
@@ -833,6 +903,8 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _lifecycle = state;
+    _restartBarsCountdown();
     widget.sync?.foreground = state == AppLifecycleState.resumed;
     if (state != AppLifecycleState.resumed) return;
     unawaited(_setBars());
@@ -857,8 +929,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   }
 
   void _toggleBars() {
-    setState(() => _barsVisible = !_barsVisible);
-    unawaited(_setBars());
+    _changeBars(!_barsVisible);
   }
 
   void _saveLevel(int level, {required bool dark}) {
@@ -1190,6 +1261,8 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    _lifecycle =
+        WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed;
     _darkMode = widget.settings?.darkMode ?? false;
     _greyLevel = widget.settings?.greyLevel ?? 176;
     _darkLevel = widget.settings?.darkLevel ?? 80;
@@ -1345,6 +1418,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _barsHideTimer?.cancel();
     _wheelBurst?.cancel();
     unawaited(_remoteChanges?.cancel());
     _warmTimer?.cancel();
@@ -1412,7 +1486,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     }
   }
 
-  void _tapWord(int id) {
+  bool _tapWord(int id) {
     final key = _wordKeys[id]!;
     final shown = (
       black: widget.store.state(key).black,
@@ -1420,9 +1494,12 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     );
     if (!shown.marks.isEmpty) {
       unawaited(_openMarkBox(key, shown));
+      return true;
     } else if (shown.black && _projected(key).black && !_pinned(key)) {
       _enqueue(WordAction(key, false));
+      return true;
     }
+    return false;
   }
 
   Future<void> _openMarkBox(
@@ -1744,117 +1821,119 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                           details.globalPosition,
                           shortTap: true,
                         );
-                        if (id == null) {
-                          _toggleBars();
-                        } else {
-                          _tapWord(id);
-                        }
+                        if (id == null || !_tapWord(id)) _toggleBars();
                       },
-                      child: NotificationListener<ScrollNotification>(
-                        onNotification: (notification) {
-                          if (notification.depth != 0) return false;
-                          if (notification is ScrollStartNotification) {
-                            _warmGeneration++;
-                            if (notification.dragDetails != null) {
-                              _arrowTarget = null;
-                              _arrowTurns++;
+                      child: Listener(
+                        onPointerDown: _readerPointerDown,
+                        onPointerUp: _readerPointerEnd,
+                        onPointerCancel: _readerPointerEnd,
+                        child: NotificationListener<ScrollNotification>(
+                          onNotification: (notification) {
+                            if (notification.depth != 0) return false;
+                            if (notification is ScrollStartNotification) {
+                              _warmGeneration++;
+                              if (notification.dragDetails != null) {
+                                _arrowTarget = null;
+                                _arrowTurns++;
+                              }
+                            } else if (notification is ScrollEndNotification) {
+                              _afterScroll();
                             }
-                          } else if (notification is ScrollEndNotification) {
-                            _afterScroll();
-                          }
-                          return false;
-                        },
-                        child: Directionality(
-                          // Keep physical swipes unchanged under the Arabic app locale.
-                          textDirection: TextDirection.ltr,
-                          child: PageView.builder(
-                            key: ValueKey((spread, _pagingRevision)),
-                            controller: _controller,
-                            reverse: true,
-                            physics: _dragging
-                                ? const NeverScrollableScrollPhysics()
-                                : widget.bundle == null
-                                ? const PageScrollPhysics()
-                                : LoadedPagePhysics(
-                                    first: () => groups.indexWhere(
-                                      (g) => g.every(
-                                        (p) =>
-                                            widget.bundle!.pages[(p['page']
-                                                    as int) -
-                                                1]['lines'] !=
-                                            null,
-                                      ),
-                                    ),
-                                    last: () => groups.lastIndexWhere(
-                                      (g) => g.every(
-                                        (p) =>
-                                            widget.bundle!.pages[(p['page']
-                                                    as int) -
-                                                1]['lines'] !=
-                                            null,
-                                      ),
-                                    ),
-                                  ),
-                            itemCount: groups.length,
-                            onPageChanged: (index) {
-                              debugPrint(
-                                'READER_PAGE ${groups[index].first['page']}',
-                              );
-                              final controller = _controller;
-                              if (controller is LoadedPageController) {
-                                controller.cancelPendingNavigation();
-                              }
-                              final requested = _requestedPage;
-                              _requestedPage = null;
-                              final keep =
-                                  requested ?? widget.pages[_selected]['page'];
-                              final kept =
-                                  groups[index].any((p) => p['page'] == keep)
-                                  ? widget.pages.indexWhere(
-                                      (p) => p['page'] == keep,
-                                    )
-                                  : -1;
-                              _selected = kept >= 0
-                                  ? kept
-                                  : widget.pages.indexWhere(
-                                      (p) =>
-                                          p['page'] ==
-                                          groups[index].first['page'],
-                                    );
-                              final highlight = _highlight.value;
-                              if (highlight != null &&
-                                  !groups[index].any(
-                                    (p) => p['page'] == highlight.page,
-                                  )) {
-                                _highlight.value = null;
-                              }
-                              _shownPage.value =
-                                  groups[index].first['page'] as int;
-                              _pendingPrefetch =
-                                  groups[index].first['page'] as int;
-                              if (!_scrolling) _afterScroll();
-                            },
-                            itemBuilder: (context, index) => Listener(
-                              onPointerSignal: _wheelTurn,
-                              child: Row(
-                                textDirection: TextDirection.rtl,
-                                children: [
-                                  for (final page in groups[index])
-                                    Expanded(
-                                      child: _LoadedReaderPage(
-                                        revision: _bundleRevision,
-                                        page: () => widget.pages.firstWhere(
-                                          (p) => p['page'] == page['page'],
+                            return false;
+                          },
+                          child: Directionality(
+                            // Keep physical swipes unchanged under the Arabic app locale.
+                            textDirection: TextDirection.ltr,
+                            child: PageView.builder(
+                              key: ValueKey((spread, _pagingRevision)),
+                              controller: _controller,
+                              reverse: true,
+                              physics: _dragging
+                                  ? const NeverScrollableScrollPhysics()
+                                  : widget.bundle == null
+                                  ? const PageScrollPhysics()
+                                  : LoadedPagePhysics(
+                                      first: () => groups.indexWhere(
+                                        (g) => g.every(
+                                          (p) =>
+                                              widget.bundle!.pages[(p['page']
+                                                      as int) -
+                                                  1]['lines'] !=
+                                              null,
                                         ),
-                                        buildPage: (page) => _page(
-                                          page,
-                                          text.size,
-                                          text.width,
-                                          pageHeight,
+                                      ),
+                                      last: () => groups.lastIndexWhere(
+                                        (g) => g.every(
+                                          (p) =>
+                                              widget.bundle!.pages[(p['page']
+                                                      as int) -
+                                                  1]['lines'] !=
+                                              null,
                                         ),
                                       ),
                                     ),
-                                ],
+                              itemCount: groups.length,
+                              onPageChanged: (index) {
+                                debugPrint(
+                                  'READER_PAGE ${groups[index].first['page']}',
+                                );
+                                final controller = _controller;
+                                if (controller is LoadedPageController) {
+                                  controller.cancelPendingNavigation();
+                                }
+                                final requested = _requestedPage;
+                                _requestedPage = null;
+                                final keep =
+                                    requested ??
+                                    widget.pages[_selected]['page'];
+                                final kept =
+                                    groups[index].any((p) => p['page'] == keep)
+                                    ? widget.pages.indexWhere(
+                                        (p) => p['page'] == keep,
+                                      )
+                                    : -1;
+                                _selected = kept >= 0
+                                    ? kept
+                                    : widget.pages.indexWhere(
+                                        (p) =>
+                                            p['page'] ==
+                                            groups[index].first['page'],
+                                      );
+                                final highlight = _highlight.value;
+                                if (highlight != null &&
+                                    !groups[index].any(
+                                      (p) => p['page'] == highlight.page,
+                                    )) {
+                                  _highlight.value = null;
+                                }
+                                _shownPage.value =
+                                    groups[index].first['page'] as int;
+                                _pendingPrefetch =
+                                    groups[index].first['page'] as int;
+                                if (!_scrolling) _afterScroll();
+                              },
+                              itemBuilder: (context, index) => Listener(
+                                onPointerSignal: _wheelTurn,
+                                child: Row(
+                                  textDirection: TextDirection.rtl,
+                                  children: [
+                                    for (final page in groups[index])
+                                      Expanded(
+                                        child: _LoadedReaderPage(
+                                          revision: _bundleRevision,
+                                          page: () => widget.pages.firstWhere(
+                                            (p) => p['page'] == page['page'],
+                                          ),
+                                          buildPage: (page) => _page(
+                                            page,
+                                            text.size,
+                                            text.width,
+                                            pageHeight,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -1899,7 +1978,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                   child: GestureDetector(
                     key: const ValueKey('toolbar-barrier'),
                     behavior: HitTestBehavior.opaque,
-                    onTap: () => setState(() => _stripOpen = false),
+                    onTap: () => _setStripOpen(false),
                   ),
                 ),
               if (!_toolbar.hidden) ..._ball(screen),
@@ -1915,137 +1994,154 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     top: 0,
     left: 0,
     right: 0,
-    child: Material(
-      color: _darkMode ? const Color(0xFF181818) : Colors.white,
-      elevation: 1,
-      child: Padding(
-        padding: EdgeInsets.only(
-          top: math.max(_statusTop, _cutout.top),
-          left: _cutout.left + 4,
-          right: _cutout.right + 16,
-        ),
-        child: SizedBox(
-          height: 56,
-          child: Row(
-            textDirection: TextDirection.rtl,
-            children: [
-              PopupMenuButton<String>(
-                tooltip: 'القائمة',
-                icon: const Icon(Icons.more_vert),
-                onSelected: (item) {
-                  if (item == 'flagged') {
-                    unawaited(_openFlagged());
-                  } else if (item == 'wird') {
-                    unawaited(_openWird());
-                  } else if (item == 'search') {
-                    unawaited(_openSearch());
-                  } else if (item == 'jump') {
-                    unawaited(_openQuickJump());
-                  } else if (item == 'dark') {
-                    _setDarkMode(!_darkMode);
-                  } else if (item == 'toolbar') {
-                    unawaited(_saveToolbar(_toolbar.copyWith(hidden: false)));
-                  } else {
-                    unawaited(_openSettings());
-                  }
-                },
-                itemBuilder: (context) => [
-                  if (_flaggedPages == null)
-                    const PopupMenuItem(
-                      value: 'flagged',
-                      child: Text('صفحات الكلمات المعلّمة'),
-                    ),
-                  if (widget.wird != null || widget.store is SqliteRevealStore)
-                    const PopupMenuItem(value: 'wird', child: Text('الورد')),
-                  if (widget.index != null)
-                    const PopupMenuItem(value: 'search', child: Text('بحث')),
-                  PopupMenuItem(
-                    value: 'dark',
-                    child: Row(
-                      children: [
-                        const Expanded(child: Text('الوضع الليلي')),
-                        IgnorePointer(
-                          child: Switch(value: _darkMode, onChanged: (_) {}),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (widget.index != null)
-                    const PopupMenuItem(
-                      value: 'jump',
-                      child: Text('انتقال سريع'),
-                    ),
-                  if (_toolbar.hidden)
-                    const PopupMenuItem(
-                      value: 'toolbar',
-                      child: Text('إظهار شريط الأدوات'),
-                    ),
-                  const PopupMenuItem(
-                    value: 'settings',
-                    child: Text('الإعدادات'),
-                  ),
-                ],
-              ),
-              if (widget.index != null)
-                IconButton(
-                  tooltip: 'قائمة السور',
-                  icon: const Icon(
-                    Icons.arrow_forward,
-                    textDirection: TextDirection.ltr,
-                  ),
-                  onPressed: () => unawaited(_openNavigation()),
-                ),
-              Expanded(
-                child: ValueListenableBuilder<int>(
-                  valueListenable: _shownPage,
-                  builder: (context, number, _) {
-                    final place = pagePlace(
-                      widget.pages.firstWhere((page) => page['page'] == number),
-                    );
-                    return Column(
-                      textDirection: TextDirection.rtl,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (place != null)
-                          Text(
-                            surahNames[place.surah - 1],
-                            textDirection: TextDirection.rtl,
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        Text(
-                          place == null
-                              ? 'صفحة $number'
-                              : 'صفحة $number، جزء ${place.juz}',
-                          textDirection: TextDirection.rtl,
-                          style: const TextStyle(fontSize: 13),
-                        ),
-                      ],
-                    );
+    child: Listener(
+      onPointerDown: _barPointerDown,
+      onPointerUp: _readerPointerEnd,
+      onPointerCancel: _readerPointerEnd,
+      child: Material(
+        color: _darkMode ? const Color(0xFF181818) : Colors.white,
+        elevation: 1,
+        child: Padding(
+          padding: EdgeInsets.only(
+            top: math.max(_statusTop, _cutout.top),
+            left: _cutout.left + 4,
+            right: _cutout.right + 16,
+          ),
+          child: SizedBox(
+            height: 56,
+            child: Row(
+              textDirection: TextDirection.rtl,
+              children: [
+                PopupMenuButton<String>(
+                  tooltip: 'القائمة',
+                  icon: const Icon(Icons.more_vert),
+                  onSelected: (item) {
+                    _restartBarsCountdown();
+                    if (item == 'flagged') {
+                      unawaited(_openFlagged());
+                    } else if (item == 'wird') {
+                      unawaited(_openWird());
+                    } else if (item == 'search') {
+                      unawaited(_openSearch());
+                    } else if (item == 'jump') {
+                      unawaited(_openQuickJump());
+                    } else if (item == 'dark') {
+                      _setDarkMode(!_darkMode);
+                    } else if (item == 'toolbar') {
+                      unawaited(_saveToolbar(_toolbar.copyWith(hidden: false)));
+                    } else {
+                      unawaited(_openSettings());
+                    }
                   },
-                ),
-              ),
-              if (widget.navigation != null)
-                ValueListenableBuilder<int>(
-                  valueListenable: _shownPage,
-                  builder: (context, _, _) {
-                    final saved = _shownPages.any(_bookmarks.containsKey);
-                    return IconButton(
-                      key: const ValueKey('bookmark-button'),
-                      tooltip: saved ? 'إزالة العلامة' : 'وضع علامة على الصفحة',
-                      icon: Icon(
-                        saved ? Icons.bookmark : Icons.bookmark_border,
+                  itemBuilder: (context) => [
+                    if (_flaggedPages == null)
+                      const PopupMenuItem(
+                        value: 'flagged',
+                        child: Text('صفحات الكلمات المعلّمة'),
                       ),
-                      onPressed: _bookmarkSaving
-                          ? null
-                          : () => unawaited(_toggleBookmark()),
-                    );
-                  },
+                    if (widget.wird != null ||
+                        widget.store is SqliteRevealStore)
+                      const PopupMenuItem(value: 'wird', child: Text('الورد')),
+                    if (widget.index != null)
+                      const PopupMenuItem(value: 'search', child: Text('بحث')),
+                    PopupMenuItem(
+                      value: 'dark',
+                      child: Row(
+                        children: [
+                          const Expanded(child: Text('الوضع الليلي')),
+                          IgnorePointer(
+                            child: Switch(value: _darkMode, onChanged: (_) {}),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (widget.index != null)
+                      const PopupMenuItem(
+                        value: 'jump',
+                        child: Text('انتقال سريع'),
+                      ),
+                    if (_toolbar.hidden)
+                      const PopupMenuItem(
+                        value: 'toolbar',
+                        child: Text('إظهار شريط الأدوات'),
+                      ),
+                    const PopupMenuItem(
+                      value: 'settings',
+                      child: Text('الإعدادات'),
+                    ),
+                  ],
                 ),
-            ],
+                if (widget.index != null)
+                  IconButton(
+                    tooltip: 'قائمة السور',
+                    icon: const Icon(
+                      Icons.arrow_forward,
+                      textDirection: TextDirection.ltr,
+                    ),
+                    onPressed: () {
+                      _restartBarsCountdown();
+                      unawaited(_openNavigation());
+                    },
+                  ),
+                Expanded(
+                  child: ValueListenableBuilder<int>(
+                    valueListenable: _shownPage,
+                    builder: (context, number, _) {
+                      final place = pagePlace(
+                        widget.pages.firstWhere(
+                          (page) => page['page'] == number,
+                        ),
+                      );
+                      return Column(
+                        textDirection: TextDirection.rtl,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (place != null)
+                            Text(
+                              surahNames[place.surah - 1],
+                              textDirection: TextDirection.rtl,
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          Text(
+                            place == null
+                                ? 'صفحة $number'
+                                : 'صفحة $number، جزء ${place.juz}',
+                            textDirection: TextDirection.rtl,
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+                if (widget.navigation != null)
+                  ValueListenableBuilder<int>(
+                    valueListenable: _shownPage,
+                    builder: (context, _, _) {
+                      final saved = _shownPages.any(_bookmarks.containsKey);
+                      return IconButton(
+                        key: const ValueKey('bookmark-button'),
+                        tooltip: saved
+                            ? 'إزالة العلامة'
+                            : 'وضع علامة على الصفحة',
+                        icon: Icon(
+                          saved ? Icons.bookmark : Icons.bookmark_border,
+                        ),
+                        onPressed: _bookmarkSaving
+                            ? null
+                            : () {
+                                _restartBarsCountdown();
+                                unawaited(_toggleBookmark());
+                              },
+                      );
+                    },
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -2123,7 +2219,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
           key: const ValueKey('toolbar-ball'),
           behavior: HitTestBehavior.opaque,
           dragStartBehavior: DragStartBehavior.down,
-          onTap: () => setState(() => _stripOpen = !_stripOpen),
+          onTap: () => _setStripOpen(!_stripOpen),
           onPanStart: (_) {
             if (!_toolbar.pinned) setState(() => _ballDrag = center);
           },
@@ -2291,7 +2387,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                     on: false,
                     icon: const Icon(Icons.visibility_off_outlined),
                     onPressed: () {
-                      _stripOpen = false;
+                      _setStripOpen(false);
                       unawaited(_saveToolbar(_toolbar.copyWith(hidden: true)));
                     },
                   ),

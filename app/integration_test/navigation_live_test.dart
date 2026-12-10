@@ -79,9 +79,7 @@ void main() {
             as AyahShadePainter;
     expect(shade.runs(), hasLength(greaterThanOrEqualTo(4)));
     await hold(tester, 'shade');
-    await tester.tapAt(Offset(3, size.height / 2));
-    await tester.pumpAndSettle();
-    if (find.byTooltip('وضع علامة على الصفحة').evaluate().isEmpty) {
+    if (find.byKey(const ValueKey('top-bar')).evaluate().isEmpty) {
       await tester.tapAt(Offset(3, size.height / 2));
       await tester.pumpAndSettle();
     }

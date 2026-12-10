@@ -154,6 +154,11 @@ void main() {
       expect(testRect(tester, word), before);
       await tapTarget(tester, word);
       await tester.pumpAndSettle();
+      expect(calls.last, false);
+      expect(find.byKey(const ValueKey('top-bar')), findsNothing);
+      expect(testRect(tester, word), before);
+      await tester.tapAt(const Offset(3, 450));
+      await tester.pumpAndSettle();
       expect(calls.last, true);
       await longPressTarget(tester, word);
       await tester.pumpAndSettle();

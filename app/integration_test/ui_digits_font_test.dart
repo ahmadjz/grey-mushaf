@@ -94,6 +94,10 @@ void main() {
         await t.runAsync(
           () => Future<void>.delayed(const Duration(seconds: 8)),
         );
+        if (find.byKey(const ValueKey('top-bar')).evaluate().isEmpty) {
+          await t.tapAt(const Offset(3, 350));
+          await t.pumpAndSettle();
+        }
         await t.tap(find.byTooltip('قائمة السور'));
         await t.pumpAndSettle();
         expect(find.text('مكية - 7 آيات'), findsOneWidget);

@@ -11,6 +11,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:sqflite/sqflite.dart' show databaseFactory;
 import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'account_screen.dart';
 import 'bookmarks.dart';
@@ -975,6 +976,20 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
         );
       }
     });
+  }
+
+  Future<void> _openTutorials() async {
+    var opened = false;
+    try {
+      opened = await (widget.websiteLauncher ?? defaultWebsiteLauncher)(
+        Uri.parse('https://mushaf.ahmadjz.tech/tutorials'),
+        LaunchMode.externalApplication,
+      );
+    } catch (_) {}
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('تعذر فتح الشروحات')));
+    }
   }
 
   Future<void> _openSettings() async {
@@ -2027,6 +2042,12 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                   tooltip: 'القائمة',
                   icon: const Icon(Icons.more_vert),
                   onSelected: (item) {
+                    // Launch within the click's user activation on the web.
+                    if (item == 'tutorials') {
+                      unawaited(_openTutorials());
+                      _restartBarsCountdown();
+                      return;
+                    }
                     _restartBarsCountdown();
                     if (item == 'flagged') {
                       unawaited(_openFlagged());
@@ -2076,6 +2097,10 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                         value: 'toolbar',
                         child: Text('إظهار شريط الأدوات'),
                       ),
+                    const PopupMenuItem(
+                      value: 'tutorials',
+                      child: Text('شروحات'),
+                    ),
                     const PopupMenuItem(
                       value: 'settings',
                       child: Text('الإعدادات'),

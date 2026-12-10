@@ -710,7 +710,7 @@ reminders are later parts.
 171. **New videos need no app update.** The page lists the videos named in a list kept on the server
      beside the video files; adding a video means uploading it and adding it to that list.
 
-## R172–R173 (2026-12-10, mutashabihat)
+## R172–R175 (2026-12-10, mutashabihat)
 
 172. **A long-press on a black word opens a full «المتشابهات» page** (not a sheet) listing the places
      similar to that word, each with its whole ayah. If a mark tool is on and the word lacks that
@@ -718,3 +718,10 @@ reminders are later parts.
      has filters: the same surah, chosen surahs, or the whole Quran.
 173. **Nothing on the متشابهات page is saved.** The chosen surahs and the filter are for that one
      lookup only; the page opens fresh each time. Nothing about it is synced.
+174. **The متشابهات page shows only places that come from real memorizers' sources** (a cited book
+     or curated list), never matches the app guesses by itself. Each place shows its whole ayah, with
+     the differing words highlighted when the source names them. No «all places of this word» list.
+     The easiest page wins: the app goes to a scholar who is not used to phone apps.
+175. **The متشابهات data is our own dataset, grown over time** from books and sites, each entry with
+     its source. It can be published as open source. The feature can ship first with the free lists
+     that already exist and grow as entries are added.

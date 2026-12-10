@@ -709,3 +709,12 @@ reminders are later parts.
      next to Settings. It opens in the browser.
 171. **New videos need no app update.** The page lists the videos named in a list kept on the server
      beside the video files; adding a video means uploading it and adding it to that list.
+
+## R172–R173 (2026-12-10, mutashabihat)
+
+172. **A long-press on a black word opens a full «المتشابهات» page** (not a sheet) listing the places
+     similar to that word, each with its whole ayah. If a mark tool is on and the word lacks that
+     mark, the first long-press still adds the mark and a second long-press opens the page. The page
+     has filters: the same surah, chosen surahs, or the whole Quran.
+173. **Nothing on the متشابهات page is saved.** The chosen surahs and the filter are for that one
+     lookup only; the page opens fresh each time. Nothing about it is synced.

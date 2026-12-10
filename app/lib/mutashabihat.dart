@@ -172,6 +172,9 @@ class SqliteMutashabihatCache implements MutashabihatCache {
               ? 'mutashabihat.db'
               : path.join(await getDatabasesPath(), 'mutashabihat.db'),
           version: 1,
+          // A disposed reader may still be awaiting HTTP while the next opens.
+          // Each repository must own the handle it eventually closes.
+          singleInstance: false,
           onCreate: (db, _) async {
             await db.execute(
               'CREATE TABLE cache (id INTEGER PRIMARY KEY, attempted INTEGER, manifest TEXT, payload BLOB)',

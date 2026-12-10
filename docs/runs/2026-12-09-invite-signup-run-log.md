@@ -40,8 +40,31 @@ pre-check Astra medium (fresh) · reviewers Astra medium + Sol medium (fresh) ·
 - not run: Chrome unverified-account message (locator timed out twice despite HTTP 403; bug or proof
   issue undecided), Chrome resend/recovery/owner invite; VPS deploy + real Gmail journey (pending gate)
 
+4 done 2026-12-10: Chrome timeout was a proof issue (1dfbd5b). flutter test 355 · pytest 137 · analyze ok.
+5 done: Astra 01a25c47 + Sol reviewer 01a25e2a-eca4-7b42-8834-aef3b89ec7be, cross-verified.
+  Agreed: M owner 10/h quota dead (ISO T vs PB space dates), M nullable-response tests, M whole-flow proof,
+  M throttle/verification-token tests, L report count. Disputed: H owner id in vps-infra compose (Astra),
+  L duplicate-email 400 vs 201 (Sol).
+7 done: 6ef25dd fixed all agreed except whole-flow proof partial (persisted binding → disabled signup not
+  proven end to end). r2 both reviewers: fixes closed, nothing new broken.
+8 gate opus medium 82aab94..840849e:
+  G1 M (kept, fixed 840849e): any users validation failure said "duplicate email"; now specific Arabic
+    email/password errors, invite stays unused, app hint «8 أحرف على الأقل». pytest 151 · flutter 396 · analyze ok.
+  Disputed outcomes: owner id in compose — dropped (private infra repo, record id is not a credential; the
+    default meant the public app repo). Duplicate-email distinguishable — dropped (recorded default; needs a
+    valid unused code, rate limited). Whole-flow partial — accepted: guard reads the persisted 'owner' that
+    signIn already uses (sync.dart:432/438) and sign-out keeps; unit test app/test/invite_account_test.dart:13.
+  VPS after gate (writer): backups pb_data.backup-20261210T044807Z (+hooks, migrations, compose .bak);
+  compose env MUSHAF_OWNER_USER_ID live; migration 1796900000 recorded; rules, Arabic templates, appName,
+  6 limits, SMTP/appURL unchanged; public: capabilities 401, bad code 400 Arabic, /auth pages 200+CSP,
+  private asset 401 (docs/runs/2026-12-10-invite-auth-deployment.md). Claude re-checked /auth/verify 200 and
+  bad-code 400 live.
+
+## Not observed
+- real Gmail verify/reset journey and owner invite → friend sign-up on a phone: needs the app release
+  (APK + web) that carries the new screens; owner to try after release.
+- vps-infra 6e103b7 is applied on the VPS but not pushed (same as earlier infra commits).
+
 ## Next action
-Resume on writer thread 01a25c5a: decide whether the Chrome unverified-message timeout is an app bug, fix
-or prove it, finish Chrome resend/owner-invite proofs. Then Step 5 (Astra 01a25c47 + fresh Sol medium
-reviewer, cross-verified), 7 fixes, 8 Opus closing gate, then VPS (compose up with env, copy hooks +
-migrations, real Gmail verify/reset), push.
+Owner asks for a release (pubspec bump + CHANGELOG, scripts/release_vps.sh APK + web), then tries:
+«دعوة صديق» → friend signs up → verification email → sign in; and «نسيت كلمة المرور» on own account.

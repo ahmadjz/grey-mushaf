@@ -1,5 +1,3 @@
-// Build this local proof target, then reload ?phase=write as ?phase=read in
-// an isolated browser context. Production still starts at lib/main.dart.
 import 'dart:convert';
 import 'dart:js_interop';
 
@@ -66,7 +64,7 @@ Future<void> main() async {
     await cache.close();
     check(cache.db.isOpen, 'reader closed the shared web handle');
     if (phase == 'read') {
-      await cache.db.close(); // Application-level cleanup of this proof only.
+      await cache.db.close();
       await deleteDatabase('mutashabihat.db');
       check(!await databaseExists('mutashabihat.db'), 'proof database remains');
     }

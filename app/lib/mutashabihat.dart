@@ -172,9 +172,9 @@ abstract class MutashabihatCache {
 }
 
 class SqliteMutashabihatCache implements MutashabihatCache {
-  SqliteMutashabihatCache(this.db, {this.ownsDatabase = true});
+  SqliteMutashabihatCache(this.db, {this.sharedWebConnection = false});
   final Database db;
-  final bool ownsDatabase;
+  final bool sharedWebConnection;
   static Future<SqliteMutashabihatCache> open({
     bool web = kIsWeb,
     DatabaseFactory? factory,
@@ -185,8 +185,6 @@ class SqliteMutashabihatCache implements MutashabihatCache {
           : path.join(await getDatabasesPath(), 'mutashabihat.db'),
       options: OpenDatabaseOptions(
         version: 1,
-        // Web requires one application-owned connection. Native readers own
-        // separate handles so an old download cannot close a new reader's DB.
         singleInstance: web,
         onCreate: (db, _) async {
           await db.execute(
@@ -196,7 +194,7 @@ class SqliteMutashabihatCache implements MutashabihatCache {
         },
       ),
     ),
-    ownsDatabase: !web,
+    sharedWebConnection: web,
   );
   @override
   Future<CachedMutashabihat?> read() async {
@@ -232,8 +230,7 @@ class SqliteMutashabihatCache implements MutashabihatCache {
 
   @override
   Future<void> close() async {
-    // Shared web connections live until application shutdown or page reload.
-    if (ownsDatabase) {
+    if (!sharedWebConnection) {
       await db.close();
     }
   }
@@ -300,8 +297,6 @@ class MutashabihatRepository {
     return data;
   }
 
-  // Called inside openReader: web private assets require the established session.
-  // Failed asset loads escape to WebShell's existing Retry, never a memoized failure.
   static Future<MutashabihatRepository> open({
     AssetBundle? assets,
     MutashabihatCache? cache,
@@ -319,7 +314,8 @@ class MutashabihatRepository {
       (await assets.load('assets/mutashabihat/mutashabihat.json')).buffer
           .asUint8List(),
     );
-    var data = _verify(bundled, texts, index);
+    final validatedBundle = _verify(bundled, texts, index);
+    var data = validatedBundle;
     try {
       cache ??= await SqliteMutashabihatCache.open();
       final cached = await cache.read();
@@ -328,7 +324,7 @@ class MutashabihatRepository {
         if (good.version > data.version) data = good;
       }
     } on Object {
-      /* Storage is optional; the validated bundle stays usable. */
+      data = validatedBundle;
     }
     return MutashabihatRepository._(
       data,
@@ -369,7 +365,7 @@ class MutashabihatRepository {
       await _cache?.save(value);
       data = next;
     } on Object {
-      /* Silent background update; keep the last good dataset. */
+      return;
     }
   }
 

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Isolates both databases under mutashabihat-startup-proof; no account or normal data.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT="${1:?absolute output directory required}"

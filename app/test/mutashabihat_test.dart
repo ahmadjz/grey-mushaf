@@ -121,7 +121,7 @@ void main() {
       expect(requests, 2);
       clock = clock.add(const Duration(days: 1));
       await repo.check();
-      expect(requests, 3); // same version needs only the manifest
+      expect(requests, 3);
       version = 1;
       clock = clock.add(const Duration(days: 1));
       await repo.check();
@@ -190,7 +190,6 @@ void main() {
     );
   }
 
-  // Every required wire field rejects both explicit null and omission.
   for (final section in [
     'manifest',
     'release',

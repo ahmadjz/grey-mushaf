@@ -8,10 +8,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-// Match the pinned web backend's persistent-database option restriction,
-// while exercising the cache against real SQLite on the host.
-class WebOptionsFactory implements DatabaseFactory {
-  WebOptionsFactory(this.directory);
+class WebSingleInstanceFactory implements DatabaseFactory {
+  WebSingleInstanceFactory(this.directory);
   final String directory;
   @override
   Future<Database> openDatabase(String name, {OpenDatabaseOptions? options}) {
@@ -62,7 +60,7 @@ void sqliteLookupProof({bool native = false}) {
     test(
       'web-compatible shared cache remains usable after an old download closes',
       () async {
-        final webFactory = WebOptionsFactory(dir.path);
+        final webFactory = WebSingleInstanceFactory(dir.path);
         Database? shared;
         try {
           final held = Completer<http.Response>();
@@ -102,7 +100,6 @@ void sqliteLookupProof({bool native = false}) {
           expect(await reopened.claim(DateTime.now()), isFalse);
           await reopened.close();
         } finally {
-          // The application, rather than a reader, owns this connection.
           await shared?.close();
         }
       },
@@ -122,7 +119,7 @@ void sqliteLookupProof({bool native = false}) {
     );
     final checking = first.check();
     await entered.future;
-    final closing = first.close(); // Reader.dispose deliberately cannot await.
+    final closing = first.close();
     final nextCache = await SqliteMutashabihatCache.open();
     final next = await MutashabihatRepository.open(
       cache: nextCache,

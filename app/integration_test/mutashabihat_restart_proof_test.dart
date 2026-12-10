@@ -54,7 +54,6 @@ void main() {
         expect(seed.data.version, 2);
         await seed.close();
       }
-      // Exercise the real startup path: bundle, default SQLite cache and Reader.
       await app.main();
       await t.pump();
       reader = t.widget<app.Reader>(find.byType(app.Reader));

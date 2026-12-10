@@ -1,4 +1,3 @@
-"""Import CC0 releases and verify required assets before/after APK and web builds."""
 import argparse
 import hashlib
 import json
@@ -61,18 +60,17 @@ def check_apk(apk, expected):
 
 
 def check_inputs(inputs, hashes):
-    """Read-only preflight of the builder overlay against validated local bytes."""
     for i, name in enumerate(FILES):
         file = inputs / 'app/assets' / name
         if i >= 2 and not file.exists():
-            continue  # These CC0 files come from the checked-out commit.
+            continue
         if not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest() != hashes[i]:
             raise ValueError(f'Missing or differing VPS input {name}; provision inputs before release')
     return 'VPS inputs'
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='Import CC0 releases and verify required assets before/after APK and web builds.')
     parser.add_argument('action', choices=['import-release', 'check', 'check-apk', 'check-web', 'provision', 'check-inputs'])
     parser.add_argument('target', type=Path)
     parser.add_argument('--assets', type=Path, default=ROOT / 'app/assets')
@@ -97,7 +95,6 @@ def main():
         check(args.assets)
         if not args.target.is_dir():
             raise ValueError('Provision target must already exist')
-        # Only the generated private text is provisioned. CC0 releases come from git.
         dest = args.target / 'app/assets/index/cells.json'
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(args.assets / 'index/cells.json', dest)

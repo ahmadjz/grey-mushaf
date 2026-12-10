@@ -180,9 +180,10 @@ void lookupGestureProof({bool live = false}) {
 
         await mount('grey');
         const word = WordTarget(4);
-        // Cell 3's overhanging ink covers cell 4's centre. Touch cell 4's
-        // unambiguous left side, and verify the production hit target.
-        Offset touchPoint(WordTarget target, {bool shortTap = false}) {
+        Offset unambiguousLeftInkPoint(
+          WordTarget target, {
+          bool shortTap = false,
+        }) {
           final hit = target.resolve(t);
           final ink = hit.model.globalRect(hit.word.ink);
           final point = ink.centerLeft + Offset(ink.width * .1, 0);
@@ -193,7 +194,7 @@ void lookupGestureProof({bool live = false}) {
         final location = word.resolve(t).word.location;
         final key = wordKey(location);
         store.heldSave = Completer<void>();
-        await t.longPressAt(touchPoint(word));
+        await t.longPressAt(unambiguousLeftInkPoint(word));
         await t.pumpAndSettle();
         expect(store.state(key), greyWord);
         expect(
@@ -201,7 +202,7 @@ void lookupGestureProof({bool live = false}) {
           contains('; مخفي; مرات الإظهار 0'),
         );
         expect(find.byType(MutashabihatScreen), findsNothing);
-        await t.longPressAt(touchPoint(word));
+        await t.longPressAt(unambiguousLeftInkPoint(word));
         await t.pumpAndSettle();
         expect(find.byType(MutashabihatScreen), findsNothing);
         expect(store.reveals, 1);
@@ -214,10 +215,10 @@ void lookupGestureProof({bool live = false}) {
           contains('; ظاهر; مرات الإظهار 1'),
         );
         store.heldSave = Completer<void>();
-        await t.tapAt(touchPoint(word, shortTap: true));
+        await t.tapAt(unambiguousLeftInkPoint(word, shortTap: true));
         await t.pumpAndSettle();
         expect(store.state(key).black, isTrue);
-        await t.longPressAt(touchPoint(word));
+        await t.longPressAt(unambiguousLeftInkPoint(word));
         await t.pumpAndSettle();
         expect(find.byType(MutashabihatScreen), findsNothing);
         store.heldSave!.complete();
@@ -228,11 +229,10 @@ void lookupGestureProof({bool live = false}) {
           contains('; ظاهر; مرات الإظهار 2'),
         );
         expect(store.revealActions.map((a) => a.black), [true, false, true]);
-        // An unsaved grey edge is pinned black and opens without a reveal.
         const edge = WordTarget(1);
         final before = store.reveals;
         expect(store.state(wordKey('1:1:1')), greyWord);
-        await t.longPressAt(touchPoint(edge));
+        await t.longPressAt(unambiguousLeftInkPoint(edge));
         await t.pumpAndSettle();
         expect(find.byType(MutashabihatScreen), findsOneWidget);
         expect(

@@ -12,6 +12,7 @@ import 'package:path/path.dart' as path;
 import 'package:sqflite/sqflite.dart';
 
 import '../test/mutashabihat_gesture_test.dart';
+import '../test/mutashabihat_sqlite_test.dart' show sqliteLookupProof;
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -67,5 +68,6 @@ void main() {
       }
     });
   });
+  sqliteLookupProof(native: true);
   lookupGestureProof(live: true);
 }

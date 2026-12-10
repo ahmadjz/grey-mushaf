@@ -69,7 +69,10 @@ class MutashabihatData {
         if (id.isEmpty ||
             entries.containsKey(id) ||
             entry['status'] != 'verified' ||
-            !const {'pair', 'family', 'continuation'}.contains(entry['kind'])) {
+            !const {'pair', 'family', 'continuation'}.contains(entry['kind']) ||
+            (entry.containsKey('note') &&
+                (entry['note'] is! String ||
+                    (entry['note'] as String).isEmpty))) {
           throw const FormatException('Bad entry');
         }
         final sources = <String>{};
@@ -100,9 +103,7 @@ class MutashabihatData {
                   member.containsKey('diff_evidence'))) {
             throw const FormatException('Orphan diff evidence');
           }
-          final diff = !hasDiff
-              ? <int>{}
-              : positions(member['diff']);
+          final diff = !hasDiff ? <int>{} : positions(member['diff']);
           if (!ranges.containsAll(diff) ||
               (diff.isNotEmpty &&
                   (!sourced(member['diff_source_ids']) ||
@@ -203,19 +204,16 @@ class SqliteMutashabihatCache implements MutashabihatCache {
   }
 
   @override
-  Future<bool> claim(DateTime now) => db.transaction((txn) async {
-    final row = (await txn.query('cache', where: 'id = 1')).single;
-    final last = row['attempted'] as int?;
-    if (last != null &&
-        now.millisecondsSinceEpoch - last <
-            const Duration(days: 1).inMilliseconds) {
-      return false;
-    }
-    await txn.update('cache', {
-      'attempted': now.millisecondsSinceEpoch,
-    }, where: 'id = 1');
-    return true;
-  });
+  Future<bool> claim(DateTime now) async =>
+      await db.update(
+        'cache',
+        {'attempted': now.millisecondsSinceEpoch},
+        where: 'id = 1 AND (attempted IS NULL OR attempted <= ?)',
+        whereArgs: [
+          now.subtract(const Duration(days: 1)).millisecondsSinceEpoch,
+        ],
+      ) ==
+      1;
   @override
   Future<void> save(CachedMutashabihat value) async {
     await db.transaction(

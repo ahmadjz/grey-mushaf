@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -150,34 +151,162 @@ void main() {
   }
 
   for (final problem in [
-    'kind', 'source type', 'null diff', 'orphan source ids', 'orphan evidence',
+    'kind',
+    'source type',
+    'null diff',
+    'orphan source ids',
+    'orphan evidence',
   ]) {
-    test('correctly hashed invalid $problem preserves last good copy', () async {
-      repo = await open();
-      await repo.check();
-      final good = cache.value;
-      clock = clock.add(const Duration(days: 1));
-      version = 3;
-      mutatePayload = (raw) {
-        final entry = raw['entries'][0] as Map;
-        final member = entry['members'][0] as Map;
-        switch (problem) {
-          case 'kind': entry['kind'] = 'guessed';
-          case 'source type': entry['sources'][0]['type'] = 'algorithm';
-          case 'null diff': member['diff'] = null;
-          case 'orphan source ids':
-            member.remove('diff');
-            member['diff_source_ids'] = member['source_ids'];
-          case 'orphan evidence':
-            member.remove('diff');
-            member['diff_evidence'] = 'orphan';
-        }
-      };
-      await repo.check();
-      expect(repo.data.version, 2);
-      expect(cache.value, same(good));
-    });
+    test(
+      'correctly hashed invalid $problem preserves last good copy',
+      () async {
+        repo = await open();
+        await repo.check();
+        final good = cache.value;
+        clock = clock.add(const Duration(days: 1));
+        version = 3;
+        mutatePayload = (raw) {
+          final entry = raw['entries'][0] as Map;
+          final member = entry['members'][0] as Map;
+          switch (problem) {
+            case 'kind':
+              entry['kind'] = 'guessed';
+            case 'source type':
+              entry['sources'][0]['type'] = 'algorithm';
+            case 'null diff':
+              member['diff'] = null;
+            case 'orphan source ids':
+              member.remove('diff');
+              member['diff_source_ids'] = member['source_ids'];
+            case 'orphan evidence':
+              member.remove('diff');
+              member['diff_evidence'] = 'orphan';
+          }
+        };
+        await repo.check();
+        expect(repo.data.version, 2);
+        expect(cache.value, same(good));
+      },
+    );
   }
+
+  // Every required wire field rejects both explicit null and omission.
+  for (final section in [
+    'manifest',
+    'release',
+    'entry',
+    'source',
+    'member',
+    'diff',
+  ]) {
+    final fields = switch (section) {
+      'manifest' => ['schema', 'version', 'url', 'bytes', 'sha256'],
+      'release' => [
+        'schema',
+        'version',
+        'word_system',
+        'entries',
+        'by_word',
+        'by_surah',
+      ],
+      'entry' => ['id', 'kind', 'status', 'sources', 'members'],
+      'source' => ['id', 'type', 'ref', 'locator'],
+      'member' => ['ayah', 'ranges', 'source_ids'],
+      _ => ['diff', 'diff_source_ids', 'diff_evidence'],
+    };
+    for (final field in fields) {
+      for (final omit in [false, true]) {
+        test(
+          '$section $field ${omit ? 'omitted' : 'null'} keeps last good',
+          () async {
+            repo = await open();
+            await repo.check();
+            final good = cache.value;
+            clock = clock.add(const Duration(days: 1));
+            version = 3;
+            void mutate(Map raw) {
+              final Map target = switch (section) {
+                'manifest' || 'release' => raw,
+                'entry' => raw['entries'][0] as Map,
+                'source' => raw['entries'][0]['sources'][0] as Map,
+                'member' => raw['entries'][0]['members'][0] as Map,
+                _ =>
+                  (raw['entries'] as List)
+                          .expand((e) => e['members'] as List)
+                          .firstWhere((m) => (m as Map).containsKey('diff'))
+                      as Map,
+              };
+              if (omit) {
+                target.remove(field);
+              } else {
+                target[field] = null;
+              }
+            }
+
+            if (section == 'manifest') {
+              mutateManifest = mutate;
+            } else {
+              mutatePayload = mutate;
+            }
+            await repo.check();
+            expect(repo.data.version, 2);
+            expect(cache.value, same(good));
+          },
+        );
+      }
+    }
+  }
+  for (final omit in [false, true]) {
+    test(
+      'optional note ${omit ? 'omitted is valid' : 'null is invalid'}',
+      () async {
+        repo = await open();
+        mutatePayload = (raw) {
+          final entry = raw['entries'][0] as Map;
+          if (omit) {
+            entry.remove('note');
+          } else {
+            entry['note'] = null;
+          }
+        };
+        await repo.check();
+        expect(repo.data.version, omit ? 2 : 1);
+      },
+    );
+  }
+
+  testWidgets('HTTP timeout retains last good and throttles retry', (t) async {
+    repo = (await t.runAsync(open))!;
+    await t.runAsync(repo.check);
+    final good = cache.value;
+    await repo.close();
+    clock = clock.add(const Duration(days: 1));
+    final held = Completer<http.Response>();
+    var calls = 0;
+    repo = (await t.runAsync(
+      () => MutashabihatRepository.open(
+        cache: cache,
+        now: () => clock,
+        client: MockClient((_) {
+          calls++;
+          return held.future;
+        }),
+      ),
+    ))!;
+    var finished = false;
+    final check = repo.check().then((_) => finished = true);
+    await t.pump();
+    await t.pump(const Duration(seconds: 16));
+    final timedOut = finished;
+    held.complete(http.Response('', 503));
+    await t.pump();
+    await check;
+    expect(timedOut, isTrue);
+    expect(repo.data.version, 2);
+    expect(cache.value, same(good));
+    await repo.check();
+    expect(calls, 1);
+  });
 
   test(
     'corrupt cache falls back and missing cell or forged index is rejected',

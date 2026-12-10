@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:greymushaf/main.dart';
@@ -11,6 +13,7 @@ import 'package:http/testing.dart';
 import 'memory_reveal_store.dart';
 import 'mutashabihat_test.dart' show MemoryMutashabihatCache;
 import 'word_target.dart';
+import 'reader_chrome_test.dart' show TestSettings;
 
 class LookupToolbar implements ToolbarSettings {
   @override
@@ -23,9 +26,13 @@ class LookupToolbar implements ToolbarSettings {
 
 class LookupStore extends MemoryRevealStore {
   int reveals = 0, marksWritten = 0;
+  Completer<void>? heldSave;
+  final revealActions = <WordAction>[];
   @override
   Future<void> save(WordAction action) async {
     reveals++;
+    revealActions.add(action);
+    await heldSave?.future;
     await super.save(action);
   }
 
@@ -118,11 +125,135 @@ void lookupGestureProof({bool live = false}) {
         t.widget<PageView>(find.byType(PageView)).controller!.page,
         targetPage - 1,
       );
+      await t.drag(find.byType(PageView), const Offset(380, 0));
+      await t.pumpAndSettle();
+      expect(
+        t.widget<PageView>(find.byType(PageView)).controller!.page,
+        targetPage,
+      );
       await t.pumpWidget(const SizedBox());
       await t.runAsync(repo.close);
       debugPrint(
         'MUTASHABIHAT_PROOF offline bundle; first marks; second opens; origin once; whole Quran; navigation; no lookup writes; cleanup memory only',
       );
+    },
+  );
+  testWidgets(
+    'attached lookup respects grey, pending reveal and re-grey, and pinned edges',
+    (t) async {
+      if (!live) {
+        t.view.physicalSize = const Size(1080, 2400);
+        t.view.devicePixelRatio = 2.625;
+        addTearDown(t.view.resetPhysicalSize);
+        addTearDown(t.view.resetDevicePixelRatio);
+      }
+      final semantics = t.ensureSemantics();
+      try {
+        final repo = (await t.runAsync(
+          () => MutashabihatRepository.open(
+            cache: MemoryMutashabihatCache(),
+            client: MockClient((_) async => throw StateError('offline')),
+          ),
+        ))!;
+        final bundle = (await t.runAsync(MushafBundle.open))!;
+        final store = LookupStore();
+        final toolbar = LookupToolbar()
+          ..toolbar = const ToolbarPrefs(tools: [MarkTool.visible]);
+        final settings = TestSettings()..pageEdges = true;
+        Future<void> mount(String key) async {
+          await t.pumpWidget(
+            MaterialApp(
+              home: Reader(
+                key: ValueKey(key),
+                pages: bundle.pages,
+                bundle: bundle,
+                store: store,
+                settings: settings,
+                toolbarSettings: toolbar,
+                index: repo.index,
+                mutashabihat: repo,
+              ),
+            ),
+          );
+          await t.pumpAndSettle();
+        }
+
+        await mount('grey');
+        const word = WordTarget(4);
+        // Cell 3's overhanging ink covers cell 4's centre. Touch cell 4's
+        // unambiguous left side, and verify the production hit target.
+        Offset touchPoint(WordTarget target, {bool shortTap = false}) {
+          final hit = target.resolve(t);
+          final ink = hit.model.globalRect(hit.word.ink);
+          final point = ink.centerLeft + Offset(ink.width * .1, 0);
+          expect(hit.model.hitAt(point, shortTap: shortTap)?.id, target.id);
+          return point;
+        }
+
+        final location = word.resolve(t).word.location;
+        final key = wordKey(location);
+        store.heldSave = Completer<void>();
+        await t.longPressAt(touchPoint(word));
+        await t.pumpAndSettle();
+        expect(store.state(key), greyWord);
+        expect(
+          testSemantics(t, word).label,
+          contains('; مخفي; مرات الإظهار 0'),
+        );
+        expect(find.byType(MutashabihatScreen), findsNothing);
+        await t.longPressAt(touchPoint(word));
+        await t.pumpAndSettle();
+        expect(find.byType(MutashabihatScreen), findsNothing);
+        expect(store.reveals, 1);
+        expect(store.revealActions.single.key, key);
+        store.heldSave!.complete();
+        await t.pumpAndSettle();
+        expect(store.state(key), (black: true, count: 1));
+        expect(
+          testSemantics(t, word).label,
+          contains('; ظاهر; مرات الإظهار 1'),
+        );
+        store.heldSave = Completer<void>();
+        await t.tapAt(touchPoint(word, shortTap: true));
+        await t.pumpAndSettle();
+        expect(store.state(key).black, isTrue);
+        await t.longPressAt(touchPoint(word));
+        await t.pumpAndSettle();
+        expect(find.byType(MutashabihatScreen), findsNothing);
+        store.heldSave!.complete();
+        await t.pumpAndSettle();
+        expect(store.state(key), (black: true, count: 2));
+        expect(
+          testSemantics(t, word).label,
+          contains('; ظاهر; مرات الإظهار 2'),
+        );
+        expect(store.revealActions.map((a) => a.black), [true, false, true]);
+        // An unsaved grey edge is pinned black and opens without a reveal.
+        const edge = WordTarget(1);
+        final before = store.reveals;
+        expect(store.state(wordKey('1:1:1')), greyWord);
+        await t.longPressAt(touchPoint(edge));
+        await t.pumpAndSettle();
+        expect(find.byType(MutashabihatScreen), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('mutashabihat-ayah-1:1')),
+          findsOneWidget,
+        );
+        expect(store.reveals, before);
+        expect(store.marksWritten, 0);
+        await t.pageBack();
+        await t.pumpAndSettle();
+        await t.drag(find.byType(PageView), const Offset(380, 0));
+        await t.pumpAndSettle();
+        expect(t.widget<PageView>(find.byType(PageView)).controller!.page, 1);
+        await t.pumpWidget(const SizedBox());
+        await t.runAsync(repo.close);
+        debugPrint(
+          'MUTASHABIHAT_GESTURE_PROOF grey; pending reveal; pending re-grey; pinned edge; back; swipe',
+        );
+      } finally {
+        semantics.dispose();
+      }
     },
   );
 }

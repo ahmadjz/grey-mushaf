@@ -710,7 +710,7 @@ reminders are later parts.
 171. **New videos need no app update.** The page lists the videos named in a list kept on the server
      beside the video files; adding a video means uploading it and adding it to that list.
 
-## R172–R177 (2026-12-10, mutashabihat)
+## R172–R178 (2026-12-10, mutashabihat)
 
 172. **A long-press on a black word opens a full «المتشابهات» page** (not a sheet) listing the places
      similar to that word, each with its whole ayah. If a mark tool is on and the word lacks that
@@ -729,6 +729,11 @@ reminders are later parts.
      need no app update. The app checks the data's version and downloads a newer set when there is
      one. Claude's default: the app also carries a copy inside, so it works with no internet on the
      first run.
-177. **The dataset lives in the owner's own GitHub repo**, started from the free GitHub list
-     (Waqar144/Quran_Mutashabihat_Data, CC0) with a note that it began from that list, then rebuilt
-     in our own format from the sources we judge best.
+177. **The dataset lives in the owner's own GitHub repo, in our own format.** (2026-12-10: replaces
+     "started from the free GitHub list" — no existing dataset is copied as it is.) The free GitHub
+     list (Waqar144/Quran_Mutashabihat_Data, CC0) and QUL's lists are general knowledge we learn from
+     and check against; our entries are rebuilt in our own fields, and the README credits them as
+     references.
+178. **An entry can be a family across the whole Quran, not only a pair.** For example every
+     «ما / بما / مما» + «كسبت / عملت / كسبوا / عملوا …» place in the Quran is one family the owner
+     confuses; the page shows the whole family with the differing words highlighted.

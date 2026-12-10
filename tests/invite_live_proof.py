@@ -165,6 +165,44 @@ try:
         browser_shot(page, 'forgot')
         assert not private and not context.cookies()
         print('Chrome signup/resend/forgot: controls work; zero mushaf requests; no cookies', flush=True)
+        # Whole flow through lib/main.dart: real AccountScreen, WebShell,
+        # reader assets, SqliteRevealStore and SyncEngine (no proof entry point).
+        page.goto(pb.base + '/auth/verify#' + mail_token('/auth/verify', 'chrome@test.local'))
+        page.wait_for_function('location.hash === ""')
+        page.locator('#submit').click()
+        page.locator('#message').filter(has_text='تم تفعيل').wait_for()
+        shell()
+        enter(page.get_by_role('textbox', name='البريد الإلكتروني'), 'chrome@test.local')
+        enter(page.get_by_role('textbox', name='كلمة المرور', exact=True), PASSWORD)
+        with page.expect_response(lambda response: response.url.endswith('/users/auth-with-password')) as friend_login:
+            page.get_by_role('button', name='تسجيل الدخول', exact=True).click()
+        assert friend_login.value.status == 200
+        friend_id = friend_login.value.json()['record']['id']
+        page.get_by_role('button', name='الصفحة التالية', exact=True).wait_for(timeout=90000)
+        # The production reader starts with its top bar hidden; tap blank page space.
+        page.mouse.click(360, 100)
+        page.get_by_role('button', name='القائمة', exact=True).wait_for()
+        assert any('/assets/assets/mushaf/' in url for url in private)
+        browser_shot(page, 'friend-reader')
+        print(f'Chrome production friend {friend_id}: verified sign-in -> reader and protected mushaf assets', flush=True)
+        # Reload before signing out so the account is read from the real database.
+        page.reload()
+        page.locator('flt-semantics-placeholder').evaluate('(element) => element.click()')
+        page.get_by_role('button', name='الصفحة التالية', exact=True).wait_for(timeout=90000)
+        # The production reader starts with its top bar hidden; tap blank page space.
+        page.mouse.click(360, 100)
+        page.get_by_role('button', name='القائمة', exact=True).wait_for()
+        page.get_by_role('button', name='القائمة', exact=True).click()
+        page.locator('flt-semantics-host').get_by_text('الإعدادات', exact=True).click()
+        page.get_by_role('button', name='تسجيل الخروج', exact=True).click()
+        expect(page.get_by_role('button', name='إنشاء حساب', exact=True)).to_be_disabled()
+        shell()
+        expect(page.get_by_role('button', name='إنشاء حساب', exact=True)).to_be_disabled()
+        page.locator('flt-semantics-host').get_by_text(
+            'يحتوي هذا الجهاز على كلمات حساب آخر. سجّل الدخول بذلك الحساب.', exact=True).wait_for()
+        browser_shot(page, 'friend-bound')
+        assert not context.cookies()
+        print('Chrome production persisted binding: reload -> settings sign-out -> reload -> signup disabled with R83 message', flush=True)
         context.close()
         # Exercise the owner's same production account widget without loading the reader.
         run(['heavy', FLUTTER, 'build', 'web', '--release', '--target=tool/invite_account_proof.dart',
@@ -186,7 +224,7 @@ try:
         print('Chrome owner invite: server capability, code generation, share/copy actions visible', flush=True)
         browser.close()
     identifiers = pb.request('GET', '/api/collections/users/records?perPage=100', token=pb.admin)[1]['items']
-    proof = {'assertions': ['Android four screens and R83 guard', 'Chrome signup/resend/forgot', 'verify and reset POSTs, token stripping, zero private requests, no session'],
+    proof = {'assertions': ['Android four screens and R83 guard', 'Chrome signup/resend/forgot', 'Production verified friend -> reader -> persisted R83 binding after sign-out/reload', 'verify and reset POSTs, token stripping, zero private requests, no session'],
         'accounts': [{'id': user['id'], 'email': user['email']} for user in identifiers],
         'cleanup': 'All accounts, tokens, invites and capture messages removed with isolated data directory and process shutdown'}
     (OUT / 'invite-live-summary.json').write_text(json.dumps(proof, ensure_ascii=False))

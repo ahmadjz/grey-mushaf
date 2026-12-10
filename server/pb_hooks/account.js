@@ -11,7 +11,7 @@ const createInvite = (e) => {
   let expires;
   e.app.runInTransaction((txApp) => {
     const recent = txApp.findRecordsByFilter("invites", "created_by = {:owner} && created >= {:since}", "", 10, 0,
-      {owner: e.auth.id, since: new Date(Date.now() - 3600000).toISOString()});
+      {owner: e.auth.id, since: new Date(Date.now() - 3600000).toISOString().replace("T", " ")});
     if (recent.length >= 10) throw new TooManyRequestsError("بلغت حد الدعوات، حاول لاحقًا");
     const record = new Record(txApp.findCollectionByNameOrId("invites"));
     record.set("code_hash", $security.sha256(code));

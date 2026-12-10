@@ -110,4 +110,148 @@ void main() {
       }
     },
   );
+
+  PocketBaseApi responseApi(int status, Object? body) => PocketBaseApi(
+    'http://pb',
+    client: MockClient(
+      (_) async => http.Response(
+        jsonEncode(body),
+        status,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      ),
+    ),
+  );
+
+  for (final (label, body) in <(String, Object?)>[
+    ('null body', null),
+    ('omitted canInvite', <String, Object?>{}),
+    ('null canInvite', {'canInvite': null}),
+  ]) {
+    test('capabilities safely handle $label', () async {
+      final api = responseApi(200, body);
+      if (body == null) {
+        await expectLater(api.canInvite('token'), throwsA(isA<Refused>()));
+      } else {
+        expect(await api.canInvite('token'), isFalse);
+      }
+    });
+  }
+
+  for (final (label, body) in <(String, Object?)>[
+    ('null body', null),
+    ('omitted code', <String, Object?>{'expires_at': '2099-01-01T00:00:00Z'}),
+    ('null code', {'code': null, 'expires_at': '2099-01-01T00:00:00Z'}),
+  ]) {
+    test('invite creation refuses $label', () async {
+      await expectLater(
+        responseApi(201, body).createInvite('token'),
+        throwsA(
+          isA<Refused>().having(
+            (e) => e.message,
+            'message',
+            'تعذر إنشاء الدعوة',
+          ),
+        ),
+      );
+    });
+  }
+  for (final body in <Map<String, Object?>>[
+    {'code': 'INVITE'},
+    {'code': 'INVITE', 'expires_at': null},
+  ]) {
+    test('invite code survives absent expiry ${body.containsKey('expires_at')}', () async {
+      // Expiry is enforced by the server; the app reads only the returned code.
+      expect(await responseApi(201, body).createInvite('token'), 'INVITE');
+    });
+  }
+
+  for (final (label, body) in <(String, Object?)>[
+    ('null body', null),
+    ('omitted verificationSent', <String, Object?>{}),
+    ('null verificationSent', {'verificationSent': null}),
+  ]) {
+    test('signup safely handles $label', () async {
+      final request = responseApi(
+        201,
+        body,
+      ).register('CODE', 'name', 'a@x', 'password');
+      if (body == null) {
+        await expectLater(request, throwsA(isA<Refused>()));
+      } else {
+        expect(await request, isFalse);
+      }
+    });
+  }
+
+  for (final (label, body) in <(String, Object?)>[
+    ('null body', null),
+    ('omitted message', <String, Object?>{}),
+    ('null message', {'message': null}),
+    ('English message', {'message': 'Request failed'}),
+    ('Arabic message', {'message': 'الطلب مرفوض'}),
+  ]) {
+    for (final operation in [
+      'capabilities',
+      'invite',
+      'signup',
+      'verification',
+      'reset',
+    ]) {
+      test('$operation error fallback handles $label', () async {
+        final api = responseApi(400, body);
+        final Future<Object?> request;
+        final String fallback;
+        switch (operation) {
+          case 'capabilities':
+            request = api.canInvite('token');
+            fallback = 'تعذر تحميل بيانات الحساب';
+          case 'invite':
+            request = api.createInvite('token');
+            fallback = 'تعذر إنشاء الدعوة';
+          case 'signup':
+            request = api.register('CODE', 'name', 'a@x', 'password');
+            fallback = 'تعذر إنشاء الحساب';
+          case 'verification':
+            request = api.requestVerification('a@x');
+            fallback = 'تعذر إرسال الرسالة، حاول لاحقًا';
+          default:
+            request = api.requestPasswordReset('a@x');
+            fallback = 'تعذر إرسال الرسالة، حاول لاحقًا';
+        }
+        await expectLater(
+          request,
+          throwsA(
+            isA<Refused>().having(
+              (e) => e.message,
+              'message',
+              label == 'Arabic message' ? 'الطلب مرفوض' : fallback,
+            ),
+          ),
+        );
+      });
+    }
+  }
+
+  for (final omitted in [false, true]) {
+    test(
+      'auth record email ${omitted ? 'omitted' : 'null'} uses empty fallback',
+      () async {
+        final session = await responseApi(200, {
+          'token': 'token',
+          'record': {'id': 'user', if (!omitted) 'email': null},
+        }).signIn('a@x', 'password');
+        expect(session, (token: 'token', user: 'user', email: ''));
+      },
+    );
+    test('email requests accept empty successful body $omitted', () async {
+      final api = PocketBaseApi(
+        'http://pb',
+        client: MockClient(
+          (_) async => http.Response(omitted ? '' : 'null', 204),
+        ),
+      );
+      await api.requestVerification('a@x');
+      await api.requestPasswordReset('a@x');
+    });
+  }
 }

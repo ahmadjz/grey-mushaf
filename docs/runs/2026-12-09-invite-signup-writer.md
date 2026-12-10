@@ -3,15 +3,15 @@
 Implementation base: 50e4a99; run base: 82aab94.
 Pre-existing docs/runs/2026-12-09-invite-signup-run-log.md was left untouched.
 
-All ten pre-check items accepted; no disputed items.
+All 14 pre-check items (5 HIGH + 9 MEDIUM) were accepted; none were rejected. The earlier count of ten was a reporting error. Step 7 disputed findings are recorded separately below.
 Red first: missing signup UI failed; invite endpoint returned 404 before implementation.
 The initial async environment setup later overwrote invite-server-red.log; the original 404 result is in the tool transcript.
 
-- Python: 137 passed in 28.95s (2026-12-10; clean migrations)
-- Flutter: 03:05 +355: All tests passed! (rerun 2026-12-10)
-- Analyze: No issues found! (ran in 1.9s; 2026-12-10)
+- Python: 143 passed in 42.37s (Step 7; clean migrations)
+- Flutter: 03:00 +395: All tests passed! (Step 7)
+- Analyze: No issues found! (ran in 2.1s; Step 7)
 - Android: passed
-- Chrome: passed signup, unverified message, resend/recovery, verify/reset and owner invite (2026-12-10).
+- Chrome: Step 4 passed; Step 7 passed public auth flows but production persisted-binding proof remains incomplete (see below).
 
 Evidence: docs/runs/shots/invite-{pytest-ledger,flutter-final,analyze-final,emulator,live}.log.
 Android report: docs/runs/shots/invite-emulator.json. Screenshots: invite-android-*-{raw,preview}.png.
@@ -68,3 +68,25 @@ Completion of Step 4 (2026-12-10; resumed from 6c44255):
 - Not run: production deployment, VPS checks or real SMTP delivery (closing gate). WhatsApp delivery and clipboard actions were visible but not activated. No VPS access/change or push. The restarted emulator is left running for further review. Claude's run log at 6c44255 remains unchanged.
 - NEEDS_DECISION: none. Prior continuation's unresolved proof item is closed.
 - Final checks: git diff --check passed; run log unchanged from 6c44255. Only tests/invite_live_proof.py and this writer report changed in this completion. Run base remains 82aab94.
+
+Step 7 fixes (2026-12-10; resumed from 1dfbd5b):
+
+- Pre-check correction: 14 items (5 HIGH + 9 MEDIUM) were accepted, not ten. The opening statement is reconciled with the run log; the run log itself is untouched.
+- server/pb_hooks/account.js:14 formats the one-hour cutoff with a space instead of ISO T, matching PocketBase stored dates.
+- Test first: tests/test_invite_signup.py:271 reproduced eleven 201 responses from eleven distinct IPs with limits enabled (invite-step7-server-red.log; exit 1). The regression now requires ten 201s followed by 429 and exactly ten stored invites.
+- Added real enabled-limit boundary tests: reset request 10 allowed then 11th 429; verification and reset confirmations 30 invalid requests then 31st 429; both collection name/id aliases share limits and a different IP starts a fresh bucket. Existing verification-request threshold coverage remains.
+- Verification tokens: ten-second expiry rejected without verifying the user; tokens for a changed email rejected; fresh token verifies the new email. Same-email verification replay retains PocketBase's existing idempotent 204, returns no auth payload and leaves the entire user record unchanged. Replaying after another email change is rejected and leaves verified=false. The initial draft's 400 expectation for same-email replay was corrected to this existing built-in contract; no auth behavior was changed.
+- app/test/invite_account_test.dart:114 adds forty cases covering null/omitted capabilities, invite code/expiry, signup verificationSent, all new error-body/message fallbacks, successful empty email-request responses, and auth record.email. All 43 tests passed. The first draft mock needed a JSON UTF-8 header for Arabic responses (invite-step7-app-cases-red.log); no app implementation change was needed.
+- Invite expiry is enforced server-side and not read by the app; null/omitted expiry with a valid code remains supported. Null/omitted code is refused. Missing/null verificationSent returns false, preserving the existing resend fallback.
+- Python gate: 143 passed in 42.37s (invite-step7-pytest.log / .exit = 0).
+- Flutter gates: analyze clean in 2.1s and heavy flutter test --concurrency=2 passed all 395 tests in 3:00 (invite-step7-analyze.log / .exit = 0; invite-step7-flutter.log / .exit = 0).
+- Production whole-flow proof runs in Chrome through lib/main.dart, the real AccountScreen/WebShell, protected reader assets and SqliteRevealStore. It runs before staging the separate existing owner widget entry point; no FakeLocal or tool entry point is used for this flow.
+- The first whole-flow locator waited for the reader menu while the production top bar was hidden. A diagnostic proved HTTP 200 protected page/font requests, the rendered reader and a real session cookie (invite-step7-production-diagnosis.log / .exit = 0). The proof now uses the normal blank-page tap to reveal the top bar.
+- Disputed items unchanged: no private vps-infra compose edits; duplicate-email response remains the recorded 400 default. No VPS access/change or push.
+- Step 7 live result: invite-step7-live-first.log and invite-step7-live.log both exited 1 waiting for the production reader menu. The first awaited a hidden top bar; the second first confirmed the real reader next-page button, tapped blank space, then still timed out on the menu. Per the two-attempt rule, stopped live retries. No claim of persisted binding/sign-out/signup refusal is made for this production flow.
+- Proven in the real production diagnostic: newly invited friend verified via the real landing page, signed in on AccountScreen, entered the reader using protected assets (HTTP 200), and received the real session cookie. See invite-step7-production-diagnosis.log and invite-step7-production-diagnosis-preview.png. The downscaled screenshot was inspected (maximum dimension 720 px).
+- Both full Step 7 attempts passed the fresh Android invite/signup/resend/recovery/R83 widget proof, public Chrome verification/reset, signup, unverified message, resend/recovery and signed-out no-private-request/no-cookie checks before reaching the new production-flow check. Those Android widgets still use FakeLocal and do not close the production binding finding. Owner-widget staging was not reached on these attempts; prior Step 4 evidence remains historical.
+- Finding 3 remains open: production reload -> settings sign-out -> persisted owner binding -> disabled/refused signup is not yet verified. tests/invite_live_proof.py retains that intended sequence and fails before reaching it. The next proof investigation should use the reader's accessible toolbar controls rather than assuming a blank-page pointer tap exposes its menu under browser semantics.
+- Cleanup: invite-step7-cleanup.json lists every created user, superuser, invite, plan/day-log record and token purpose by record ID, with four complete source ledgers including red tests, both live attempts and the production diagnostic. All isolated PB directories/SMTP captures removed in finally cleanup; no proof PB process remains. No token values retained. FakeLocal/MockClient cases created no external records.
+- Not run to completion: production persisted-binding proof and the remainder of the Step 7 live script. Not run: production deployment, VPS checks, real SMTP delivery, clipboard or WhatsApp actions. Emulator remains available for review. No VPS access/change or push; run log untouched.
+- Step 7 status: findings 1, 2, 4 and 5 addressed; finding 3 partially implemented and unverified after the retry limit. No app implementation changes were required by null/omitted response tests. NEEDS_DECISION: none; the remaining issue is proof automation, not an unsettled behavior choice.

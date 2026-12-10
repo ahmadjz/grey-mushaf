@@ -266,3 +266,70 @@ def test_builtin_mail_limits_apply_to_collection_id_aliases():
         assert statuses == [204] * 10 + [429]
     finally:
         instance.close()
+
+
+def test_owner_quota_across_distinct_ips_with_limits_enabled():
+    instance = LocalPB(limits=True)
+    try:
+        statuses = [instance.request('POST', '/api/mushaf/invites', {}, instance.owner_token,
+            {'X-Forwarded-For': f'203.0.113.{i}'})[0] for i in range(1, 12)]
+        assert statuses == [201] * 10 + [429]
+        assert len(records(instance, 'invites')) == 10
+    finally:
+        instance.close()
+
+
+@pytest.mark.parametrize('action,limit,body,accepted', [
+    ('request-password-reset', 10, {'email': 'unknown@test.local'}, 204),
+    ('confirm-verification', 30, {'token': 'invalid'}, 400),
+    ('confirm-password-reset', 30, {'token': 'invalid', 'password': PASSWORD, 'passwordConfirm': PASSWORD}, 400),
+])
+def test_builtin_auth_thresholds_apply_to_name_and_id_aliases(action, limit, body, accepted):
+    instance = LocalPB(limits=True)
+    try:
+        collection = instance.request('GET', '/api/collections/users', token=instance.admin)[1]['id']
+        statuses = [instance.request('POST', f'/api/collections/{"users" if i % 2 else collection}/{action}',
+            body, headers={'X-Forwarded-For': '203.0.113.42'})[0] for i in range(limit + 1)]
+        assert statuses == [accepted] * limit + [429]
+        assert instance.request('POST', f'/api/collections/users/{action}', body,
+            headers={'X-Forwarded-For': '203.0.113.43'})[0] == accepted
+    finally:
+        instance.close()
+
+
+def test_verification_token_replay_and_changed_email(pb):
+    _, invitation = pb.invite()
+    assert pb.signup(invitation['code'], email='verify-old@test.local')[0] == 201
+    old, _ = token_from(pb, '/auth/verify')
+    user = next(user for user in records(pb, 'users') if user['email'] == 'verify-old@test.local')
+    assert pb.request('PATCH', f'/api/collections/users/records/{user["id"]}',
+        {'email': 'verify-new@test.local'}, pb.admin)[0] == 200
+    assert pb.request('POST', '/api/collections/users/confirm-verification', {'token': old})[0] == 400
+    changed = next(record for record in records(pb, 'users') if record['id'] == user['id'])
+    assert changed['verified'] is False
+    pb.smtp.messages.clear()
+    assert pb.request('POST', '/api/collections/users/request-verification', {'email': 'verify-new@test.local'})[0] == 204
+    fresh, _ = token_from(pb, '/auth/verify')
+    assert pb.request('POST', '/api/collections/users/confirm-verification', {'token': fresh})[0] == 204
+    verified = next(record for record in records(pb, 'users') if record['id'] == user['id'])
+    assert verified['verified'] is True
+    # PocketBase verification is idempotent for the same, already verified email;
+    # replay grants no session and cannot verify an email changed afterwards.
+    assert pb.request('POST', '/api/collections/users/confirm-verification', {'token': fresh}) == (204, None)
+    assert next(record for record in records(pb, 'users') if record['id'] == user['id']) == verified
+    assert pb.request('PATCH', f'/api/collections/users/records/{user["id"]}',
+        {'email': 'verify-later@test.local', 'verified': False}, pb.admin)[0] == 200
+    assert pb.request('POST', '/api/collections/users/confirm-verification', {'token': fresh})[0] == 400
+    assert next(record for record in records(pb, 'users') if record['id'] == user['id'])['verified'] is False
+
+
+def test_verification_token_expiry(pb):
+    collection = pb.request('GET', '/api/collections/users', token=pb.admin)[1]
+    options = dict(collection['verificationToken']); options['duration'] = 10
+    assert pb.request('PATCH', '/api/collections/users', {'verificationToken': options}, pb.admin)[0] == 200
+    _, invitation = pb.invite()
+    assert pb.signup(invitation['code'], email='verify-expired@test.local')[0] == 201
+    token, _ = token_from(pb, '/auth/verify')
+    time.sleep(10.3)
+    assert pb.request('POST', '/api/collections/users/confirm-verification', {'token': token})[0] == 400
+    assert next(user for user in records(pb, 'users') if user['email'] == 'verify-expired@test.local')['verified'] is False

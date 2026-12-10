@@ -737,3 +737,16 @@ reminders are later parts.
 178. **An entry can be a family across the whole Quran, not only a pair.** For example every
      «ما / بما / مما» + «كسبت / عملت / كسبوا / عملوا …» place in the Quran is one family the owner
      confuses; the page shows the whole family with the differing words highlighted.
+
+## R179–R183 (2026-12-10, mutashabihat dataset)
+
+179. **The dataset repo is `ahmadjz/quran-mutashabihat`** on the owner's GitHub, public.
+180. **The dataset is CC0**: anyone may use it freely without crediting it, like the Waqar144 list.
+181. **The owner's own examples count as sourced** (source: a memorizer, the owner) and show on the
+     page from the first release: Yusuf 11/12, Nahl 84/89, 89/102, 16:127 ↔ 27:70, the R183 family,
+     and the Anfal groups of R182.
+182. **Anfal «يا أيها» is two groups**: «يا أيها الذين آمنوا» at 8:15, 20, 24, 27, 29, 45, and
+     «يا أيها النبي» at 8:64, 65, 70.
+183. **The first R178 family is only «ما كسبت / ما عملت»** (10 places, e.g. 2:281, 3:161, 16:111,
+     39:70), not every ما/بما/مما + كسب/عمل form; wider forms can be added later as their own entries.
+     Claude's default: the data is served at `mushaf.ahmadjz.tech/datasets/mutashabihat/`.

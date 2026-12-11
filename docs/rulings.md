@@ -774,3 +774,12 @@ reminders are later parts.
      without confirming its email. It stays marked not verified and can be verified later from the
      email link. This replaces R81's "Signing in requires a verified email" and R161's "after tapping its
      link the friend signs in".
+
+## R190–R191 (2026-12-11, owner): after sign-up
+
+190. **Signed in straight away.** After «إنشاء الحساب» succeeds, the app signs the new account in and
+     says the confirmation email was sent and confirming is optional. This replaces the 2026-12-09
+     default "Signing up never signs in by itself".
+191. **Confirm email from settings.** While the account's email is not confirmed, settings shows a
+     «تأكيد البريد الإلكتروني» option that sends the confirmation email; once confirmed it shows the
+     email as confirmed. Reading and sync never depend on it.

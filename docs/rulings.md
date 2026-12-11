@@ -783,3 +783,12 @@ reminders are later parts.
 191. **Confirm email from settings.** While the account's email is not confirmed, settings shows a
      «تأكيد البريد الإلكتروني» option that sends the confirmation email; once confirmed it shows the
      email as confirmed. Reading and sync never depend on it.
+
+## R192 (2026-12-11, owner): browser and download links
+
+192. **Each version points to the other.** The download page (`/app`) says the mushaf can be tried in
+     the browser right away, with a button that opens the web reader. The web version links to the
+     download page; the Android app links to the web reader.
+     Claude's defaults: the Android ⋮ menu gets «النسخة على المتصفح» (opens mushaf.ahmadjz.tech in the
+     browser); the web ⋮ menu gets «تحميل تطبيق أندرويد» (opens `/app`), and the web sign-in screen shows
+     the same link so a visitor without an account can still find the APK.

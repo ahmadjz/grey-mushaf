@@ -68,7 +68,6 @@ void main() {
       }
       await SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
       await tester.pumpAndSettle();
-      await shot('form');
       await tester.ensureVisible(find.text('إنشاء الحساب'));
       await tester.tap(find.text('إنشاء الحساب'));
       await idle();
@@ -80,6 +79,11 @@ void main() {
       expect(find.text('دعوة صديق'), findsNothing);
       expect(local.values['sentinel'], 'kept');
       await shot('signed-in');
+      ScaffoldMessenger.of(
+        tester.element(find.byKey(const ValueKey('email-confirmation'))),
+      ).hideCurrentSnackBar();
+      await tester.pumpAndSettle();
+      await shot('settings');
       await tester.tap(find.text('تأكيد البريد الإلكتروني'));
       await idle();
       expect(engine.signedIn, isTrue);

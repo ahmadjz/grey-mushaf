@@ -138,6 +138,7 @@ void main() {
     'settings refresh on entry/resume, resend, failures and stale signout',
     (tester) async {
       var verified = false, fail = false, sends = 0;
+      final statusRequests = <bool>[];
       Completer<http.Response>? delayed;
       final local = FakeLocal()
         ..values.addAll({'token': 'token', 'owner': 'user', 'email': 'a@x'});
@@ -150,6 +151,7 @@ void main() {
               sends++;
               return http.Response('', 204);
             }
+            statusRequests.add(verified);
             expect(r.url.path, '/api/collections/users/records/user');
             expect(r.headers['Authorization'], 'token');
             if (delayed != null) return delayed.future;
@@ -185,7 +187,9 @@ void main() {
       verified = true;
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
       await tester.pumpAndSettle();
+      expect(statusRequests, [false, true]);
       expect(find.text('البريد الإلكتروني مؤكّد'), findsOneWidget);
       expect(find.text('تأكيد البريد الإلكتروني'), findsNothing);
       fail = true;

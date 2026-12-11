@@ -139,6 +139,7 @@ void main() {
     (tester) async {
       var verified = false, fail = false, sends = 0;
       final statusRequests = <bool>[];
+      final requests = <http.Request>[];
       Completer<http.Response>? delayed;
       final local = FakeLocal()
         ..values.addAll({'token': 'token', 'owner': 'user', 'email': 'a@x'});
@@ -152,8 +153,7 @@ void main() {
               return http.Response('', 204);
             }
             statusRequests.add(verified);
-            expect(r.url.path, '/api/collections/users/records/user');
-            expect(r.headers['Authorization'], 'token');
+            requests.add(r);
             if (delayed != null) return delayed.future;
             return http.Response(
               jsonEncode({'verified': verified}),
@@ -207,6 +207,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('البريد الإلكتروني مؤكّد'), findsNothing);
       expect(engine.signedIn, isFalse);
+      expect(requests, isNotEmpty);
+      for (final request in requests) {
+        expect(request.url.path, '/api/collections/users/records/user');
+        expect(request.headers['Authorization'], 'token');
+      }
       await tester.pumpWidget(const SizedBox.shrink());
       engine.dispose();
     },

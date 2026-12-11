@@ -99,6 +99,24 @@ void main() {
       expect(find.text('مزامنة الآن'), findsOneWidget);
       expect(find.text('دعوة صديق'), findsNothing);
       expect(local.values['sentinel'], 'kept');
+      const uploadId = '11111111-2222-4333-8444-555555555555';
+      local.pending.add(
+        wordRecord(uploadId, at: DateTime.now().millisecondsSinceEpoch),
+      );
+      await tester.runAsync(() => engine.sync());
+      expect(local.uploaded, contains(uploadId));
+      expect(engine.problem, isNull);
+      final uploaded = await tester.runAsync(
+        () => engine.api.listAfter(
+          local.syncValue('token')!,
+          'word_actions',
+          0,
+          100,
+        ),
+      );
+      final record = uploaded!.singleWhere((r) => r['uuid'] == uploadId);
+      expect(record['user'], local.syncValue('owner'));
+      expect(record['black'], isTrue);
       await shot('signed-in');
       ScaffoldMessenger.of(
         tester.element(find.byKey(const ValueKey('email-confirmation'))),
@@ -110,7 +128,7 @@ void main() {
       expect(engine.signedIn, isTrue);
       debugPrint('OPEN_SIGNUP_VERIFY');
       final confirmed = await tester.runAsync(() async {
-        for (var attempt = 0; attempt < 50; attempt++) {
+        for (var attempt = 0; attempt < 150; attempt++) {
           if (await engine.api.emailVerified(
             local.syncValue('token')!,
             local.syncValue('owner')!,
@@ -128,6 +146,7 @@ void main() {
       expect(find.text('البريد الإلكتروني مؤكّد'), findsOneWidget);
       expect(find.text('تأكيد البريد الإلكتروني'), findsNothing);
       expect(engine.signedIn, isTrue);
+      await shot('confirmed');
       await tester.pumpWidget(const SizedBox.shrink());
       engine.dispose();
       binding.reportData = {
@@ -140,6 +159,7 @@ void main() {
           'settings offers optional confirmation',
           'no invite action',
           'resend does not sign out',
+          'unverified account uploads word action to isolated PocketBase',
           'local sentinel retained',
           'unverified account reads own status before mail confirmation',
           'captured mail confirmation appears in settings after resume',

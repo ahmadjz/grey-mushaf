@@ -201,6 +201,50 @@ void main() {
     }
   }
 
+  for (final (label, body) in <(String, Object?)>[
+    ('null body', null),
+    ('omitted verified', <String, Object?>{}),
+    ('null verified', {'verified': null}),
+  ]) {
+    test('own-user status refuses $label', () async {
+      await expectLater(
+        responseApi(200, body).emailVerified('token', 'user'),
+        throwsA(
+          isA<Refused>().having(
+            (e) => e.message,
+            'message',
+            'تعذر تحميل حالة البريد، حاول مجددًا',
+          ),
+        ),
+      );
+    });
+  }
+  for (final body in <Object?>[
+    null,
+    <String, Object?>{},
+    {'message': null},
+  ]) {
+    for (final operation in ['sign-in', 'refresh']) {
+      test('$operation uses fallback for $body', () async {
+        final api = responseApi(503, body);
+        await expectLater(
+          operation == 'sign-in'
+              ? api.signIn('a@x', 'password')
+              : api.refresh('token'),
+          throwsA(
+            isA<Refused>().having(
+              (e) => e.message,
+              'message',
+              operation == 'sign-in'
+                  ? 'تعذر تسجيل الدخول (503)'
+                  : 'خطأ في الخادم (503)',
+            ),
+          ),
+        );
+      });
+    }
+  }
+
   for (final omitted in [false, true]) {
     test(
       'auth record email ${omitted ? 'omitted' : 'null'} uses empty fallback',

@@ -126,6 +126,9 @@ void main() {
     await tester.tap(find.text('إنشاء الحساب'));
     await tester.pumpAndSettle();
     expect(engine.signedIn, isFalse);
+    expect(find.textContaining('تم إنشاء الحساب'), findsOneWidget);
+    expect(find.textContaining('التأكيد اختياري'), findsOneWidget);
+    expect(find.text('تعذر تسجيل الدخول (503)'), findsOneWidget);
     await tester.tap(find.text('تسجيل الدخول'));
     await tester.pumpAndSettle();
     expect(engine.signedIn, isTrue);
@@ -134,6 +137,57 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     engine.dispose();
   });
+  for (final succeeds in [true, false]) {
+    testWidgets('resend completes across token renewal success=$succeeds', (
+      tester,
+    ) async {
+      final response = Completer<http.Response>();
+      final server = FakeServer()..verified = false;
+      var sends = 0;
+      final local = FakeLocal()
+        ..values.addAll({'token': 'old', 'owner': 'user-a', 'email': 'a@x'});
+      final engine = SyncEngine(
+        local,
+        PocketBaseApi(
+          'http://pb',
+          client: MockClient((r) async {
+            if (r.url.path.endsWith('/request-verification')) {
+              sends++;
+              return sends == 1 ? response.future : http.Response('', 204);
+            }
+            return server.handle(r);
+          }),
+        ),
+        online: const Stream.empty(),
+        poll: null,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SyncSettings(engine: engine, theme: ThemeData()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('تأكيد البريد الإلكتروني'));
+      await tester.pump();
+      await engine.sync();
+      await tester.pump();
+      expect(local.syncValue('token'), 'fresh-user-a');
+      response.complete(http.Response('', succeeds ? 204 : 503));
+      await tester.pumpAndSettle();
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(
+        find.textContaining(succeeds ? 'أرسلنا رسالة' : 'تعذر إرسال'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('تأكيد البريد الإلكتروني'));
+      await tester.pumpAndSettle();
+      expect(sends, 2);
+      await tester.pumpWidget(const SizedBox.shrink());
+      engine.dispose();
+    });
+  }
   testWidgets(
     'settings refresh on entry/resume, resend, failures and stale signout',
     (tester) async {

@@ -83,7 +83,7 @@ class _AccountScreenState extends State<AccountScreen> {
           _password.text,
         );
         _signupNotice = sent
-            ? 'أرسلنا رسالة تأكيد البريد. التأكيد اختياري ويمكنك القراءة والمزامنة الآن. تحقق من مجلد الرسائل غير المرغوب فيها.'
+            ? 'تم إنشاء الحساب، وأرسلنا رسالة تأكيد البريد. التأكيد اختياري ويمكنك القراءة والمزامنة الآن. تحقق من مجلد الرسائل غير المرغوب فيها.'
             : 'تم إنشاء الحساب، وتعذر إرسال رسالة تأكيد البريد. التأكيد اختياري ويمكنك القراءة والمزامنة الآن. أعد إرسالها من الإعدادات.';
         // If automatic login fails, the next submit retries login, never signup.
         _mode = _AccountMode.signIn;
@@ -98,7 +98,19 @@ class _AccountScreenState extends State<AccountScreen> {
 
   Future<void> _signIn() async {
     final messenger = ScaffoldMessenger.of(context);
-    await widget.engine.signIn(_address, _password.text);
+    try {
+      await widget.engine.signIn(_address, _password.text);
+    } catch (_) {
+      if (mounted && _signupNotice != null) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(_signupNotice!),
+            duration: const Duration(seconds: 12),
+          ),
+        );
+      }
+      rethrow;
+    }
     if (_signupNotice case final notice?) {
       messenger.showSnackBar(
         SnackBar(content: Text(notice), duration: const Duration(seconds: 12)),
@@ -299,7 +311,7 @@ class _EmailConfirmationState extends State<_EmailConfirmation>
     } catch (_) {
       message = 'تعذر إرسال رسالة التأكيد، حاول مجددًا';
     }
-    if (!mounted || widget.engine.local.syncValue('token') != token) return;
+    if (!mounted) return;
     setState(() {
       _sending = false;
       _message = message;

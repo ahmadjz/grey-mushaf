@@ -1,31 +1,32 @@
-# Invite account deployment
+# Open account deployment (1.0.10)
 
-Do not run these steps until the closing gate has approved the reviewed commit.
-Only `pocketbase-mushaf` and this project's directories are in scope.
+Only run after the closing gate approves the reviewed commit. The writer makes no VPS changes.
+Only `pocketbase-mushaf`, its migration watcher and its directories are in scope. The old owner
+ID environment setting may stay; sign-up no longer reads it. Release without `--min`.
 
-1. Take a consistent backup of `/opt/pocketbase-mushaf/pb_data` and the existing hook/migration files,
-   including the migrations journal and settings. This migration deliberately refuses automatic
-   rollback: deleting consumed invites or restoring public user creation would be unsafe.
-2. Apply the reviewed `pocketbase-mushaf/compose.yml` change from the local `vps-infra` repository
-   to `/opt/vps-infra/pocketbase-mushaf/compose.yml`. Confirm `MUSHAF_OWNER_USER_ID` identifies the
-   owner's verified ordinary `users` account. From that directory run
-   `docker compose up -d pocketbase-mushaf`. This is a gate operator step, never a writer proof.
-3. Run `scripts/deploy_invite_auth.sh --after-gate`. It copies both account hook files and the new
-   migration to `/srv/mushaf.ahmadjz.tech/pb_{hooks,migrations}` using temporary file names. The
-   existing path unit restarts the container; PB applies migrations on startup. The script checks
-   `_migrations` read-only and fails if the new migration is not recorded or health fails.
-4. Check through the SSH tunnel: user create/delete rules null, all invites CRUD rules null,
-   appName Arabic, both Arabic templates and new links, unchanged SMTP/appURL, and all six new
-   rate-limit rules enabled. Confirm the configured ordinary owner gets `canInvite: true` and a
-   friend gets false. Test with dedicated accounts and record their IDs and cleanup.
-5. Deploy the Flutter web build separately with `scripts/deploy_web.sh <stage> vps`, and publish
-   the reviewed APK through the existing release process. The auth deployment script covers the
-   new hooks/migration that `deploy_web.sh` does not copy.
-6. Prove real mail delivery, verification/reset in external Chrome, owner invite and friend sign-up,
-   R83 binding, anonymous private-asset denial, and forwarded-IP throttling. No SMTP credential or
-   email token belongs in a log. Remove dedicated proof accounts through the tunnel as superuser;
-   remove their invite records too. Keep production users/data.
-
-The public PocketBase dashboard shell was reachable during investigation. Blocking `/_/` needs a
-separately reviewed Caddy change; custom `/auth/*` pages do not require exposing the dashboard or
-superuser API. No Caddy or VPS configuration is changed by the implementation's local proofs.
+1. Run `scripts/deploy_open_signup.sh --after-gate`. A read-only SQLite preflight refuses ANY invite
+   record, including expired and used records, before upload or replacement. Do not delete records
+   to bypass this check: get an owner ruling. No rollback migration is provided.
+2. The script uploads and checks hashes outside watched directories. It stops this project's
+   `pocketbase-mushaf-migrations.path` and pending `.service`, then stops `pocketbase-mushaf`.
+   It rechecks invite count while stopped, closing the preflight race, and copies hooks, migrations
+   and the stopped `pb_data` into the printed stage/backup directory. This is a short auth outage.
+3. All three hooks are installed while stopped, then the migration last. Only then is the container
+   started. Journal count, absent invites collection, users rules, hashes and health must pass
+   before restarting the watcher. No intermediate hook/rule combination serves requests.
+4. If any stage fails after stopping, the script leaves this container stopped and the watcher off,
+   with recovery instructions and backup path. Before the new journal entry, restore the saved
+   hooks/migrations only, inspect the schema, then start the old container/watcher. Once journaled,
+   recover with a forward fix. Never restore an old whole database over new sign-ups.
+5. Prove signup with no code and no owner configuration; malformed legacy code is ignored;
+   both unverified accounts can log in, sync their own five action collections, and fetch private
+   assets; cross-user reads/writes, self-set verified, raw users create/delete and anonymous,
+   malformed, expired or superuser asset access remain refused. The compatibility capability
+   endpoint returns `{canInvite:false}` for users only; the invites POST is gone.
+6. Confirm SMTP/appURL and all rate limits other than the invites limit are preserved, real mail
+   arrives, verification is optional, reset works, and Settings refreshes confirmed status.
+   Log only proof record IDs and token purposes, never credential/token values; remove dedicated
+   proof accounts through the superuser tunnel, preserving production users and data.
+7. Claude runs the existing release process for 1.0.10+12 (APK and web), without `--min`, after the
+   gate. The writer must not run `scripts/release_vps.sh`, which pushes. Verify the persistent
+   signup notice, Settings confirmation action, R83 binding and signed-out private-asset denial.

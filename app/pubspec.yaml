@@ -1,7 +1,7 @@
 name: greymushaf
 description: Thabit Mushaf, a grey-text Quran memorization reader with words revealed by touch.
 publish_to: none
-version: 1.0.9+11
+version: 1.0.10+12
 environment:
   sdk: ^3.13.4
 dependencies:

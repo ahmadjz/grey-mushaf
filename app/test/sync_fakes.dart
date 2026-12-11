@@ -106,7 +106,6 @@ class FakeServer {
     }
     final body = request.body.isEmpty ? null : jsonDecode(request.body) as Map;
     if (path.endsWith('/auth-with-password')) {
-      if (!verified) return http.Response('{"message":"x"}', 403);
       if (body!['password'] != 'right-password') {
         return http.Response('{"message":"x"}', 400);
       }
@@ -120,6 +119,9 @@ class FakeServer {
         'token': 'fresh-$user',
         'record': {'id': user, 'email': 'a@x'},
       });
+    }
+    if (path.startsWith('/api/collections/users/records/')) {
+      return _json({'verified': verified});
     }
     final collection = path.split('/')[3];
     final list = records[collection]!;

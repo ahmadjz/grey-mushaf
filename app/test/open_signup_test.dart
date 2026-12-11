@@ -1,0 +1,210 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:greymushaf/account_screen.dart';
+import 'package:greymushaf/sync.dart';
+import 'package:greymushaf/web_shell.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import 'sync_fakes.dart';
+
+void main() {
+  for (final web in [false, true]) {
+    for (final sent in [false, true]) {
+      testWidgets('signup handoff web=$web mail=$sent survives form disposal', (
+        tester,
+      ) async {
+        final local = FakeLocal();
+        final server = FakeServer();
+        final requests = <http.Request>[];
+        final engine = SyncEngine(
+          local,
+          PocketBaseApi(
+            'http://pb',
+            client: MockClient((r) async {
+              requests.add(r);
+              if (r.url.path.endsWith('/signup')) {
+                return http.Response(
+                  jsonEncode({'verificationSent': sent}),
+                  201,
+                );
+              }
+              return server.handle(r);
+            }),
+          ),
+          online: const Stream.empty(),
+          poll: null,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: web
+                ? WebShell(
+                    engine: engine,
+                    openReader: () async =>
+                        const Scaffold(body: Text('reader')),
+                  )
+                : Scaffold(
+                    body: SyncSettings(engine: engine, theme: ThemeData()),
+                  ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        if (!web) {
+          await tester.tap(find.text('الحساب'));
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.text('إنشاء حساب'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('account-invite')), findsNothing);
+        for (final (key, value) in [
+          ('account-name', 'صديق'),
+          ('account-email', 'a@x'),
+          ('account-password', 'right-password'),
+        ]) {
+          await tester.enterText(find.byKey(ValueKey(key)), value);
+        }
+        await tester.ensureVisible(find.text('إنشاء الحساب'));
+        await tester.tap(find.text('إنشاء الحساب'));
+        await tester.pumpAndSettle();
+        expect(engine.signedIn, isTrue);
+        expect(find.textContaining('التأكيد اختياري'), findsOneWidget);
+        expect(
+          find.textContaining(sent ? 'أرسلنا' : 'تعذر إرسال'),
+          findsOneWidget,
+        );
+        expect(find.text('دعوة صديق'), findsNothing);
+        expect(find.text(web ? 'reader' : 'مزامنة الآن'), findsOneWidget);
+        final signup = requests.singleWhere(
+          (r) => r.url.path.endsWith('/signup'),
+        );
+        expect((jsonDecode(signup.body) as Map).containsKey('code'), isFalse);
+        await tester.pumpWidget(const SizedBox.shrink());
+        engine.dispose();
+      });
+    }
+  }
+  testWidgets('failed auto login retries login without registering again', (
+    tester,
+  ) async {
+    var registrations = 0, logins = 0;
+    final server = FakeServer();
+    final local = FakeLocal();
+    final engine = SyncEngine(
+      local,
+      PocketBaseApi(
+        'http://pb',
+        client: MockClient((r) async {
+          if (r.url.path.endsWith('/signup')) {
+            registrations++;
+            return http.Response('{"verificationSent":true}', 201);
+          }
+          if (r.url.path.endsWith('/auth-with-password') && logins++ == 0) {
+            return http.Response('{}', 503);
+          }
+          return server.handle(r);
+        }),
+      ),
+      online: const Stream.empty(),
+      poll: null,
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: AccountScreen(engine: engine, popOnSignIn: false)),
+    );
+    await tester.tap(find.text('إنشاء حساب'));
+    await tester.pumpAndSettle();
+    for (final (key, value) in [
+      ('account-name', 'صديق'),
+      ('account-email', 'a@x'),
+      ('account-password', 'right-password'),
+    ]) {
+      await tester.enterText(find.byKey(ValueKey(key)), value);
+    }
+    await tester.ensureVisible(find.text('إنشاء الحساب'));
+    await tester.tap(find.text('إنشاء الحساب'));
+    await tester.pumpAndSettle();
+    expect(engine.signedIn, isFalse);
+    await tester.tap(find.text('تسجيل الدخول'));
+    await tester.pumpAndSettle();
+    expect(engine.signedIn, isTrue);
+    expect(registrations, 1);
+    expect(logins, 2);
+    await tester.pumpWidget(const SizedBox.shrink());
+    engine.dispose();
+  });
+  testWidgets(
+    'settings refresh on entry/resume, resend, failures and stale signout',
+    (tester) async {
+      var verified = false, fail = false, sends = 0;
+      Completer<http.Response>? delayed;
+      final local = FakeLocal()
+        ..values.addAll({'token': 'token', 'owner': 'user', 'email': 'a@x'});
+      final engine = SyncEngine(
+        local,
+        PocketBaseApi(
+          'http://pb',
+          client: MockClient((r) async {
+            if (r.url.path.endsWith('/request-verification')) {
+              sends++;
+              return http.Response('', 204);
+            }
+            expect(r.url.path, '/api/collections/users/records/user');
+            expect(r.headers['Authorization'], 'token');
+            if (delayed != null) return delayed.future;
+            return http.Response(
+              jsonEncode({'verified': verified}),
+              fail ? 503 : 200,
+            );
+          }),
+        ),
+        online: const Stream.empty(),
+        poll: null,
+      );
+      Future<void> show(String key) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SyncSettings(
+                key: ValueKey(key),
+                engine: engine,
+                theme: ThemeData(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await show('first');
+      expect(find.text('تأكيد البريد الإلكتروني'), findsOneWidget);
+      await tester.tap(find.text('تأكيد البريد الإلكتروني'));
+      await tester.pumpAndSettle();
+      expect(sends, 1);
+      verified = true;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.text('البريد الإلكتروني مؤكّد'), findsOneWidget);
+      expect(find.text('تأكيد البريد الإلكتروني'), findsNothing);
+      fail = true;
+      await show('reenter');
+      expect(engine.signedIn, isTrue);
+      expect(find.text('مزامنة الآن'), findsOneWidget);
+      expect(find.textContaining('تعذر تحميل حالة البريد'), findsOneWidget);
+      delayed = Completer<http.Response>();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await engine.signOut();
+      await tester.pumpAndSettle();
+      delayed.complete(http.Response('{"verified":true}', 200));
+      await tester.pumpAndSettle();
+      expect(find.text('البريد الإلكتروني مؤكّد'), findsNothing);
+      expect(engine.signedIn, isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+      engine.dispose();
+    },
+  );
+}

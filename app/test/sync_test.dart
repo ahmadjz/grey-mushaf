@@ -394,10 +394,10 @@ void main() {
     polling.dispose();
   });
 
-  test('an unverified account is told to verify (R81)', () async {
+  test('an unverified account can sign in (R189)', () async {
     server.verified = false;
-    await expectLater(signIn(), throwsA(isA<NotVerified>()));
-    expect(engine.signedIn, isFalse);
+    await signIn();
+    expect(engine.signedIn, isTrue);
   });
 
   test(

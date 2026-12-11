@@ -29,10 +29,6 @@ class SignedOut extends SyncProblem {
   const SignedOut() : super('انتهت الجلسة، سجّل الدخول مجددًا');
 }
 
-class NotVerified extends SyncProblem {
-  const NotVerified() : super('لم يتم تفعيل هذا الحساب بعد');
-}
-
 class OtherAccount extends SyncProblem {
   const OtherAccount()
     : super("يحتوي هذا الجهاز على كلمات حساب آخر. سجّل الدخول بذلك الحساب.");
@@ -123,52 +119,29 @@ class PocketBaseApi {
       body: {'identity': email, 'password': password},
     );
     if (status == 200) return _session(body);
-    if (status == 403) throw const NotVerified();
     if (status == 400) {
       throw const Refused('البريد الإلكتروني أو كلمة المرور غير صحيحة');
     }
     throw Refused(_message(body) ?? 'تعذر تسجيل الدخول ($status)');
   }
 
-  Future<bool> canInvite(String token) async {
+  Future<bool> emailVerified(String token, String user) async {
     final (status, body) = await _send(
       'GET',
-      '/api/mushaf/account-capabilities',
+      '/api/collections/users/records/${Uri.encodeComponent(user)}',
       token: token,
     );
-    if (status == 200 && body is Map) return body['canInvite'] == true;
-    if (status == 401 || status == 403) throw const SignedOut();
-    throw Refused(_message(body) ?? 'تعذر تحميل بيانات الحساب');
-  }
-
-  Future<String> createInvite(String token) async {
-    final (status, body) = await _send(
-      'POST',
-      '/api/mushaf/invites',
-      token: token,
-      body: {},
-    );
-    if (status == 201 && body is Map && body['code'] is String) {
-      return body['code'] as String;
+    if (status == 200 && body is Map && body['verified'] is bool) {
+      return body['verified'] as bool;
     }
-    throw Refused(_message(body) ?? 'تعذر إنشاء الدعوة');
+    throw const Refused('تعذر تحميل حالة البريد، حاول مجددًا');
   }
 
-  Future<bool> register(
-    String code,
-    String name,
-    String email,
-    String password,
-  ) async {
+  Future<bool> register(String name, String email, String password) async {
     final (status, body) = await _send(
       'POST',
       '/api/mushaf/signup',
-      body: {
-        'code': code,
-        'name': name.trim(),
-        'email': email.trim(),
-        'password': password,
-      },
+      body: {'name': name.trim(), 'email': email.trim(), 'password': password},
     );
     if (status == 201 && body is Map) return body['verificationSent'] == true;
     throw Refused(_message(body) ?? 'تعذر إنشاء الحساب');
@@ -423,14 +396,9 @@ class SyncEngine extends ChangeNotifier {
     if (generation != _generation) throw const _Stale();
   }
 
-  Future<bool> register(
-    String code,
-    String name,
-    String email,
-    String password,
-  ) {
+  Future<bool> register(String name, String email, String password) {
     if (local.syncValue('owner') != null) throw const OtherAccount();
-    return api.register(code, name, email, password);
+    return api.register(name, email, password);
   }
 
   Future<void> signIn(String email, String password) async {

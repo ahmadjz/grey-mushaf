@@ -54,12 +54,18 @@ void main() {
       );
       await tester.tap(find.text('تسجيل الدخول'));
       await tester.pumpAndSettle();
-      expect(find.text('البريد الإلكتروني أو كلمة المرور غير صحيحة'), findsOneWidget);
+      expect(
+        find.text('البريد الإلكتروني أو كلمة المرور غير صحيحة'),
+        findsOneWidget,
+      );
 
       server.verified = false;
       await tester.tap(find.text('تسجيل الدخول'));
       await tester.pumpAndSettle();
-      expect(find.text('لم يتم تفعيل هذا الحساب بعد'), findsOneWidget);
+      expect(
+        find.text('البريد الإلكتروني أو كلمة المرور غير صحيحة'),
+        findsOneWidget,
+      );
 
       server.verified = true;
       await tester.enterText(

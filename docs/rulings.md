@@ -757,3 +757,13 @@ reminders are later parts.
      the similar places are listed below it, and the filters change only that list.
 185. **No source line on the page.** Each row shows only the surah name, the ayah number and the whole
      ayah; sources stay in the dataset.
+
+## R188–R189 (2026-12-11, owner): open sign-up
+
+188. **No invite code.** Anyone can create an account with a name, email and password: no code and no
+     owner approval. «دعوة صديق» and the «رمز الدعوة» field are removed. This replaces R160 and R161's
+     "No valid code, no account". R16 and R87 now mean "behind sign-in" instead of "owner and friends only".
+189. **Confirming the email is optional.** A new account can sign in, sync and read straight away
+     without confirming its email. It stays marked not verified and can be verified later from the
+     email link. This replaces R81's "Signing in requires a verified email" and R161's "after tapping its
+     link the friend signs in".

@@ -758,6 +758,13 @@ reminders are later parts.
 185. **No source line on the page.** Each row shows only the surah name, the ayah number and the whole
      ayah; sources stay in the dataset.
 
+## R186–R187 (2026-12-11, book-sourced mutashabihat)
+
+186. **Groups from «درة التنزيل وغرة التأويل» go live without a review first** (status `verified`), citing
+     the Umm al-Qura 1418 edition (tahqiq Muhammad Mustafa Aydin) and its page, once each place is checked.
+     Claude's default: سورة البقرة first as a pilot, then the rest.
+187. **The words the book names as differing are highlighted**, with the book page as evidence.
+
 ## R188–R189 (2026-12-11, owner): open sign-up
 
 188. **No invite code.** Anyone can create an account with a name, email and password: no code and no

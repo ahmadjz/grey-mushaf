@@ -1,10 +1,16 @@
 """Run the actual deployment script with local fake SSH and service commands."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import shlex
+import shutil
+import socket
+import struct
 from pathlib import Path
 import sqlite3
 import subprocess
 import sys
+import threading
 
 import pytest
 from invite_support import ROOT
@@ -55,19 +61,53 @@ elif name == 'docker':
             with sqlite3.connect(root / 'pb/pb_data/data.db') as db:
                 db.execute("INSERT INTO _migrations VALUES ('1797000000_open_signup.js')")
                 db.execute("DELETE FROM _collections WHERE name='invites'")
-                db.execute("UPDATE _collections SET authRule='' WHERE name='users'")
+                if state['failure'] != 'schema':
+                    db.execute("UPDATE _collections SET options=json_set(options, '$.authRule', '') WHERE name='users'")
 elif name == 'install':
     state['installs'] += 1
     save()
     if state['failure'] == 'install' and state['installs'] == 2: raise SystemExit(42)
     shutil.copyfile(args[-2], args[-1])
-elif name == 'curl': print('{"code":200}')
+elif name == 'curl':
+    if state['failure'] == 'reset':
+        command = [os.environ['DEPLOY_REAL_CURL'], *args[:-1], os.environ['DEPLOY_HEALTH_URL']]
+        raise SystemExit(subprocess.run(command).returncode)
+    print('{"code":200}')
 else: raise AssertionError(name)
 '''
 
 
-@pytest.mark.parametrize('failure', ['none', 'invite-race', 'install', 'startup', 'journal'])
-def test_coordinated_deploy_stays_stopped_on_failure(tmp_path, failure):
+@pytest.fixture
+def reset_health_server():
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            self.server.attempts += 1
+            if self.server.attempts == 1:
+                self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
+                self.close_connection = True
+                self.connection.close()
+                return
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"code":200}')
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    server.attempts = 0
+    thread = threading.Thread(target=lambda: server.serve_forever(poll_interval=.05), daemon=True)
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
+
+
+@pytest.mark.parametrize('failure', ['none', 'reset', 'invite-race', 'install', 'startup', 'journal', 'schema'])
+def test_coordinated_deploy_stays_stopped_on_failure(tmp_path, failure, reset_health_server):
     site = tmp_path / 'site'
     for folder in ['pb_hooks', 'pb_migrations', 'open-signup.Proof1']:
         (site / folder).mkdir(parents=True)
@@ -78,8 +118,8 @@ def test_coordinated_deploy_stays_stopped_on_failure(tmp_path, failure):
     data = tmp_path / 'pb/pb_data'; data.mkdir(parents=True)
     with sqlite3.connect(data / 'data.db') as db:
         db.executescript("CREATE TABLE invites (id); CREATE TABLE _migrations (file); "
-            "CREATE TABLE _collections (name, authRule, createRule, deleteRule); "
-            "INSERT INTO _collections VALUES ('users', 'verified = true', NULL, NULL); "
+            "CREATE TABLE _collections (name, options, createRule, deleteRule); "
+            "INSERT INTO _collections VALUES ('users', '{\"authRule\":\"verified = true\"}', NULL, NULL); "
             "INSERT INTO _collections VALUES ('invites', NULL, NULL, NULL);")
     (tmp_path / 'state.json').write_text(json.dumps({
         'failure': failure, 'running': True, 'watcher': True, 'installs': 0}))
@@ -90,14 +130,23 @@ def test_coordinated_deploy_stays_stopped_on_failure(tmp_path, failure):
         wrapper.chmod(0o755)
     result = subprocess.run(['bash', str(ROOT / 'scripts/deploy_open_signup.sh'), '--after-gate'],
         env={**os.environ, 'PATH': str(commands) + os.pathsep + os.environ['PATH'],
-             'DEPLOY_HARNESS': str(tmp_path)}, text=True, capture_output=True)
+             'DEPLOY_HARNESS': str(tmp_path),
+             'DEPLOY_REAL_CURL': shutil.which('curl'),
+             'DEPLOY_HEALTH_URL': f'http://127.0.0.1:{reset_health_server.server_port}/api/health'}, text=True, capture_output=True)
     state = json.loads((tmp_path / 'state.json').read_text())
     output = result.stdout + result.stderr
-    if failure == 'none':
+    if failure in ['none', 'reset']:
         assert result.returncode == 0, output
         assert state['running'] and state['watcher']
         assert state['activated_complete_files']
         assert 'Activation complete' in output
+        if failure == 'reset':
+            assert reset_health_server.attempts == 2
+            assert 'curl: (56)' in output
+            curl_line = next(line for line in (tmp_path / 'commands.log').read_text().splitlines() if line.startswith('curl '))
+            args = shlex.split(curl_line)
+            for option in ['--retry', '--retry-max-time', '--max-time']:
+                assert 0 < float(args[args.index(option) + 1]) <= 60
     else:
         assert result.returncode != 0, output
         assert not state['running'] and not state['watcher']

@@ -52,13 +52,13 @@ install -m 644 1797000000_open_signup.js "$site/pb_migrations/1797000000_open_si
 mv "$site/pb_migrations/1797000000_open_signup.js.new" "$site/pb_migrations/1797000000_open_signup.js"
 echo 'All files installed. Starting coordinated activation. On migration refusal keep stopped and inspect backup/journal.'
 docker start pocketbase-mushaf >/dev/null
-curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:8093/api/health
+curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-max-time 30 --max-time 3 --retry-connrefused --retry-delay 1 http://127.0.0.1:8093/api/health
 python3 - <<'PY'
 import sqlite3
 with sqlite3.connect('file:/opt/pocketbase-mushaf/pb_data/data.db?mode=ro', uri=True) as db:
     assert db.execute('SELECT count(*) FROM _migrations WHERE file=?', ('1797000000_open_signup.js',)).fetchone()[0] == 1
     assert db.execute("SELECT count(*) FROM _collections WHERE name='invites'").fetchone()[0] == 0
-    assert db.execute("SELECT authRule, createRule, deleteRule FROM _collections WHERE name='users'").fetchone() == ('', None, None)
+    assert db.execute("SELECT json_extract(options, '$.authRule'), createRule, deleteRule FROM _collections WHERE name='users'").fetchone() == ('', None, None)
 print('Journal/schema confirmed. Recovery is forward-fix only; preserve all new accounts.')
 PY
 for file in account.js account.pb.js web.pb.js; do cmp "$file" "$site/pb_hooks/$file"; done

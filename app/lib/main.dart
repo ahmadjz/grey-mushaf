@@ -203,6 +203,7 @@ class Reader extends StatefulWidget {
     this.loadSearch,
     this.mutashabihat,
     this.eInk = false,
+    this.web = kIsWeb,
     this.sync,
     this.websiteLauncher,
     this.wird,
@@ -212,6 +213,7 @@ class Reader extends StatefulWidget {
   final Future<QuranWords> Function()? loadWird;
   final WebsiteLauncher? websiteLauncher;
   final bool eInk;
+  final bool web;
   final SyncEngine? sync;
   final MushafBundle? bundle;
   final NavigationStore? navigation;
@@ -997,6 +999,24 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     if (!opened && mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('تعذر فتح الشروحات')));
+    }
+  }
+
+  Future<void> _openOtherVersion() async {
+    var opened = false;
+    try {
+      opened = await (widget.websiteLauncher ?? defaultWebsiteLauncher)(
+        Uri.parse(
+          widget.web
+              ? 'https://mushaf.ahmadjz.tech/app'
+              : 'https://mushaf.ahmadjz.tech',
+        ),
+        LaunchMode.externalApplication,
+      );
+    } catch (_) {}
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('تعذر فتح الرابط')));
     }
   }
 
@@ -2088,6 +2108,11 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                       _restartBarsCountdown();
                       return;
                     }
+                    if (item == 'browser' || item == 'download') {
+                      unawaited(_openOtherVersion());
+                      _restartBarsCountdown();
+                      return;
+                    }
                     _restartBarsCountdown();
                     if (item == 'flagged') {
                       unawaited(_openFlagged());
@@ -2141,6 +2166,15 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                       value: 'tutorials',
                       child: Text('شروحات'),
                     ),
+                    widget.web
+                        ? const PopupMenuItem(
+                            value: 'download',
+                            child: Text('تحميل تطبيق أندرويد'),
+                          )
+                        : const PopupMenuItem(
+                            value: 'browser',
+                            child: Text('النسخة على المتصفح'),
+                          ),
                     const PopupMenuItem(
                       value: 'settings',
                       child: Text('الإعدادات'),

@@ -128,7 +128,11 @@ class _WebShellState extends State<WebShell> {
   Widget build(BuildContext context) {
     if (_reader case final reader?) return reader;
     if (_token == null) {
-      return AccountScreen(engine: widget.engine, popOnSignIn: false);
+      return AccountScreen(
+        engine: widget.engine,
+        popOnSignIn: false,
+        appDownload: true,
+      );
     }
     if (_problem case final problem?) {
       return Scaffold(
@@ -137,7 +141,10 @@ class _WebShellState extends State<WebShell> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(problem),
-              TextButton(onPressed: _retry, child: const Text('إعادة المحاولة')),
+              TextButton(
+                onPressed: _retry,
+                child: const Text('إعادة المحاولة'),
+              ),
             ],
           ),
         ),

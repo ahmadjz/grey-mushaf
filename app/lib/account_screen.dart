@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import 'settings_about.dart';
 import 'sync.dart';
 
 class AccountScreen extends StatefulWidget {
@@ -9,9 +11,13 @@ class AccountScreen extends StatefulWidget {
     super.key,
     required this.engine,
     this.popOnSignIn = true,
+    this.appDownload = false,
+    this.launcher = defaultWebsiteLauncher,
   });
   final SyncEngine engine;
   final bool popOnSignIn;
+  final bool appDownload;
+  final WebsiteLauncher launcher;
 
   @override
   State<AccountScreen> createState() => _AccountScreenState();
@@ -37,6 +43,18 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   String get _address => _email.text.trim();
+
+  Future<void> _openDownload() async {
+    var opened = false;
+    try {
+      opened = await widget.launcher(
+        Uri.parse('https://mushaf.ahmadjz.tech/app'),
+        LaunchMode.externalApplication,
+      );
+    } catch (_) {}
+    if (!opened && mounted) setState(() => _message = 'تعذر فتح الرابط');
+  }
+
   bool get _bound => widget.engine.local.syncValue('owner') != null;
 
   Future<void> _run(Future<String?> Function() action) async {
@@ -217,6 +235,11 @@ class _AccountScreenState extends State<AccountScreen> {
                 ),
               ],
               if (_busy) const LinearProgressIndicator(),
+              if (widget.appDownload)
+                TextButton(
+                  onPressed: () => unawaited(_openDownload()),
+                  child: const Text('تحميل تطبيق أندرويد'),
+                ),
             ],
           ),
         ),

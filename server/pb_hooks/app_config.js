@@ -127,6 +127,7 @@ h1{font-size:28px;margin:0 0 8px;letter-spacing:0}
 .version{display:inline-block;font-size:13px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:2px 12px}
 .button{display:block;text-align:center;background:var(--accent);color:var(--on-accent);text-decoration:none;padding:15px;border-radius:14px;font-weight:700;font-size:17px;margin:20px 0 4px}
 .button:hover{opacity:.9}
+.button.secondary{background:transparent;color:var(--text);border:1px solid var(--line);margin-top:8px}
 .note{font-size:13px;color:var(--muted);margin:8px 0 0}
 .muted{color:var(--muted)}
 .notes{margin-top:24px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:8px 24px 16px}
@@ -147,6 +148,8 @@ footer a{color:inherit}
 <p>مصحف التثبيت: مصحف المدينة (١٤٤١) بكلمات باهتة، تُظهر فيه الكلمات التي تنساها وتعلّمها لتراها كلما راجعت، مع ورد يومي لمراجعة المحفوظ والحفظ الجديد وإحصائيات، ومزامنة بين الهاتف والجهاز اللوحي والويب.</p>
 <span class="version">آخر إصدار: <span dir="ltr">${escape(config.latest_apk_version)}</span> · أندرويد</span>
 ${action}
+<a class="button secondary" href="/">جرّبه في المتصفح مباشرة</a>
+<p class="note">يحتاج حسابًا، ويمكن لأي أحد إنشاؤه مجانًا</p>
 <a href="/tutorials">شروحات</a>
 </div>
 ${notes === "" ? "" : `<div class="notes"><h2>ما الجديد</h2>${notes}</div>`}

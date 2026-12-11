@@ -2,6 +2,7 @@
 import email
 import json
 import os
+import re
 import subprocess
 import threading
 from invite_support import LocalPB, ROOT
@@ -23,12 +24,27 @@ def run(command, name, cwd=ROOT, env=None):
         raise RuntimeError(name)
 
 
-def capture(stop):
+def capture(stop, pb, errors):
     captured = set()
+    confirmed = False
     while not stop.wait(.2):
         log = OUT/'open-signup-emulator.log'
         text = log.read_text(errors='replace') if log.exists() else ''
-        for phase in ['signed-in','settings']:
+        if not confirmed and 'OPEN_SIGNUP_VERIFY' in text:
+            try:
+                message = next(email.message_from_bytes(raw) for raw in reversed(pb.smtp.messages)
+                    if b'emulator@test.local' in raw)
+                part = next(p for p in message.walk() if p.get_content_type() == 'text/html')
+                html = part.get_payload(decode=True).decode()
+                token = re.search(r'/auth/verify#([^"<>\s]+)', html).group(1)
+                status, _ = pb.request('POST', '/api/collections/users/confirm-verification', {'token': token})
+                assert status == 204, 'captured mail verification refused'
+                confirmed = True
+                print('Captured mail: confirmation accepted (204); token not retained', flush=True)
+            except Exception as error:
+                errors.append(type(error).__name__)
+                return
+        for phase in os.environ.get('PROOF_CAPTURE_PHASES', 'signed-in,settings').split(','):
             if phase in captured or f'OPEN_SIGNUP_SHOT {phase}' not in text: continue
             captured.add(phase)
             raw = OUT/f'open-signup-android-{phase}-raw.png'
@@ -40,14 +56,16 @@ def capture(stop):
 if __name__ == '__main__':
     pb = LocalPB(owner='')
     stop = threading.Event()
-    watcher = threading.Thread(target=capture,args=(stop,),daemon=True)
+    errors = []
+    watcher = threading.Thread(target=capture,args=(stop,pb,errors),daemon=True)
     try:
         run([FLUTTER,'devices'],'open-signup-live-devices.log',ROOT/'app')
         watcher.start()
         fallback = os.environ.get('PROOF_FLUTTER_TEST') == '1'
         command = ['heavy', FLUTTER, 'test', '--concurrency=2', '-d', serial,
             'integration_test/open_signup_proof_test.dart'] if fallback else [
-            'heavy', FLUTTER, 'drive', '-d', serial, '--driver=test_driver/proof_driver.dart',
+            'heavy', 'env', 'GRADLE_OPTS=-Dorg.gradle.daemon=false', FLUTTER, 'drive',
+            '--profile', '--no-dds', '--keep-app-running', '-d', serial, '--driver=test_driver/proof_driver.dart',
             '--target=integration_test/open_signup_proof_test.dart']
         run([*command, '--dart-define=SYNC_URL='+pb.base.replace('127.0.0.1','10.0.2.2')],
             'open-signup-emulator.log', ROOT/'app',
@@ -57,10 +75,11 @@ if __name__ == '__main__':
         assert count >= 1, 'signup confirmation mail not captured'
         users = pb.request('GET', '/api/collections/users/records?perPage=100', token=pb.admin)[1]['items']
         user = next(user for user in users if user['email'] == 'emulator@test.local')
-        assert user['verified'] is False
+        assert not errors, errors
+        assert user['verified'] is True
         for phase in ['signed-in', 'settings']:
             assert (OUT/f'open-signup-android-{phase}-preview.png').is_file(), 'missing capture: '+phase
-        print(json.dumps({'signup_user_id': user['id'], 'verified': False, 'captured_mail_count': count, 'cleanup': 'isolated data directory removed in finally'}), flush=True)
+        print(json.dumps({'signup_user_id': user['id'], 'verified_after_captured_mail': True, 'captured_mail_count': count, 'cleanup': 'isolated data directory removed in finally'}), flush=True)
         if not fallback:
             proof=json.loads((OUT/'open-signup-emulator.json').read_text())
             print(json.dumps({key:proof.get(key) for key in ['phase','pid','assertions','cleanup']},ensure_ascii=False),flush=True)

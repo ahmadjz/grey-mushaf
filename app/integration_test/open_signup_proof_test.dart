@@ -16,6 +16,9 @@ void main() {
   testWidgets(
     'open signup signs in with persistent notice and optional settings confirmation',
     (tester) async {
+      // Integration binding leaves this unregistered; client -1 injection is debug-only.
+      binding.testTextInput.register();
+      addTearDown(binding.testTextInput.unregister);
       Future<void> idle() async {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 600)),
@@ -64,14 +67,32 @@ void main() {
         ('account-email', 'emulator@test.local'),
         ('account-password', 'friend-password-123'),
       ]) {
-        await tester.enterText(find.byKey(ValueKey(key)), value);
+        final finder = find.byKey(ValueKey(key));
+        await tester.enterText(finder, value);
+        expect(tester.widget<TextField>(finder).controller!.text, value);
       }
       await SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('إنشاء الحساب'));
       await tester.tap(find.text('إنشاء الحساب'));
       await idle();
-      expect(engine.signedIn, isTrue);
+      expect(
+        engine.signedIn,
+        isTrue,
+        reason: tester
+            .widgetList<Text>(find.byType(Text))
+            .map((text) => text.data)
+            .join(' | '),
+      );
+      expect(
+        await tester.runAsync(
+          () => engine.api.emailVerified(
+            local.syncValue('token')!,
+            local.syncValue('owner')!,
+          ),
+        ),
+        isFalse,
+      );
       expect(find.textContaining('أرسلنا رسالة تأكيد البريد'), findsOneWidget);
       expect(find.textContaining('التأكيد اختياري'), findsWidgets);
       expect(find.text('تأكيد البريد الإلكتروني'), findsOneWidget);
@@ -87,6 +108,26 @@ void main() {
       await tester.tap(find.text('تأكيد البريد الإلكتروني'));
       await idle();
       expect(engine.signedIn, isTrue);
+      debugPrint('OPEN_SIGNUP_VERIFY');
+      final confirmed = await tester.runAsync(() async {
+        for (var attempt = 0; attempt < 50; attempt++) {
+          if (await engine.api.emailVerified(
+            local.syncValue('token')!,
+            local.syncValue('owner')!,
+          )) {
+            return true;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        }
+        return false;
+      });
+      expect(confirmed, isTrue);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await idle();
+      expect(find.text('البريد الإلكتروني مؤكّد'), findsOneWidget);
+      expect(find.text('تأكيد البريد الإلكتروني'), findsNothing);
+      expect(engine.signedIn, isTrue);
       await tester.pumpWidget(const SizedBox.shrink());
       engine.dispose();
       binding.reportData = {
@@ -100,6 +141,8 @@ void main() {
           'no invite action',
           'resend does not sign out',
           'local sentinel retained',
+          'unverified account reads own status before mail confirmation',
+          'captured mail confirmation appears in settings after resume',
         ],
         'cleanup': 'Isolated PocketBase/SMTP directory removed by proof runner; fake store discarded',
       };

@@ -18,7 +18,7 @@ def test_quick_migration_preserves_existing_actions_and_owner_rules(tmp_path):
     legacy = tmp_path / 'legacy_migrations'
     legacy.mkdir()
     for migration in (ROOT / 'server/pb_migrations').glob('*.js'):
-        if migration.name != '1796500000_quick_kind.js':
+        if migration.name < '1796500000':
             shutil.copy(migration, legacy)
     data = tmp_path / 'pb_data'
 

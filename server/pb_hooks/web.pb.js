@@ -22,7 +22,7 @@ routerAdd("GET", "/assets/assets/{path...}", (e) => {
   try {
     record = $app.findAuthRecordByToken(e.request.cookie("mushaf_session").value, "auth");
   } catch (_) {}
-  if (!record || record.collection().name !== "users" || !record.verified()) {
+  if (!record || record.collection().name !== "users") {
     throw new UnauthorizedError("Sign in to read the mushaf.");
   }
   return $apis.static(($os.getenv("MUSHAF_WEB_DIR") || "/pb/web") + "/private", false)(e);
@@ -32,7 +32,6 @@ routerAdd(
   "POST",
   "/api/mushaf/session",
   (e) => {
-    if (!e.auth.verified()) throw new ForbiddenError("Verify the account first.");
     e.response.header().set("Cache-Control", "no-store");
     const token = e.request.header.get("Authorization").replace(/^Bearer\s+/i, "");
     const secondsLeft = Math.floor($security.parseUnverifiedJWT(token).exp - Date.now() / 1000);

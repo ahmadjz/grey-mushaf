@@ -148,6 +148,6 @@ class LocalPB:
     def invite(self):
         return self.request('POST', '/api/mushaf/invites', {}, self.owner_token)
 
-    def signup(self, code, email=None, **extra):
-        return self.request('POST', '/api/mushaf/signup', {'code': code, 'name': 'صديق',
+    def signup(self, email=None, **extra):
+        return self.request('POST', '/api/mushaf/signup', {'name': 'صديق',
             'email': email or f'{time.time_ns()}@test.local', 'password': PASSWORD, **extra})

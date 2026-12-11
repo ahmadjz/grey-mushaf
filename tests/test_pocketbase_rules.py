@@ -64,7 +64,7 @@ def server(tmp_path_factory):
     subprocess.run([PB_BIN, 'migrate', 'up', *args], check=True, capture_output=True)
     subprocess.run([PB_BIN, 'superuser', 'upsert', *ADMIN, f'--dir={data}'],
                    check=True, capture_output=True)
-    process = subprocess.Popen([PB_BIN, 'serve', f'--http=127.0.0.1:{port}', *args],
+    process = subprocess.Popen([PB_BIN, 'serve', '--automigrate=false', f'--http=127.0.0.1:{port}', *args],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                env={**os.environ, 'MUSHAF_WEB_DIR': str(web)})
     base = f'http://127.0.0.1:{port}'
@@ -116,12 +116,12 @@ def word_action(user, **overrides):
             'created_at': 1000, 'word': WORD, 'black': True, 'counted': True, **overrides}
 
 
-def test_an_unverified_account_cannot_sign_in(server):
+def test_an_unverified_account_can_sign_in(server):
     base, admin = server
     _, email, password = sign_up(base, admin, verified=False)
     status, _ = call(base, 'POST', '/api/collections/users/auth-with-password',
                      {'identity': email, 'password': password})
-    assert status == 403
+    assert status == 200
 
 
 def test_another_user_cannot_read_or_write_my_records(server):
@@ -277,7 +277,7 @@ def test_a_signed_in_cookie_opens_the_mushaf_until_sign_out(server):
     assert headers['Set-Cookie'].lower().count('max-age=0') == 1
 
 
-def test_only_a_verified_users_token_makes_a_session(server):
+def test_only_a_users_token_makes_a_session(server):
     base, admin = server
     assert fetch(base, 'POST', '/api/mushaf/session')[0] == 401
     assert fetch(base, 'POST', '/api/mushaf/session', token='garbage')[0] == 401
@@ -531,3 +531,52 @@ def test_a_published_apk_drives_the_update_prompt_and_page(server):
                           {'apk': ('new.apk', b'NEW')}, admin)
     assert status == 400
 
+
+
+def test_two_unverified_users_own_status_and_all_action_collections(server):
+    base, admin = server
+    sessions = []
+    for _ in range(2):
+        user, email, password = sign_up(base, admin, verified=False)
+        status, auth = call(base, 'POST', '/api/collections/users/auth-with-password', {'identity': email, 'password': password})
+        assert status == 200
+        sessions.append((user, auth['token']))
+    for (me, mine), (other, theirs) in [sessions, sessions[::-1]]:
+        own = f'/api/collections/users/records/{me}'
+        assert call(base, 'GET', own, token=mine)[1]['verified'] is False
+        assert call(base, 'GET', own, token=theirs)[0] == 404
+        assert call(base, 'PATCH', own, {'verified': True}, mine)[0] >= 400
+        assert call(base, 'GET', own, token=mine)[1]['verified'] is False
+        assert call(base, 'DELETE', own, token=mine)[0] >= 400
+        status, headers, _ = fetch(base, 'POST', '/api/mushaf/session', token=mine)
+        assert status == 204
+        assert fetch(base, 'GET', MUSHAF_PAGE, cookie=session_cookie(headers).value)[0] == 200
+        for name, fields in [
+            ('word_actions', {'word': WORD, 'black': True, 'counted': False}),
+            ('mark_actions', {'word': WORD, 'kind': 'line', 'style': 'singleLine', 'color': 'red'}),
+            ('bookmark_actions', {'page': 50, 'saved': True}),
+            ('plan_actions', {'kind': 'quick', 'data': {'ranges': [[50, 60]], 'amount': 2, 'days': 3}}),
+            ('day_log_actions', {'kind': 'quick', 'date': '2026-12-11', 'data': {'pages': [50]}}),
+        ]:
+            path = f'/api/collections/{name}/records'
+            body = {'user': me, 'uuid': str(uuid.uuid4()), 'device': str(uuid.uuid4()), 'created_at': 1000, **fields}
+            status, record = call(base, 'POST', path, body, mine)
+            assert status == 200, record
+            assert call(base, 'GET', path+'/'+record['id'], token=mine)[0] == 200
+            assert call(base, 'GET', path+'/'+record['id'], token=theirs)[0] == 404
+            assert call(base, 'GET', path+f'?filter=(user="{me}")', token=theirs)[1]['items'] == []
+            assert call(base, 'POST', path, {**body, 'uuid': str(uuid.uuid4())}, theirs)[0] >= 400
+
+
+def test_expired_users_token_cannot_open_private_assets(server):
+    base, admin = server
+    collection = call(base, 'GET', '/api/collections/users', token=admin)[1]
+    options = dict(collection['authToken'])
+    assert call(base, 'PATCH', '/api/collections/users', {'authToken': {'duration': 10}}, admin)[0] == 200
+    try:
+        _, token = sign_up(base, admin)
+        time.sleep(10.3)
+        assert fetch(base, 'POST', '/api/mushaf/session', token=token)[0] in (401, 403)
+        assert fetch(base, 'GET', MUSHAF_PAGE, cookie=token)[0] == 401
+    finally:
+        assert call(base, 'PATCH', '/api/collections/users', {'authToken': options}, admin)[0] == 200

@@ -806,3 +806,10 @@ reminders are later parts.
      icon. The dark mode switch moves into Settings. «النسخة على المتصفح» (web: «تحميل تطبيق أندرويد»)
      and «شروحات» move to the end of Settings.
 198. **Settings shows the app version** at the end of the page.
+
+## R199–R200 (2026-12-12, owner): portable mutashabihat dataset
+
+199. **A portable copy of the dataset uses Tanzil text.** Alongside the app's file, the dataset repo
+     also offers a version anyone can use without QUL: standard word ids, the ayah text from Tanzil
+     with the similar and differing words marked, and a CSV. New books go into both automatically.
+200. **The dataset repo must be clear for anyone to use**, not only for developers who know QUL.

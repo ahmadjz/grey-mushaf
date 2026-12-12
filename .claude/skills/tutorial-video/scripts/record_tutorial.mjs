@@ -149,12 +149,12 @@ async function record(run, directory) {
       ['GET', 'HEAD'].includes(route.request().method()) ? route.continue() : route.abort());
     const page = await context.newPage();
     const firstFrame = page.waitForEvent('console', {
-      predicate: message => message.text().startsWith('READER_FIRST_FRAME '), timeout: 120_000,
+      predicate: message => message.text().startsWith('READER_FIRST_FRAME '), timeout: 480_000,
     });
     // The first Flutter frame can still be WebShell's loading indicator.
     const readerData = page.waitForResponse(response =>
       response.url() === new URL('assets/assets/mutashabihat/mutashabihat.json', SITE).href,
-    { timeout: 180_000 });
+    { timeout: 540_000 });
     void firstFrame.catch(() => {});
     void readerData.catch(() => {});
     const response = await page.goto(SITE, { waitUntil: 'domcontentloaded', timeout: 45_000 });

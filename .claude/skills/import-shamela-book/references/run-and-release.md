@@ -22,6 +22,33 @@ group and writes interrupted status. SIGKILL/power loss cannot write a terminal 
 inspect recorded supervisor/child PIDs and locks before resuming; never delete a lock
 file to bypass an active process. Prior session statuses are archived on relaunch.
 
+### Inspect without changing the snapshot
+
+Every file under `snapshot/` is pinned, including newly created files. Run Python
+inspection with `python3 -B` (or `PYTHONDONTWRITEBYTECODE=1`) **before** importing
+anything from `snapshot/tools`; an ordinary import can create `__pycache__/*.pyc`
+and correctly cause the next launch to fail its immutable-snapshot check. The runner
+already disables bytecode for its subprocesses. Write inspection reports outside
+`snapshot/`, and use fail-fast shell commands (`set -e`) so a failed pre-launch check
+cannot fall through to a launch.
+
+For a failed immutable-snapshot check, first confirm terminal status and acquire both
+`.launch.lock` and `.lock` nonblockingly while diagnosing/recovering. Compare the
+complete snapshot file hashes to `manifest.snapshot_hashes`, and separately compare
+the regular-file contents of `snapshot.tar` to those pinned hashes. Confirm the
+dataset remains clean at `dataset_base_sha`. Never change the manifest's expected
+hashes or exclude caches from integrity checks to make the run pass.
+
+If the only differences are extra inspection-created bytecode files and all pinned
+files and archive contents match, preserve those extras and their metadata under
+`recovery/` outside the snapshot, remove only the diagnosed extras from `snapshot/`,
+and require an exact hash/file-set match before releasing the locks and relaunching
+the identical config. Preserve existing checked batches. For changed/missing pinned
+files, restore the exact pinned bytes from a verified archive or start a new run;
+never continue from uncertain evidence. After launch, verify `status=running`, the
+recorded child is alive, and the active batch attempt log grows across two bounded
+observations. The launcher's success alone does not establish pipeline progress.
+
 To resume after interruption, relaunch the identical config. A valid extraction is reused
 when only its checker was interrupted. The checker always starts a new conversation.
 Changing the reviewed profile, book bytes, prompts, runner, model/effort, external word table or extraction

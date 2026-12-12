@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Root-only Telegram release mirror. Run only after the website PATCH succeeds.
-
-System Python first saves retry input; the fixed venv then sends it. The caller must
-bound this entire process with timeout (including the shared lock and worker exec).
-"""
+# Run only after the website PATCH succeeds, under the caller's timeout.
 import argparse
 import asyncio
 from contextlib import contextmanager
@@ -31,7 +27,6 @@ VERSION = re.compile(r'^\d{1,4}\.\d{1,4}\.\d{1,4}$')
 
 
 def secure(path, private=False, directory=False):
-    """lstat every parent; nothing untrusted can replace a checked leaf."""
     path = Path(path).absolute()
     for parent in reversed(path.parents):
         if parent == TRUST_ROOT or TRUST_ROOT in parent.parents:
@@ -153,7 +148,6 @@ def existing_release(folder, expected):
 
 
 def check_publication(version, apk, changelog):
-    """Check a recorded version before website mutation; no runtime/authentication needed."""
     expected = payload(version, apk, changelog)
     with locked():
         existing_release(STATE / 'releases' / version, expected)

@@ -288,6 +288,13 @@ def test_publisher_uses_hook_utf16_limits(append_candidate):
     assert not (destination / addition['file']).exists()
 
 
+def test_publisher_accepts_utf16_title_limit(append_candidate):
+    source, destination, _, candidate, addition = append_candidate
+    candidate.write_text(json.dumps([ENTRY, {**addition, 'title': '😀' * 80}]))
+    result = publish(source, candidate, destination)
+    assert result.returncode == 0, result.stderr
+
+
 @pytest.mark.parametrize('number', ['NaN', 'Infinity', '-Infinity', '1e1000'])
 def test_publisher_rejects_nonfinite_nested_metadata(append_candidate, number):
     source, destination, live, candidate, addition = append_candidate
@@ -299,6 +306,3 @@ def test_publisher_rejects_nonfinite_nested_metadata(append_candidate, number):
     assert 'invalid manifest JSON' in result.stderr
     assert live.read_bytes() == before
     assert not (destination / addition['file']).exists()
-    candidate.write_text(json.dumps([ENTRY, {**addition, 'title': '😀' * 80}]))
-    result = publish(source, candidate, destination)
-    assert result.returncode == 0, result.stderr

@@ -914,3 +914,15 @@ reminders are later parts.
      need not give caption text.
      Claude's defaults: the skill records with its own locked Playwright from the normal signed-out web
      build; the repo's tutorials manifest is resynced to the live one (5 entries).
+
+## R221–R222 (2026-12-12, owner): bottom page slider
+
+221. **The reader gets a bottom page slider with no Settings switch.** It shows and hides with the top
+     bar (R29, R166); dragging it counts as using the bar. A bubble shows «صفحة 382 - سورة النمل» while
+     dragging, and the page jumps once on release.
+222. **The track runs full width just above the page arrows,** dropping nearer the bottom when the
+     arrows are off.
+     Claude's defaults: page 1 at the right, 604 at the left; Latin digits (R156); the bubble names the
+     surah of the page's first ayah; landscape picks single pages and opens the spread holding it; a
+     slider jump closes flagged-pages mode (R149); a tap on the track without a drag does nothing; an
+     interrupted drag jumps nowhere; bars stay up while dragging and get a fresh 10 s on release.

@@ -46,7 +46,7 @@ def call(base, method, path, body=None, token=None):
 
 
 @pytest.fixture(scope='module')
-def server(tmp_path_factory):
+def server(tmp_path_factory, request):
     data = tmp_path_factory.mktemp('pb_data')
     web = tmp_path_factory.mktemp('web')
     (web / 'public' / 'assets').mkdir(parents=True)
@@ -61,6 +61,16 @@ def server(tmp_path_factory):
     (web / 'private' / 'mushaf' / 'outside-file').symlink_to(web / 'escape-sentinel.txt')
     (web / 'private' / 'mushaf' / 'outside-dir').symlink_to(web, target_is_directory=True)
     (web / 'private' / 'mushaf' / 'index.html').symlink_to(web / 'escape-sentinel.txt')
+    web_root = web
+    root_link = getattr(request, 'param', None)
+    if root_link:
+        (web / 'private' / 'mushaf' / '50.json').write_bytes(b'OUTSIDE-PRIVATE-SENTINEL')
+        if root_link == 'private':
+            (web / 'private').rename(web / 'outside-private')
+            (web / 'private').symlink_to(web / 'outside-private', target_is_directory=True)
+        else:
+            web_root = web.with_name(web.name + '-link')
+            web_root.symlink_to(web, target_is_directory=True)
     with socket.socket() as probe:
         probe.bind(('127.0.0.1', 0))
         port = probe.getsockname()[1]
@@ -71,7 +81,7 @@ def server(tmp_path_factory):
                    check=True, capture_output=True)
     process = subprocess.Popen([PB_BIN, 'serve', '--automigrate=false', f'--http=127.0.0.1:{port}', *args],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                               env={**os.environ, 'MUSHAF_WEB_DIR': str(web)})
+                               env={**os.environ, 'MUSHAF_WEB_DIR': str(web_root)})
     base = f'http://127.0.0.1:{port}'
     for _ in range(100):
         try:
@@ -97,6 +107,8 @@ def server(tmp_path_factory):
     process.terminate()
     process.wait()
     shutil.rmtree(data)
+    if web_root != web:
+        web_root.unlink()
     shutil.rmtree(web)
 
 
@@ -645,3 +657,11 @@ def test_public_assets_refuse_symlink_escape(server, path):
     status, headers, body = fetch(base, 'GET', MUSHAF_PAGE)
     assert (status, body) == (200, b'{"page": 50}')
     assert 'no-store' in headers['Cache-Control']
+
+
+@pytest.mark.parametrize('server', ['private', 'web'], indirect=True)
+def test_public_assets_refuse_symlinked_roots(server):
+    base, _ = server
+    status, _, body = fetch(base, 'GET', MUSHAF_PAGE)
+    assert status == 404
+    assert b'OUTSIDE-PRIVATE-SENTINEL' not in body

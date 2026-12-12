@@ -23,8 +23,18 @@ routerAdd("GET", "/assets/assets/{path...}", (e) => {
     throw new NotFoundError();
   }
   const root = ($os.getenv("MUSHAF_WEB_DIR") || "/pb/web") + "/private";
-  let directory = root;
+  let directory = root.startsWith("/") ? "/" : ".";
   let entry;
+  // Check the configured root too: readDir(root) alone would follow a root link.
+  for (const part of root.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") throw new NotFoundError();
+    try { entry = $os.readDir(directory).find((file) => file.name() === part); }
+    catch (_) { throw new NotFoundError(); }
+    if (!entry || !entry.type().isDir()) throw new NotFoundError();
+    directory += "/" + part;
+  }
+  entry = null;
   // DirEntry.Type does not follow links: refuse them before static opens the file.
   for (const part of e.request.pathValue("path").split("/")) {
     if (part === "" || part === ".") continue;

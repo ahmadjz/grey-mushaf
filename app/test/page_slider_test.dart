@@ -1,8 +1,9 @@
 import 'dart:async';
-import 'dart:convert';
+import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:greymushaf/loaded_page_controller.dart';
@@ -11,8 +12,9 @@ import 'package:greymushaf/page_slider.dart';
 import 'package:greymushaf/mushaf_bundle.dart';
 import 'package:greymushaf/quran_index.dart';
 import 'package:greymushaf/reveal_store.dart';
+import 'package:greymushaf/wird_planner.dart';
 
-import 'flagged_pages_test.dart' show flaggedLabel, readerMenu, settleFlagged;
+import 'flagged_pages_test.dart' show flaggedLabel;
 import 'memory_reveal_store.dart';
 import 'navigation_test.dart' show MemoryNavigation;
 import 'reader_chrome_test.dart' show TestSettings;
@@ -22,19 +24,36 @@ const _label = 'الانتقال إلى صفحة';
 const _retry = 'إعادة المحاولة';
 
 class _FailingPageAssets extends CachingAssetBundle {
+  final reads = <String, int>{};
+  final _bytes = <String, ByteData>{};
   String? failure;
+  String? held;
+  final blocked = Completer<void>();
+  final release = Completer<void>();
+
+  Future<void> cache(String key) async =>
+      _bytes[key] = await rootBundle.load(key);
 
   @override
   Future<ByteData> load(String key) async {
+    reads.update(key, (n) => n + 1, ifAbsent: () => 1);
     if (key == failure) throw StateError('injected page load failure');
-    return rootBundle.load(key);
+    final bytes = _bytes[key] ??= await rootBundle.load(key);
+    if (key == held) {
+      if (!blocked.isCompleted) blocked.complete();
+      await release.future;
+    }
+    return bytes;
   }
 }
 
 class _FailingSave extends MemoryRevealStore {
+  bool fail = true;
+
   @override
   Future<void> save(WordAction action) async {
-    throw StateError('injected save failure');
+    if (fail) throw StateError('injected save failure');
+    await super.save(action);
   }
 }
 
@@ -47,8 +66,10 @@ void main() {
   final ball = find.byKey(const ValueKey('toolbar-ball'));
   final barrier = find.byKey(const ValueKey('toolbar-barrier'));
   final view = find.byType(PageView);
+  final capture = find.byKey(const ValueKey('page-slider-capture'));
   Finder slider() => find.bySemanticsLabel(_label);
   late List<Map<String, dynamic>> pages;
+  late QuranWords flaggedWords;
   late QuranIndex index;
   late MemoryNavigation navigation;
   late GlobalKey<NavigatorState> navigator;
@@ -56,8 +77,11 @@ void main() {
   setUpAll(() async {
     index = await QuranIndex.load(rootBundle);
     pages = (await loadPages())
-        .where((page) => [1, 2, 213, 381, 382, 604].contains(page['page']))
+        .where((page) => [1, 2, 3, 213, 381, 382, 604].contains(page['page']))
         .toList();
+    flaggedWords = QuranWords([
+      for (final page in pages) ...QuranWords.page(page),
+    ]);
   });
 
   Future<void> open(
@@ -97,15 +121,19 @@ void main() {
     navigation = MemoryNavigation(lastPage: page);
     navigator = GlobalKey<NavigatorState>();
     await t.pumpWidget(
-      MaterialApp(
-        navigatorKey: navigator,
-        home: Reader(
-          pages: bundle?.pages ?? pages,
-          bundle: bundle,
-          store: store ?? MemoryRevealStore(),
-          index: hasIndex ? index : null,
-          navigation: navigation,
-          settings: settings,
+      RepaintBoundary(
+        key: const ValueKey('page-slider-capture'),
+        child: MaterialApp(
+          navigatorKey: navigator,
+          home: Reader(
+            pages: bundle?.pages ?? pages,
+            bundle: bundle,
+            store: store ?? MemoryRevealStore(),
+            index: hasIndex ? index : null,
+            navigation: navigation,
+            settings: settings,
+            loadWird: () async => flaggedWords,
+          ),
         ),
       ),
     );
@@ -125,7 +153,10 @@ void main() {
 
   Offset track(WidgetTester t, int page) {
     final rect = t.getRect(band);
-    return Offset(rect.right - rect.width * (page - 1) / 603, rect.center.dy);
+    return Offset(
+      rect.right - 7 - (rect.width - 14) * (page - 1) / 603,
+      rect.center.dy,
+    );
   }
 
   Future<TestGesture> preview(
@@ -143,6 +174,134 @@ void main() {
     final node = t.getSemantics(slider());
     node.owner!.performAction(node.id, action);
   }
+
+  LoadedPageController loadedController(WidgetTester t) =>
+      t.widget<PageView>(view).controller! as LoadedPageController;
+
+  Future<void> finishLoad(
+    WidgetTester t,
+    Future<void> Function() trigger,
+  ) async {
+    final controller = loadedController(t);
+    await t.runAsync(() async {
+      await trigger();
+      await controller.pending;
+    });
+    await t.pumpAndSettle();
+  }
+
+  Finder thumb() => find.descendant(
+    of: band,
+    matching: find.byWidgetPredicate(
+      (widget) =>
+          widget is Container &&
+          widget.decoration is BoxDecoration &&
+          (widget.decoration! as BoxDecoration).shape == BoxShape.circle,
+    ),
+  );
+
+  testWidgets('short landscape paints the preview over the top bar', (t) async {
+    await open(
+      t,
+      size: const Size(700, 175),
+      settings: TestSettings()..arrowSize = 96,
+    );
+    await t.tapAt(const Offset(3, 20));
+    await t.pumpAndSettle();
+    expect(bar, findsOneWidget);
+    final drag = await preview(t, 382);
+    final label = find.textContaining(RegExp(r'^صفحة \d+ - سورة '));
+    final rect = t.getRect(label);
+    const screen = Rect.fromLTWH(0, 0, 700, 175);
+    expect(screen.contains(rect.topLeft), isTrue);
+    expect(screen.contains(rect.bottomRight), isTrue);
+
+    Future<Uint8List> pixels() async => (await t.runAsync(() async {
+      final boundary = t.renderObject<RenderRepaintBoundary>(capture);
+      final image = await (boundary.debugLayer! as OffsetLayer).toImage(rect);
+      final bytes = (await image.toByteData(
+        format: ui.ImageByteFormat.rawRgba,
+      ))!.buffer.asUint8List();
+      image.dispose();
+      return bytes;
+    }))!;
+
+    final shown = await pixels();
+    await drag.cancel();
+    await t.pump();
+    expect(listEquals(shown, await pixels()), isFalse);
+  });
+
+  testWidgets('painted thumb centre reads the same page at both ends', (
+    t,
+  ) async {
+    await open(t);
+    await show(t);
+    final first = t.getCenter(thumb());
+    final drag = await t.startGesture(track(t, 150));
+    await drag.moveTo(first);
+    await t.pump();
+    expect(find.text('صفحة 1 - سورة الفاتحة'), findsOneWidget);
+    await drag.moveTo(t.getRect(band).centerLeft - const Offset(1, 0));
+    await drag.up();
+    await t.pumpAndSettle();
+    final last = t.getCenter(thumb());
+    final reverse = await t.startGesture(track(t, 150));
+    await reverse.moveTo(last);
+    await t.pump();
+    expect(find.text('صفحة 604 - سورة الإخلاص'), findsOneWidget);
+    await reverse.cancel();
+    await t.pump();
+  });
+
+  testWidgets('consecutive keys and semantics act before a rebuild', (t) async {
+    await open(t);
+    await show(t);
+    final drag = await preview(t, 1);
+    await drag.cancel();
+    await t.pumpAndSettle();
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await t.pumpAndSettle();
+    expect(navigation.lastPages, [2, 3]);
+    adjust(t, SemanticsAction.decrease);
+    adjust(t, SemanticsAction.decrease);
+    await t.pumpAndSettle();
+    expect(navigation.lastPages, [2, 3, 2, 1]);
+  });
+
+  testWidgets('adjustments build on an outstanding load target', (t) async {
+    final assets = _FailingPageAssets();
+    final bundle = (await t.runAsync(
+      () => MushafBundle.open(assets: assets, near: 5),
+    ))!;
+    await open(t, page: 5, bundle: bundle);
+    await show(t);
+    final drag = await preview(t, 5);
+    await drag.cancel();
+    await t.pumpAndSettle();
+    assets.held = 'assets/mushaf/11.json';
+    await t.runAsync(() async {
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    });
+    final controller = loadedController(t);
+    await t.runAsync(
+      () => Future.any([assets.blocked.future, controller.pending]),
+    );
+    expect(assets.blocked.isCompleted, isTrue);
+    await t.pump();
+    await t.runAsync(() async {
+      try {
+        adjust(t, SemanticsAction.increase);
+      } finally {
+        assets.release.complete();
+      }
+      await controller.pending;
+    });
+    await t.pumpAndSettle();
+    expect(navigation.lastPage, 8);
+  });
 
   testWidgets(
     'exact selection follows swipes, same-spread jumps and rotation',
@@ -370,7 +529,7 @@ void main() {
       (t) async {
         final assets = _FailingPageAssets();
         final bundle = (await t.runAsync(
-          () => MushafBundle.open(assets: assets),
+          () => MushafBundle.open(assets: assets, near: 3),
         ))!;
         final words =
             (bundle.pages[2]['lines'] as List).firstWhere(
@@ -390,27 +549,40 @@ void main() {
           settings: TestSettings()..arrowSize = 96,
         );
         await show(t);
-        assets.failure = 'assets/mushaf/382.json';
+        const pageAsset = 'assets/mushaf/382.json';
+        assets.failure = pageAsset;
+        const font = 'assets/mushaf/p382.ttf';
+        expect(assets.reads[pageAsset], isNull);
+        expect(assets.reads[font], isNull);
         final drag = await preview(t, 382);
-        await t.runAsync(drag.up);
-        await settleFlagged(t);
+        expect(value(t), 'صفحة 382 - سورة النمل');
+        expect(assets.reads[pageAsset], isNull);
+        expect(assets.reads[font], isNull);
+        await finishLoad(t, drag.up);
+        expect(assets.reads[pageAsset], 1);
+        expect(assets.reads[font], 1);
         expect(find.text('تعذر تحميل الصفحة'), findsOneWidget);
         expect(navigation.lastPages, isEmpty);
 
-        await t.runAsync(() => t.tap(find.byKey(const ValueKey('arrow-next'))));
-        await settleFlagged(t);
+        await finishLoad(
+          t,
+          () => t.tap(find.byKey(const ValueKey('arrow-next'))),
+        );
         expect(navigation.lastPage, 3);
         t.view.physicalSize = const Size(320, 700);
-        await settleFlagged(t);
+        await t.pumpAndSettle();
         if (enterFlagged) {
-          await readerMenu(t, flaggedLabel);
+          await openMenuItem(t, flaggedLabel);
           expect(find.byKey(const ValueKey('exit-flagged')), findsOneWidget);
         }
+        await t.runAsync(() => assets.cache(pageAsset));
         assets.failure = null;
         final retry = find.text(_retry);
         expect(retry.hitTestable(), findsOneWidget);
-        await t.runAsync(() => t.tap(retry));
-        await settleFlagged(t);
+        // The failed window has read all its bytes. The retry can finish on the
+        // test clock, including the direct load that exits flagged mode.
+        await t.tap(retry);
+        await t.pumpAndSettle();
         expect(navigation.lastPage, 382);
         expect(value(t), 'صفحة 382 - سورة النمل');
         expect(find.byKey(const ValueKey('exit-flagged')), findsNothing);
@@ -423,44 +595,31 @@ void main() {
   ) async {
     final assets = _FailingPageAssets();
     final bundle = (await t.runAsync(() => MushafBundle.open(assets: assets)))!;
+    await t.runAsync(() => bundle.loadNear(1, extraPages: [213, 214]));
     final memory = MemoryRevealStore();
-    await t.runAsync(() async {
-      for (final page in [1, 213, 382]) {
-        final data = jsonDecode(
-          await rootBundle.loadString('assets/mushaf/$page.json'),
-        ) as Map<String, dynamic>;
-        final words =
-            (data['lines'] as List).firstWhere(
-                  (line) => line['type'] == 'ayah',
-                )['words']
-                as List;
-        memory.states[wordKey(words.first['location'] as String)] = (
-          black: true,
-          count: 1,
-        );
-      }
-    });
+    for (final page in [1, 213, 382]) {
+      final word = flaggedWords.words[flaggedWords.pageFirst[page]!];
+      memory.states[wordKey(word.location)] = (black: true, count: 1);
+    }
     await open(t, size: landscape, bundle: bundle, store: memory);
     await show(t);
-    await readerMenu(t, flaggedLabel);
+    await openMenuItem(t, flaggedLabel);
     final flagged = find.byKey(const ValueKey('exit-flagged'));
     expect(flagged, findsOneWidget);
     expect(value(t), 'صفحة 1 - سورة الفاتحة');
 
-    assets.failure = 'assets/mushaf/382.json';
-    final controller =
-        t.widget<PageView>(view).controller! as LoadedPageController;
-    await t.runAsync(() async {
-      controller.jumpToPage(2);
-      await controller.pending;
-    });
-    await settleFlagged(t);
+    const pageAsset = 'assets/mushaf/382.json';
+    assets.failure = pageAsset;
+    final controller = loadedController(t);
+    await finishLoad(t, () async => controller.jumpToPage(2));
     expect(find.text('تعذر تحميل الصفحة'), findsOneWidget);
     t.view.physicalSize = portrait;
-    await settleFlagged(t);
+    await t.pumpAndSettle();
+    await t.runAsync(() => assets.cache(pageAsset));
     assets.failure = null;
-    await t.runAsync(() => t.tap(find.text(_retry)));
-    await settleFlagged(t);
+    await t.tap(find.text(_retry));
+    await t.pumpAndSettle();
+    await loadedController(t).pending;
     expect(flagged, findsOneWidget);
     expect(value(t), 'صفحة 382 - سورة النمل');
     expect(navigation.lastPages, isEmpty);
@@ -471,7 +630,7 @@ void main() {
       ..states[wordKey('1:1:1')] = (black: true, count: 1);
     await open(t, store: memory);
     await show(t);
-    await readerMenu(t, flaggedLabel);
+    await openMenuItem(t, flaggedLabel);
     expect(find.byKey(const ValueKey('exit-flagged')), findsOneWidget);
     final drag = await preview(t, 213);
     await drag.up();
@@ -523,7 +682,7 @@ void main() {
       final arrow = find.byKey(const ValueKey('arrow-next'));
       expect(t.getRect(band).overlaps(t.getRect(arrow)), isTrue);
       expect(arrow.hitTestable(), findsOneWidget);
-      await readerMenu(t, flaggedLabel);
+      await openMenuItem(t, flaggedLabel);
       final flagged = find.byKey(const ValueKey('exit-flagged'));
       expect(
         t.getRect(band).top,
@@ -532,6 +691,35 @@ void main() {
       expect(settings.arrowSpots['landscape-next'], const Offset(.2, .6));
     },
   );
+
+  testWidgets('a moved arrow over the thumb leaves the track usable', (
+    t,
+  ) async {
+    final settings = TestSettings()..arrowSize = 96;
+    settings.arrowSpots['portrait-next'] = const Offset(1, 786 / 914);
+    await open(t, settings: settings);
+    await show(t);
+    final arrow = find.byKey(const ValueKey('arrow-next'));
+    final covered = t.getCenter(thumb());
+    expect(t.getRect(arrow).contains(covered), isTrue);
+    await t.tapAt(covered);
+    await t.pumpAndSettle();
+    expect(navigation.lastPages, [2]);
+
+    final start = t.getRect(band).center;
+    final drag = await t.startGesture(start);
+    await drag.moveBy(const Offset(-2, 0));
+    await t.pump();
+    expect(find.textContaining(RegExp(r'^صفحة \d+ - سورة ')), findsNothing);
+    final destination = track(t, 382);
+    await drag.moveTo(destination);
+    await t.pump();
+    expect(t.getCenter(thumb()).dx, closeTo(destination.dx, .01));
+    expect(find.text('صفحة 382 - سورة النمل'), findsOneWidget);
+    await drag.up();
+    await t.pumpAndSettle();
+    expect(navigation.lastPages, [2, 382]);
+  });
 
   for (final (dark, blackWhite) in [
     (false, false),
@@ -561,7 +749,7 @@ void main() {
     ) async {
       final settings = TestSettings()
         ..arrowsShown = size != null
-        ..arrowSize = size;
+        ..arrowSize = size ?? 96;
       final store = _FailingSave();
       await open(
         t,
@@ -587,12 +775,19 @@ void main() {
       final retry = find.text(_retry);
       expect(retry.hitTestable(), findsOneWidget);
       expect(t.getRect(retry).center.dy, greaterThan(700 - 170));
-      final drag = await preview(t, 213, from: 10);
+      expect(band.hitTestable(), findsOneWidget);
+      final drag = await t.startGesture(t.getRect(band).center);
+      await drag.moveTo(track(t, 213));
+      await t.pump();
+      expect(find.text('صفحة 213 - سورة يونس'), findsOneWidget);
       await drag.up();
       await t.pumpAndSettle();
       expect(navigation.lastPage, 213);
+      store.fail = false;
       await t.tap(retry);
       await t.pumpAndSettle();
+      expect(retry, findsNothing);
+      expect(t.getRect(band), rect);
       expect(t.takeException(), isNull);
     });
   }

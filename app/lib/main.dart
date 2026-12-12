@@ -621,7 +621,9 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
       return;
     }
     _requestedTarget = target;
-    _controller.jumpToPage(group);
+    final controller = _controller;
+    controller.jumpToPage(group);
+    if (controller is LoadedPageController) await controller.pending;
   }
 
   Future<void> _openNavigation() async {
@@ -792,30 +794,49 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
         .showSnackBar(_readerMessage(Text('تعذر حفظ $what'), retry: retry));
   }
 
+  static const _retryPadding = EdgeInsets.symmetric(horizontal: 8, vertical: 6);
+  ({Object message, double height})? _visibleRetry;
+
   SnackBar _readerMessage(
     Widget content, {
     VoidCallback? retry,
     DismissDirection? dismissDirection,
-  }) => SnackBar(
-    backgroundColor: _darkMode ? const Color(0xFF303030) : null,
-    dismissDirection: dismissDirection,
-    persist: retry != null,
-    padding: retry == null
-        ? null
-        : const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-    // Keep the action constrained to the space between the arrows, even
-    // when large arrows or scaled text require it to wrap onto another line.
-    content: retry == null
-        ? content
-        : OverflowBar(
-            alignment: MainAxisAlignment.spaceBetween,
-            overflowAlignment: OverflowBarAlignment.end,
-            children: [
-              content,
-              SnackBarAction(label: 'إعادة المحاولة', onPressed: retry),
-            ],
-          ),
-  );
+  }) {
+    final message = Object();
+    return SnackBar(
+      backgroundColor: _darkMode ? const Color(0xFF303030) : null,
+      dismissDirection: dismissDirection,
+      persist: retry != null,
+      padding: retry == null ? null : _retryPadding,
+      // Keep the action constrained to the space between the arrows, even
+      // when large arrows or scaled text require it to wrap onto another line.
+      content: retry == null
+          ? content
+          : _RetryMessageBody(
+              onHeight: (height) {
+                if (!mounted) return;
+                if (height == 0) {
+                  if (identical(_visibleRetry?.message, message)) {
+                    setState(() => _visibleRetry = null);
+                  }
+                } else if (_visibleRetry !=
+                    (message: message, height: height)) {
+                  setState(
+                    () => _visibleRetry = (message: message, height: height),
+                  );
+                }
+              },
+              child: OverflowBar(
+                alignment: MainAxisAlignment.spaceBetween,
+                overflowAlignment: OverflowBarAlignment.end,
+                children: [
+                  content,
+                  SnackBarAction(label: 'إعادة المحاولة', onPressed: retry),
+                ],
+              ),
+            ),
+    );
+  }
 
   Future<void> _saveBlackWhite(bool on) async {
     try {
@@ -2359,25 +2380,31 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     final arrowClearance = _arrowsShown
         ? _cutout.bottom + _arrowInset + _arrowSize
         : 0.0;
+    final retry = _visibleRetry;
+    final retryClearance = retry == null
+        ? 0.0
+        : _cutout.bottom +
+              padding.bottom +
+              _retryPadding.vertical +
+              retry.height;
     final top = math.max(
       headerBottom + (_flaggedPages == null ? 0 : 32),
       math.max(_cutout.top, math.max(padding.top, gestures.top)),
     );
-    // Keep saved arrows and the toolbar tappable where they overlap the band.
-    // The Scaffold puts messages over its center, leaving both ends usable.
+    // Keep the band above the Retry message wherever there is room.
     return Positioned(
       left: math.max(_cutout.left, math.max(padding.left, gestures.left)),
       right: math.max(_cutout.right, math.max(padding.right, gestures.right)),
       bottom: math.min(
-        8 + math.max(safeBottom, arrowClearance),
+        8 + math.max(safeBottom, math.max(arrowClearance, retryClearance)),
         math.max(0, screen.height - top - PageSlider.height),
       ),
       height: PageSlider.height,
       child: ValueListenableBuilder<int>(
         valueListenable: _selectedIndex,
-        builder: (context, selected, _) => PageSlider(
+        builder: (context, _, _) => PageSlider(
           key: _pageSlider,
-          page: widget.pages[selected]['page'] as int,
+          selectedPage: () => widget.pages[_selected]['page'] as int,
           index: widget.index,
           foreground: _foreground,
           surface: _barSurface,
@@ -2385,8 +2412,8 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
           onPointerHeld: _holdReaderPointer,
           onPointerReleased: _releaseReaderPointer,
           onUse: _restartBarsCountdown,
-          onJump: (page) {
-            if (_barsCanHide) unawaited(_goTo(pageTarget(page)));
+          onJump: (page) async {
+            if (_barsCanHide) await _goTo(pageTarget(page));
           },
         ),
       ),
@@ -3168,6 +3195,47 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
 }
 
 // Bundle arrivals rebuild only slots whose parsed page object changed.
+class _RetryMessageBody extends StatefulWidget {
+  const _RetryMessageBody({required this.onHeight, required this.child});
+
+  final ValueChanged<double> onHeight;
+  final Widget child;
+
+  @override
+  State<_RetryMessageBody> createState() => _RetryMessageBodyState();
+}
+
+class _RetryMessageBodyState extends State<_RetryMessageBody> {
+  void _reportHeight() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onHeight(context.size!.height);
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _reportHeight();
+  }
+
+  @override
+  void dispose() {
+    final onHeight = widget.onHeight;
+    WidgetsBinding.instance.addPostFrameCallback((_) => onHeight(0));
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      NotificationListener<SizeChangedLayoutNotification>(
+        onNotification: (_) {
+          _reportHeight();
+          return true;
+        },
+        child: SizeChangedLayoutNotifier(child: widget.child),
+      );
+}
+
 class _LoadedReaderPage extends StatefulWidget {
   const _LoadedReaderPage({
     required this.revision,

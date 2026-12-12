@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -10,7 +11,7 @@ import 'quran_index.dart';
 class PageSlider extends StatefulWidget {
   const PageSlider({
     super.key,
-    required this.page,
+    required this.selectedPage,
     required this.index,
     required this.foreground,
     required this.surface,
@@ -24,7 +25,7 @@ class PageSlider extends StatefulWidget {
   static const height = 48.0;
   static const _lastPage = 604;
 
-  final int page;
+  final ValueGetter<int> selectedPage;
   final QuranIndex? index;
   final Color foreground;
   final Color surface;
@@ -32,7 +33,7 @@ class PageSlider extends StatefulWidget {
   final ValueChanged<int> onPointerHeld;
   final ValueChanged<int> onPointerReleased;
   final VoidCallback onUse;
-  final ValueChanged<int> onJump;
+  final Future<void> Function(int) onJump;
 
   @override
   State<PageSlider> createState() => PageSliderState();
@@ -40,8 +41,10 @@ class PageSlider extends StatefulWidget {
 
 class PageSliderState extends State<PageSlider> {
   final _focus = FocusNode(debugLabel: 'Page slider');
+  final _bubble = OverlayPortalController();
   int? _pointer;
   int? _preview;
+  ({int page, Future<void> done})? _pendingJump;
   double _startX = 0;
 
   String _label(int page) {
@@ -49,8 +52,15 @@ class PageSliderState extends State<PageSlider> {
     return 'صفحة $page${surah == null ? '' : ' - سورة ${surahNames[surah - 1]}'}';
   }
 
-  int _pageAt(double x, double width) =>
-      1 + ((1 - x / width).clamp(0, 1) * (PageSlider._lastPage - 1)).round();
+  double _thumbSize(double width) => math.min(width, 14.0);
+
+  int _pageAt(double x, double width) {
+    final thumbSize = _thumbSize(width);
+    final travel = width - thumbSize;
+    if (travel == 0) return widget.selectedPage();
+    final position = ((x - thumbSize / 2) / travel).clamp(0, 1);
+    return 1 + ((1 - position) * (PageSlider._lastPage - 1)).round();
+  }
 
   void _down(PointerDownEvent event) {
     if (!widget.enabled ||
@@ -70,6 +80,7 @@ class PageSliderState extends State<PageSlider> {
       if ((x - _startX).abs() <= kTouchSlop) return;
       _focus.requestFocus();
       widget.onUse();
+      _bubble.show();
     }
     final page = _pageAt(x, width);
     if (_preview != page) setState(() => _preview = page);
@@ -81,19 +92,31 @@ class PageSliderState extends State<PageSlider> {
     final wasDragging = _preview != null;
     _pointer = null;
     if (wasDragging) {
+      _bubble.hide();
       setState(() => _preview = null);
       widget.onUse();
     }
     widget.onPointerReleased(pointer);
     if (wasDragging && widget.enabled && destination != null) {
-      widget.onJump(destination);
+      _jump(destination);
     }
   }
 
   void cancelDrag() => _finish();
 
+  void _jump(int page) {
+    final done = widget.onJump(page);
+    setState(() => _pendingJump = (page: page, done: done));
+    unawaited(
+      done.whenComplete(() {
+        if (!mounted || !identical(_pendingJump?.done, done)) return;
+        setState(() => _pendingJump = null);
+      }),
+    );
+  }
+
   void _adjust(int delta) {
-    final page = widget.page + delta;
+    final page = (_pendingJump?.page ?? widget.selectedPage()) + delta;
     if (!widget.enabled ||
         _pointer != null ||
         page < 1 ||
@@ -101,7 +124,7 @@ class PageSliderState extends State<PageSlider> {
       return;
     }
     widget.onUse();
-    widget.onJump(page);
+    _jump(page);
   }
 
   KeyEventResult _key(FocusNode node, KeyEvent event) {
@@ -127,119 +150,122 @@ class PageSliderState extends State<PageSlider> {
 
   @override
   Widget build(BuildContext context) {
-    final page = _preview ?? widget.page;
-    final canDecrease = widget.enabled && _preview == null && page > 1;
+    final selected = widget.selectedPage();
+    final page = _preview ?? selected;
+    final adjustFrom = _pendingJump?.page ?? selected;
+    final canDecrease = widget.enabled && _preview == null && adjustFrom > 1;
     final canIncrease =
-        widget.enabled && _preview == null && page < PageSlider._lastPage;
+        widget.enabled && _preview == null && adjustFrom < PageSlider._lastPage;
     final position = 1 - (page - 1) / (PageSlider._lastPage - 1);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        if (width <= 0) return const SizedBox.shrink();
-        final thumbSize = math.min(width, 14.0);
-        final thumbLeft = (width * position - thumbSize / 2).clamp(
-          0.0,
-          width - thumbSize,
+    return OverlayPortal.overlayChildLayoutBuilder(
+      controller: _bubble,
+      overlayChildBuilder: (context, info) {
+        final origin = MatrixUtils.transformPoint(
+          info.childPaintTransform,
+          Offset.zero,
         );
-        return Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Positioned.fill(
-              child: ExcludeSemantics(
-                excluding: !widget.enabled,
-                child: Semantics(
-                  container: true,
-                  slider: true,
-                  label: 'الانتقال إلى صفحة',
-                  textDirection: TextDirection.rtl,
-                  value: _label(page),
-                  decreasedValue: canDecrease ? _label(page - 1) : null,
-                  increasedValue: canIncrease ? _label(page + 1) : null,
-                  onDecrease: canDecrease ? () => _adjust(-1) : null,
-                  onIncrease: canIncrease ? () => _adjust(1) : null,
-                  child: Focus(
-                    focusNode: _focus,
-                    canRequestFocus: widget.enabled,
-                    onKeyEvent: _key,
-                    onFocusChange: (_) => setState(() {}),
-                    child: Listener(
-                      key: const ValueKey('page-slider-band'),
-                      behavior: HitTestBehavior.opaque,
-                      onPointerDown: _down,
-                      onPointerMove: (event) => _move(event, width),
-                      onPointerUp: (event) {
-                        if (_pointer == event.pointer) {
-                          _finish(
-                            destination: _pageAt(event.localPosition.dx, width),
-                          );
-                        }
-                      },
-                      onPointerCancel: (event) {
-                        if (_pointer == event.pointer) cancelDrag();
-                      },
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          Container(
-                            height: 2,
-                            color: widget.foreground.withValues(alpha: .38),
-                          ),
-                          Positioned(
-                            left: thumbLeft,
-                            child: Container(
-                              width: thumbSize,
-                              height: thumbSize,
-                              decoration: BoxDecoration(
-                                color: widget.foreground,
-                                shape: BoxShape.circle,
-                                border: _focus.hasFocus
-                                    ? Border.all(
-                                        color: widget.surface,
-                                        width: 2,
-                                      )
-                                    : null,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+        return IgnorePointer(
+          child: ExcludeSemantics(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                math.max(0, origin.dx),
+                MediaQuery.viewPaddingOf(context).top,
+                math.max(
+                  0,
+                  info.overlaySize.width - origin.dx - info.childSize.width,
+                ),
+                math.max(0, info.overlaySize.height - origin.dy),
+              ),
+              child: Align(
+                alignment: Alignment(position * 2 - 1, 1),
+                child: Material(
+                  color: widget.surface,
+                  elevation: 3,
+                  borderRadius: BorderRadius.circular(20),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    child: Text(
+                      _label(page),
+                      textDirection: TextDirection.rtl,
+                      style: TextStyle(color: widget.foreground),
                     ),
                   ),
                 ),
               ),
             ),
-            if (_preview != null)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: PageSlider.height,
-                child: IgnorePointer(
-                  child: ExcludeSemantics(
-                    child: Align(
-                      alignment: Alignment(position * 2 - 1, 0),
-                      child: Material(
-                        color: widget.surface,
-                        elevation: 3,
-                        borderRadius: BorderRadius.circular(20),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          child: Text(
-                            _label(page),
-                            textDirection: TextDirection.rtl,
-                            style: TextStyle(color: widget.foreground),
+          ),
+        );
+      },
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          if (width <= 0) return const SizedBox.shrink();
+          final thumbSize = _thumbSize(width);
+          final thumbLeft = (width - thumbSize) * position;
+          return ExcludeSemantics(
+            excluding: !widget.enabled,
+            child: Semantics(
+              container: true,
+              slider: true,
+              label: 'الانتقال إلى صفحة',
+              textDirection: TextDirection.rtl,
+              value: _label(page),
+              decreasedValue: canDecrease ? _label(adjustFrom - 1) : null,
+              increasedValue: canIncrease ? _label(adjustFrom + 1) : null,
+              onDecrease: canDecrease ? () => _adjust(-1) : null,
+              onIncrease: canIncrease ? () => _adjust(1) : null,
+              child: Focus(
+                focusNode: _focus,
+                canRequestFocus: widget.enabled,
+                onKeyEvent: _key,
+                onFocusChange: (_) => setState(() {}),
+                child: Listener(
+                  key: const ValueKey('page-slider-band'),
+                  behavior: HitTestBehavior.opaque,
+                  onPointerDown: _down,
+                  onPointerMove: (event) => _move(event, width),
+                  onPointerUp: (event) {
+                    if (_pointer == event.pointer) {
+                      _finish(
+                        destination: _pageAt(event.localPosition.dx, width),
+                      );
+                    }
+                  },
+                  onPointerCancel: (event) {
+                    if (_pointer == event.pointer) cancelDrag();
+                  },
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Container(
+                        height: 2,
+                        color: widget.foreground.withValues(alpha: .38),
+                      ),
+                      Positioned(
+                        left: thumbLeft,
+                        child: Container(
+                          width: thumbSize,
+                          height: thumbSize,
+                          decoration: BoxDecoration(
+                            color: widget.foreground,
+                            shape: BoxShape.circle,
+                            border: _focus.hasFocus
+                                ? Border.all(color: widget.surface, width: 2)
+                                : null,
                           ),
                         ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
               ),
-          ],
-        );
-      },
+            ),
+          );
+        },
+      ),
     );
   }
 }

@@ -833,3 +833,15 @@ reminders are later parts.
 204. **Spreadsheet row:** one row per ayah in an entry: entry, ayah, full ayah, similar part, differing
      words, book and page. A bracketed copy of the ayah is wanted only if easy to keep; Claude kept it
      out because Tanzil's terms forbid changing its text.
+
+## R205–R207 (2026-12-12, owner): surah list top bar
+
+205. **The surah list has no back arrow.** In its place an open-book icon, «الصفحة الأخيرة», returns
+     to the reader exactly as it was left (same page, landscape spread, flagged-words mode, wird
+     shading). The phone's back gesture does the same. Title on the right; book, search and ⋮ on the
+     left; the two tabs stay.
+206. **Search and ⋮ on the surah list.** Search opens the search screen; picking a result closes the
+     list and opens that page, backing out returns to the list. The list's ⋮ menu holds
+     صفحات الكلمات المعلّمة, الورد, انتقال سريع and الإعدادات (no page-only items).
+     Claude's default: a Settings change made from the list redraws the list at once.
+207. **Built right after clear-marks** (R193–R198, R201), as its own job.

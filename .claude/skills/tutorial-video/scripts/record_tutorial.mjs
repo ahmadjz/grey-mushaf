@@ -8,16 +8,24 @@ export const SITE = 'https://mushaf.ahmadjz.tech/';
 const viewport = { width: 430, height: 932 };
 const pauseBeforeAction = 850;
 const pauseAfterAction = 350;
+const pauseBeforePointer = 200;
+const pauseAfterPointer = 450;
+const longPressHold = 900;
+const dragMovement = 1600;
+const dragHold = 1200;
 const namePattern = /^[a-z0-9][a-z0-9-]{0,99}\.mp4$/u;
 
 export function markerStyle(type) {
+  if (type === 'drag') return { size: 30, border: '3px solid #2563eb', fill: '#2563eb55' };
   return type === 'tap'
     ? { size: 26, border: '3px solid #ef4444', fill: '#ef44444a' }
     : { size: 36, border: '4px double #f59e0b', fill: '#f59e0b60' };
 }
 
 export function gestureMilliseconds(type) {
-  return type === 'tap' ? 650 : 1550;
+  const markerPauses = pauseBeforePointer + pauseAfterPointer;
+  if (type === 'drag') return markerPauses + dragMovement + dragHold;
+  return markerPauses + (type === 'tap' ? 0 : longPressHold);
 }
 
 function validRegion(region) {
@@ -29,8 +37,13 @@ function validRegion(region) {
 function validateGestures(actions) {
   if (!Array.isArray(actions)) throw new Error('gestures must be an array');
   for (const action of actions) {
-    if (!['tap', 'long-press'].includes(action.type)) throw new Error('invalid gesture type');
+    if (!['tap', 'long-press', 'drag'].includes(action.type)) throw new Error('invalid gesture type');
     if (!validRegion({ ...action, width: 1, height: 1 })) throw new Error('invalid CSS coordinates');
+    if (action.type === 'drag') {
+      const { x, y, toX, toY } = action;
+      if (!validRegion({ x: toX, y: toY, width: 1, height: 1 })) throw new Error('invalid CSS coordinates');
+      if (x === toX && y === toY) throw new Error('zero-length drag');
+    }
   }
 }
 
@@ -235,7 +248,7 @@ async function overlays(page) {
   });
 }
 
-async function perform(page, { type, x, y }, showMarker = false) {
+async function perform(page, { type, x, y, toX, toY }, showMarker = false) {
   const marker = page.locator('#mushaf-tutorial-marker');
   if (showMarker) {
     await marker.evaluate((element, { x, y, style }) => {
@@ -245,16 +258,34 @@ async function perform(page, { type, x, y }, showMarker = false) {
       });
     }, { x, y, style: markerStyle(type) });
   }
-  await sleep(200);
+  await sleep(pauseBeforePointer);
   if (type === 'tap') {
     await page.mouse.click(x, y);
   } else {
     await page.mouse.move(x, y);
     await page.mouse.down();
-    await sleep(900);
+    if (type === 'drag') {
+      const steps = 32;
+      const start = performance.now();
+      for (let step = 1; step <= steps; step++) {
+        const progress = step / steps;
+        await sleep(Math.max(0, start + dragMovement * progress - performance.now()));
+        const pointer = { x: x + (toX - x) * progress, y: y + (toY - y) * progress };
+        await page.mouse.move(pointer.x, pointer.y);
+        if (showMarker) {
+          await marker.evaluate((element, { x, y }) => {
+            element.style.left = `${x}px`;
+            element.style.top = `${y}px`;
+          }, pointer);
+        }
+      }
+      await sleep(dragHold);
+    } else {
+      await sleep(longPressHold);
+    }
     await page.mouse.up();
   }
-  await sleep(450);
+  await sleep(pauseAfterPointer);
   if (showMarker) await marker.evaluate(element => { element.style.display = 'none'; });
   await page.mouse.move(1, 1);
 }

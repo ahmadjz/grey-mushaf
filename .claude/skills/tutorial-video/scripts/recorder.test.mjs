@@ -4,6 +4,7 @@ import { SITE, validateRun, gestureMilliseconds, markerStyle, concatFrames,
   assertSignedOut } from './record_tutorial.mjs';
 
 const region = { x: 215, y: 386, width: 40, height: 28 };
+const drag = { type: 'drag', x: 429, y: 931, toX: 0, toY: 931 };
 const run = {
   file: 'reveal-proof.mp4', title: 'إظهار كلمة', description: 'اضغط مطولًا لإظهارها.',
   setup: [{ type: 'tap', x: 26, y: 905 }],
@@ -69,6 +70,40 @@ test('gesture and screen checks use bounded CSS coordinates and known baselines'
   assert.equal(gestureMilliseconds('tap'), 650);
   assert.equal(gestureMilliseconds('long-press'), 1550);
   assert.notDeepEqual(markerStyle('tap'), markerStyle('long-press'));
+});
+
+test('drag is accepted in setup and scene actions', () => {
+  assert.doesNotThrow(() => validateRun({
+    ...run,
+    setup: [drag],
+    scenes: [run.scenes[0], { ...run.scenes[1], actions: [drag] }],
+  }));
+});
+
+test('drag requires two different points within the CSS viewport', () => {
+  for (const changes of [
+    { x: 430 }, { y: -1 }, { toX: undefined }, { toY: undefined },
+    { toX: -1 }, { toX: 430 }, { toY: -1 }, { toY: 932 },
+    { toX: 0.5 }, { toY: '931' },
+  ]) {
+    assert.throws(() => validateRun({ ...run, setup: [{ ...drag, ...changes }] }), /coordinates/);
+  }
+  assert.throws(() => validateRun({
+    ...run, setup: [{ ...drag, toX: drag.x, toY: drag.y }],
+  }), /zero-length/);
+});
+
+test('drag duration includes movement, hold, and marker pauses in the scene minimum', () => {
+  assert.equal(gestureMilliseconds('drag'), 3450);
+  const scene = { ...run.scenes[1], actions: [drag], seconds: 4.65 };
+  assert.doesNotThrow(() => validateRun({ ...run, scenes: [run.scenes[0], scene] }));
+  scene.seconds = 4.649;
+  assert.throws(() => validateRun({ ...run, scenes: [run.scenes[0], scene] }), /too short/);
+});
+
+test('drag has a distinct marker', () => {
+  assert.notDeepEqual(markerStyle('drag'), markerStyle('tap'));
+  assert.notDeepEqual(markerStyle('drag'), markerStyle('long-press'));
 });
 
 test('frame concat preserves sample timestamps, including the final frame', () => {

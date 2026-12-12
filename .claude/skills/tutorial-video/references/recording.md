@@ -18,7 +18,9 @@ Use a short Arabic title with no surrounding whitespace, an Arabic description
 and caption cards containing Arabic letters. Use Latin digits. Frame
 one feature with a starting state, enough time to read before each gesture and
 a short hold on the result. Take CSS coordinates from the 430 × 932 view.
-`setup` gestures run before capture. Scene `actions` accept `tap` and `long-press`.
+Scene `actions` and pre-capture `setup` both accept `tap`, `long-press` and `drag`.
+A `drag` starts at `x`, `y`, moves to `toX`, `toY` and holds there for 1.2 seconds
+before release so the slider preview stays visible.
 Each action has a distinct marker. Use a scene check to save an unobstructed
 `region` and later require it to `match` via `matches` or change via `differsFrom`.
 Keep the region off the caption overlay and use the same coordinates for each

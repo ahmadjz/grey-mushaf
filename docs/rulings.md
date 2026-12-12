@@ -793,7 +793,7 @@ reminders are later parts.
      browser); the web ⋮ menu gets «تحميل تطبيق أندرويد» (opens `/app`), and the web sign-in screen shows
      the same link so a visitor without an account can still find the APK.
 
-## R193–R198 (2026-12-12, owner): clear marks and a shorter ⋮ menu
+## R193–R199 (2026-12-12, owner): clear marks and a shorter ⋮ menu
 
 193. **Clearing marks removes everything the word's "Clear all" removes:** revealed words go back to
      grey and lines and shapes go away. Bookmarks, reveal counts and the wird stay as they are.
@@ -813,3 +813,6 @@ reminders are later parts.
      also offers a version anyone can use without QUL: standard word ids, the ayah text from Tanzil
      with the similar and differing words marked, and a CSV. New books go into both automatically.
 200. **The dataset repo must be clear for anyone to use**, not only for developers who know QUL.
+199. **A clear covers what had reached the server when it was pressed.** Marks made on a device that
+     was offline at that moment and sync afterwards still show. (Search icon sits next to the bookmark
+     icon, confirmed.)

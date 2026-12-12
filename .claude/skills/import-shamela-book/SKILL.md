@@ -22,7 +22,7 @@ supplied by the caller; in codex-only no VPS mutation precedes the closing gate.
    config. The runner invokes `scripts/scrape_shamela_book.py` and refuses incomplete
    reports, missing/empty pages, gaps or failures before calling any model.
 3. Heavy batches use fresh `codex exec` processes: **gpt-6-astra / medium** extracts;
-   **gpt-6.1-sol / medium** independently reads the book, checks/corrects each fragment
+   **gpt-5.6-sol / medium** independently reads the book, checks/corrects each fragment
    and scans for omissions. These are configurable in the run file. Do not use
    `codex resume`/`fork` for the checker. The generic prompts are
    [extract.tmpl](templates/extract.tmpl) and [check.tmpl](templates/check.tmpl).

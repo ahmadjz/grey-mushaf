@@ -8,6 +8,6 @@
   "batch_size": 40,
   "extract_model": "gpt-6-astra",
   "extract_effort": "medium",
-  "check_model": "gpt-6.1-sol",
+  "check_model": "gpt-5.6-sol",
   "check_effort": "medium"
 }

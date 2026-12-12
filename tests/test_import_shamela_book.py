@@ -206,7 +206,7 @@ def test_interrupted_check_resumes_then_invalidates_stale_evidence(runner, job):
     models = [c for c in calls if c['mode'] == 'codex']
     assert len(models) == 5
     assert models[0]['pid'] != models[2]['pid']
-    assert 'gpt-6-astra' in models[0]['args'] and 'gpt-6.1-sol' in models[2]['args']
+    assert 'gpt-6-astra' in models[0]['args'] and 'gpt-5.6-sol' in models[2]['args']
     assert ['merge', 'validate', 'build'] == [c['args'][0] for c in calls if c['mode'] == 'dataset']
     assert git(dataset, 'status', '--porcelain') == ''
     assert (run / 'snapshot/data/002.json').is_file()

@@ -270,7 +270,7 @@ def pipeline(cfg, project, directory, stop_after):
         folder.mkdir(parents=True, exist_ok=True)
         state = manifest['batches'].setdefault(number, {})
         active[number] = state
-        for stage, default_model in (('extract', 'gpt-6-astra'), ('check', 'gpt-6.1-sol')):
+        for stage, default_model in (('extract', 'gpt-6-astra'), ('check', 'gpt-5.6-sol')):
             output = folder / ('fragment.json' if stage == 'extract' else 'checked.json')
             prompt_path = folder / f'{stage}.prompt.txt'
             model, effort = cfg.get(stage + '_model', default_model), cfg.get(stage + '_effort', 'medium')

@@ -1020,6 +1020,79 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     }
   }
 
+  bool _confirmingClear = false;
+  bool _clearing = false;
+  int _markEpoch = 0;
+
+  String _clearLabel(List<int>? pages) => pages == null
+      ? 'مسح تعليمات القرآن كله'
+      : pages.length == 1
+      ? 'مسح تعليمات الصفحة ${arabicDigits(pages.single)}'
+      : 'مسح تعليمات الصفحتين ${arabicDigits(pages.first)} و${arabicDigits(pages.last)}';
+
+  Future<void> _confirmClear(List<int>? pages) async {
+    if (_confirmingClear) return;
+    _confirmingClear = true;
+    // Capture page scope before opening the dialog; rotation cannot change it.
+    final scope = pages == null ? null : List<int>.of(pages);
+    try {
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (context) => Theme(
+          data: _theme,
+          child: AlertDialog(
+            title: Text(_clearLabel(scope)),
+            content: const Text(
+              'ستُمسح الكلمات الظاهرة والخطوط والأشكال. لا يمكن التراجع عن المسح.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('إلغاء'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('مسح'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (accepted != true || !mounted) return;
+      _clearing = true;
+      _wordRevision.value++;
+      // A failed preceding edit must remain retryable and retain its count.
+      if (_saveFailed) return;
+      await _savePending();
+      if (_saveFailed || !mounted) return;
+      Set<String>? keys;
+      if (scope != null) {
+        final words = await _loadWirdWords();
+        keys = {
+          for (final word in words.words)
+            if (scope.contains(word.page)) wordKey(word.location),
+        };
+      }
+      if (!mounted) return;
+      await widget.store.clearMarks(keys);
+      _markEpoch++;
+      if (!mounted) return;
+      for (final ink in _pageInk.values) {
+        ink.changed();
+      }
+      _wordRevision.value++;
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('تعذر مسح التعليمات')));
+      }
+    } finally {
+      _clearing = false;
+      _confirmingClear = false;
+      if (mounted) _wordRevision.value++;
+    }
+  }
+
   Future<void> _openSettings() async {
     _settingsOpen = true;
     await Navigator.of(context).push<void>(
@@ -1188,6 +1261,10 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                               ],
                             ),
                           ),
+                          ListTile(
+                            title: const Text('مسح تعليمات القرآن كله'),
+                            onTap: () => unawaited(_confirmClear(null)),
+                          ),
                           SettingsAbout(
                             launcher:
                                 widget.websiteLauncher ??
@@ -1210,11 +1287,12 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   final _wordKeys = <int, String>{};
   final _pending = Queue<Object>();
   final _wordRevision = ValueNotifier<int>(0);
-  bool _saving = false;
+  Future<void>? _saveTask;
   bool _saveFailed = false;
   final _saveFailure = ValueNotifier<bool>(false);
 
   void _enqueue(Object action) {
+    if (_clearing) return;
     assert(action is WordAction || action is MarkAction);
     _pending.add(action);
     _wordRevision.value++;
@@ -1238,9 +1316,10 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
         (action is WordAction ? action.key : (action as MarkAction).key) == key,
   );
 
-  Future<void> _savePending() async {
-    if (_saving) return;
-    _saving = true;
+  Future<void> _savePending() =>
+      _saveTask ??= _drainPending().whenComplete(() => _saveTask = null);
+
+  Future<void> _drainPending() async {
     _saveFailed = false;
     _saveFailure.value = false;
     try {
@@ -1290,8 +1369,6 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
           );
         }
       }
-    } finally {
-      _saving = false;
     }
   }
 
@@ -1546,6 +1623,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   }
 
   void _start(LongPressStartDetails details) {
+    if (_clearing) return;
     setState(() => _dragging = true);
     final id = _wordAt(details.globalPosition);
     if (id == null) return;
@@ -1573,6 +1651,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   }
 
   bool _tapWord(int id) {
+    if (_clearing) return true;
     final key = _wordKeys[id]!;
     final shown = (
       black: widget.store.state(key).black,
@@ -1617,6 +1696,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                 act: (on) => MarkAction(key, kind, on ? mark : null),
               ),
         ];
+    final epoch = _markEpoch;
     var closing = false;
     await showDialog<void>(
       context: context,
@@ -1671,16 +1751,21 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                               radius: 8,
                               backgroundColor: row.swatch,
                             ),
-                      onChanged: (on) {
-                        if (on == null || on == row.on(_projected(key))) return;
-                        _enqueue(row.act(on));
-                      },
+                      onChanged: _clearing || epoch != _markEpoch
+                          ? null
+                          : (on) {
+                              if (_clearing || epoch != _markEpoch) return;
+                              if (on == null || on == row.on(_projected(key)))
+                                return;
+                              _enqueue(row.act(on));
+                            },
                     ),
                 ],
               ),
               actions: [
                 TextButton(
                   onPressed: () {
+                    if (_clearing || epoch != _markEpoch) return;
                     final now = _projected(key);
                     if (now.black && !_pinned(key)) {
                       _enqueue(WordAction(key, false));
@@ -2114,7 +2199,9 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                       return;
                     }
                     _restartBarsCountdown();
-                    if (item == 'flagged') {
+                    if (item == 'clear') {
+                      unawaited(_confirmClear(_shownPages));
+                    } else if (item == 'flagged') {
                       unawaited(_openFlagged());
                     } else if (item == 'wird') {
                       unawaited(_openWird());
@@ -2136,6 +2223,10 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                         value: 'flagged',
                         child: Text('صفحات الكلمات المعلّمة'),
                       ),
+                    PopupMenuItem(
+                      value: 'clear',
+                      child: Text(_clearLabel(_shownPages)),
+                    ),
                     if (widget.wird != null ||
                         widget.store is SqliteRevealStore)
                       const PopupMenuItem(value: 'wird', child: Text('الورد')),

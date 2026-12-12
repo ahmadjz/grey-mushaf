@@ -37,8 +37,8 @@ certs=$("$BUILD_TOOLS/apksigner" verify --print-certs "$apk" 2>&1 || true)
 
 changelog=$(mktemp)
 trap 'rm -f "$changelog"' EXIT
-python3 "$ROOT/scripts/changelog.py" "$ROOT/CHANGELOG.md" > "$changelog"
-python3 -c 'import json,sys; v=sys.argv[2]; sys.exit(0 if any(r["version"]==v for r in json.load(open(sys.argv[1]))) else 1)' "$changelog" "$version" \
+python3 -I "$ROOT/scripts/changelog.py" "$ROOT/CHANGELOG.md" > "$changelog"
+python3 -I -c 'import json,sys; v=sys.argv[2]; sys.exit(0 if any(r["version"]==v for r in json.load(open(sys.argv[1]))) else 1)' "$changelog" "$version" \
   || { echo "CHANGELOG.md has no \"## $version — date\" section" >&2; exit 1; }
 
 echo "apk      $(basename "$apk") · $version (code ${BASH_REMATCH[2]}) · $(( $(stat -c %s "$apk") / 1048576 )) MB · signer ok"
@@ -96,11 +96,9 @@ trusted_poster() {
   done
   [ "$(sha256sum "$poster" | cut -d ' ' -f 1)" = "$poster_hash" ]
 }
-# An existing Telegram payload is immutable, including its caption. Refuse before
-# PATCH, while holding the same publication lock as the website update.
 record=$root/telegram/releases/$version/record.json
 if [ -e "$record" ] || [ -L "$record" ]; then
-  if ! trusted_poster || ! timeout --signal=TERM --kill-after=5s 15m python3 "$poster" \
+  if ! trusted_poster || ! timeout --signal=TERM --kill-after=5s 15m python3 -I "$poster" \
       --check-publication --version "$version" --apk "$dir/mushaf-$version.apk" --changelog "$dir/changelog.json"; then
     echo 'publication refused: existing Telegram payload could not be matched; website unchanged' >&2
     exit 1
@@ -122,14 +120,14 @@ if [ "$status" != 200 ]; then echo "publish failed ($status): $(cat "$dir/result
 echo "website published $version"
 mirror() {
   trusted_poster || return 1
-  timeout --signal=TERM --kill-after=5s 15m python3 "$poster" --version "$version" \
+  timeout --signal=TERM --kill-after=5s 15m python3 -I "$poster" --version "$version" \
     --apk "$dir/mushaf-$version.apk" --changelog "$dir/changelog.json" --expected-lock "$lock_hash"
 }
 if mirror; then
   rm -rf "$dir"
 else
   echo "telegram mirror pending; recovery $dir (APK + changelog retained)"
-  echo "retry: timeout --signal=TERM --kill-after=5s 15m python3 $poster --version $version --apk $dir/mushaf-$version.apk --changelog $dir/changelog.json --expected-lock $lock_hash"
+  echo "retry: timeout --signal=TERM --kill-after=5s 15m python3 -I $poster --version $version --apk $dir/mushaf-$version.apk --changelog $dir/changelog.json --expected-lock $lock_hash"
 fi
 if ! curl --max-time 15 -fsS "$base/api/mushaf/config" | jq -ec '{latest_apk_version, min_supported_apk_version, apk_url}'; then
   echo 'website published; config readback unavailable (do not rebuild)'

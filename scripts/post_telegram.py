@@ -318,8 +318,9 @@ def main(argv=None):
         if not args.worker:
             # Always execute this fixed deployed file in the isolated venv, never an uploaded script.
             secure(STATE / 'post_telegram.py')
-            os.execv(PYTHON, [str(PYTHON), str(STATE / 'post_telegram.py'), '--worker', '--retry', version,
-                             '--expected-lock', digest(STATE / 'requirements.txt')])
+            os.execve(PYTHON, [str(PYTHON), '-I', str(STATE / 'post_telegram.py'), '--worker', '--retry', version,
+                              '--expected-lock', digest(STATE / 'requirements.txt')],
+                      {key: value for key, value in os.environ.items() if not key.startswith('PYTHON')})
         attempt(version)
         print(f'telegram mirror confirmed {version}')
         return 0

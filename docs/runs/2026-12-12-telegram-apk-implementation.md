@@ -120,7 +120,7 @@ these as pending gate until actually run. No throwaway public post is needed.
 For prepared releases, bounded mirror-only retry:
 
 ```sh
-timeout --signal=TERM --kill-after=5s 15m python3 /opt/pocketbase-mushaf/telegram/post_telegram.py --retry VERSION
+timeout --signal=TERM --kill-after=5s 15m python3 -I /opt/pocketbase-mushaf/telegram/post_telegram.py --retry VERSION
 ```
 
 If preparation failed, use the exact retained-input command printed by the publisher
@@ -182,3 +182,21 @@ created or used.
 No app, infra repository, VPS or real Telegram changes. Existing dirty app/skill/run
 files were left alone. Exact Python 3.14.4, VPS deployment, real channel upload/
 download comparison and Android installation remain pending gate.
+
+## Closing isolation fix
+
+Publisher Python calls and the printed retry use `-I`, including changelog helpers
+so dry-run is isolated too. Worker exec uses `-I` and drops every `PYTHON*`
+environment variable. Removed the requested two-line publication comment. Neither
+the missing-record rerun nor concurrent manual recovery behavior was changed.
+
+Evidence under `docs/runs/shots/telegram/`: `closing-isolation-red.log` records
+3 intended failures (hostile sitecustomize executed in dry-run/check; worker argv
+was not isolated). `closing-isolation-targeted.log`: 53 passed, exit 0.
+`closing-isolation-all-tests.log`: 260 passed in 78.28s, exit 0, PocketBase enabled,
+no skips. `closing-isolation-bash.log`: bash syntax passed, exit 0. Scoped diff
+check passed. `closing-proof-identifiers.jsonl` lists local PocketBase identifiers,
+token purposes and fixture cleanup; `closing-offline-identifiers.jsonl` lists
+simulated release/message identifiers and cleanup. All three isolated pytest base
+directories were removed. VPS/real Telegram and exact Python 3.14.4 remain not run,
+pending gate; existing dirty files were left alone.

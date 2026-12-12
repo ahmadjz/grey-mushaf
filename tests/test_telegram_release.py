@@ -275,6 +275,29 @@ def test_missing_venv_keeps_prepared_release(poster, payload, monkeypatch):
     assert payload[0].read_bytes() == b'signed-apk-fixture'
 
 
+def test_worker_exec_is_isolated_and_drops_python_environment(poster, payload, monkeypatch):
+    poster.private_dir(poster.STATE)
+    (poster.STATE / 'post_telegram.py').write_text('# deployed poster')
+    (poster.STATE / 'requirements.txt').write_text('# dependency fixture')
+    monkeypatch.setattr(poster, 'check_dependencies', lambda _: None)
+    monkeypatch.setenv('PYTHONPATH', '/hostile')
+    monkeypatch.setenv('PYTHONINSPECT', '1')
+    monkeypatch.setenv('PYTHON_FAKE_FUTURE_OPTION', 'hostile')
+    monkeypatch.setenv('KEEP_WORKER_ENV', 'preserved')
+    captured = {}
+
+    def capture(path, argv, env=None):
+        captured.update(argv=argv, env=dict(os.environ) if env is None else env)
+        raise OSError('stop before exec')
+
+    monkeypatch.setattr(poster.os, 'execv', capture)
+    monkeypatch.setattr(poster.os, 'execve', capture)
+    assert poster.main(['--version', VERSION, '--apk', str(payload[0]), '--changelog', str(payload[1])]) == 1
+    assert captured['argv'][1] == '-I'
+    assert not any(key.startswith('PYTHON') for key in captured['env'])
+    assert captured['env']['KEEP_WORKER_ENV'] == 'preserved'
+
+
 def test_preparation_failure_keeps_original_inputs(poster, payload, monkeypatch):
     def fail_copy(*args): raise OSError('disk failure')
     monkeypatch.setattr(poster.shutil, 'copyfileobj', fail_copy)
@@ -332,8 +355,9 @@ def publisher_harness(tmp_path, branch, failure, real=False):
         venv = private / 'telegram-venv/bin'
         venv.mkdir(parents=True)
         launcher = venv / 'python'
-        launcher.write_text(f'#!{sys.executable}\nimport runpy, sys\nsys.path.insert(0, {str(transport)!r})\n'
-                            'sys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name="__main__")\n')
+        launcher.write_text(f'#!{sys.executable} -I\nimport runpy, sys\nsys.path.insert(0, {str(transport)!r})\n'
+                            'sys.argv = sys.argv[2:] if sys.argv[1:2] == ["-I"] else sys.argv[1:]\n'
+                            'runpy.run_path(sys.argv[0], run_name="__main__")\n')
         launcher.chmod(0o700)
     binary = tmp_path / 'bin'
     binary.mkdir()
@@ -343,7 +367,7 @@ def publisher_harness(tmp_path, branch, failure, real=False):
     source = source.replace('for path in / /opt "$root"; do', 'for path in "$root"; do')
     (repo / 'scripts/publish_apk.sh').write_text(source)
     fake = textwrap.dedent('''\
-        #!{python}
+        #!{python} -I
         import json, os, pathlib, subprocess, sys
         name = pathlib.Path(sys.argv[0]).name
         args = sys.argv[1:]
@@ -366,7 +390,8 @@ def publisher_harness(tmp_path, branch, failure, real=False):
                 os.execv('/usr/bin/timeout', ['timeout', '--kill-after=1s', '0.1s', *args[3:]])
             raise SystemExit(subprocess.run(args[3:]).returncode)
         elif name == 'python3':
-            if not os.environ.get('FAKE_REAL') and args and args[0].endswith('/telegram/post_telegram.py'):
+            script_args = args[1:] if args[:1] == ['-I'] else args
+            if not os.environ.get('FAKE_REAL') and script_args and script_args[0].endswith('/telegram/post_telegram.py'):
                 if failure == 'timeout':
                     import time
                     time.sleep(10)
@@ -479,3 +504,25 @@ def test_publisher_checks_existing_payload_before_patch(tmp_path, changed, initi
     assert record_path.read_bytes() == original_record
     assert len(json.loads(h.state.read_text())['messages']) == (0 if initial_failure == 'send' else 1)
     assert not list(h.private.glob('publish-staging/release.*/auth-header'))
+
+
+@pytest.mark.parametrize('mode', ['dry-run', 'check'])
+def test_hostile_pythonpath_does_not_execute_during_publication(tmp_path, mode):
+    h = publisher_harness(tmp_path, 'server', 'send', real=True)
+    assert h.result.returncode == 0, h.result.stdout + h.result.stderr
+    hostile = tmp_path / 'hostile'
+    hostile.mkdir()
+    marker = tmp_path / 'sitecustomize-executed'
+    (hostile / 'sitecustomize.py').write_text(f'from pathlib import Path\nPath({str(marker)!r}).touch()\n')
+    h.log.write_text('')
+    result = subprocess.run([*h.command, *(['--dry-run'] if mode == 'dry-run' else [])],
+                            env={**h.env, 'PYTHONPATH': str(hostile)}, text=True, capture_output=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not marker.exists()
+    assert 'python3 -I ' in h.log.read_text()
+    if mode == 'check':
+        assert '--check-publication' in h.log.read_text()
+        poster_calls = [line for line in h.log.read_text().splitlines()
+                        if line.startswith('python3 ') and '/telegram/post_telegram.py' in line]
+        assert len(poster_calls) == 2 and all(line.startswith('python3 -I ') for line in poster_calls)
+        assert 'python3 -I ' in result.stdout.split('retry: ')[1]

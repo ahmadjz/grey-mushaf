@@ -871,3 +871,16 @@ reminders are later parts.
      This applies to every new book import and to the existing overlapping entries (184 cases on
      2026-12-12). Example: Durra's 2:170 / 31:21 pair folds into al-Burhan's 2:170 / 5:104 / 31:21
      entry, keeping Durra's longer passage from «وَإِذَا قِيلَ لَهُمُ».
+
+## R213–R214 (2026-12-12, owner): the web opens on the mushaf
+
+213. **The web opens straight on the mushaf, like the phone.** Anyone with the link reads without an
+     account; signing in and signing up stay optional in Settings. The VPS serves the mushaf fonts and
+     page data to signed-out browsers. This replaces R56's "usable only by users signed in", R87's
+     "behind sign-in" and R88's "Signed out, the web page opens on the sign-in screen" and "Signing out
+     stops the fonts loading"; R188's reading of R16/R87 as "behind sign-in" no longer applies to the web.
+214. **Signing out on the web works like the phone (R10, R83).** The marks, words and bookmarks stay in
+     that browser and the mushaf stays open; only the same account can sign in there again.
+     Claude's defaults: the web still does not keep the mushaf files between visits (R86 stands); the
+     old web session endpoints stay for one release so open older pages keep working; the APK download
+     link stays in the web ⋮ menu (R192) now that the sign-in screen is no longer the landing page.

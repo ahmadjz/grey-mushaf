@@ -150,7 +150,6 @@ footer a{color:inherit}
 ${action}
 <a class="button secondary" href="https://t.me/thabit_mushaf">تحميل من تيليجرام</a>
 <a class="button secondary" href="/">جرّبه في المتصفح مباشرة</a>
-<p class="note">بلا حساب، وتسجيل الدخول اختياري لمزامنة علاماتك</p>
 <a href="/tutorials">شروحات</a>
 </div>
 ${notes === "" ? "" : `<div class="notes"><h2>ما الجديد</h2>${notes}</div>`}

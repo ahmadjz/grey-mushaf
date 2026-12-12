@@ -518,7 +518,8 @@ def test_a_published_apk_drives_the_update_prompt_and_page(server):
     assert '<h1>مصحف التثبيت</h1>\n' + description in page.decode()
     assert '<svg class="icon"' in page.decode() and 'rel="icon"' in page.decode()
     assert '<a class="button secondary" href="/">جرّبه في المتصفح مباشرة</a>' in page.decode()
-    assert 'يحتاج حسابًا، ويمكن لأي أحد إنشاؤه مجانًا' in page.decode()
+    assert 'بلا حساب، وتسجيل الدخول اختياري لمزامنة علاماتك' in page.decode()
+    assert 'يحتاج حسابًا' not in page.decode()
     assert call(base, 'PATCH', CONFIG, {'latest_apk_version': '1.1.0'}, admin)[0] == 400
 
     changelog = json.dumps([release('1.0.0', 'أول إصدار'), release('1.1.0', '<script>x</script>')])

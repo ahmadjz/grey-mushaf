@@ -1037,7 +1037,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     // Capture page scope before opening the dialog; rotation cannot change it.
     final scope = pages == null ? null : List<int>.of(pages);
     try {
-      final accepted = await showDialog<bool>(
+      final pressedAt = await showDialog<int>(
         context: context,
         builder: (context) => Theme(
           data: _theme,
@@ -1048,24 +1048,36 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
             ),
             actions: [
               TextButton(
-                onPressed: () => Navigator.pop(context, false),
+                onPressed: () => Navigator.pop(context),
                 child: const Text('إلغاء'),
               ),
               TextButton(
-                onPressed: () => Navigator.pop(context, true),
+                onPressed: () => Navigator.pop(
+                  context,
+                  DateTime.now().toUtc().millisecondsSinceEpoch,
+                ),
                 child: const Text('مسح'),
               ),
             ],
           ),
         ),
       );
-      if (accepted != true || !mounted) return;
+      if (pressedAt == null || !mounted) return;
       _clearing = true;
       _wordRevision.value++;
       // A failed preceding edit must remain retryable and retain its count.
-      if (_saveFailed) return;
+      if (_saveFailed) {
+        _clearSaveBlocked.value = true;
+        _showPendingSaveFailure();
+        return;
+      }
       await _savePending();
-      if (_saveFailed || !mounted) return;
+      if (!mounted) return;
+      if (_saveFailed) {
+        _clearSaveBlocked.value = true;
+        _showPendingSaveFailure();
+        return;
+      }
       Set<String>? keys;
       if (scope != null) {
         final words = await _loadWirdWords();
@@ -1075,7 +1087,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
         };
       }
       if (!mounted) return;
-      await widget.store.clearMarks(keys);
+      await widget.store.clearMarks(keys, through: pressedAt);
       _markEpoch++;
       if (!mounted) return;
       for (final ink in _pageInk.values) {
@@ -1305,12 +1317,18 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                           ),
                           FutureBuilder<String?>(
                             future: _buildVersion,
-                            builder: (context, version) => Text(
-                              version.data == null
-                                  ? 'الإصدار غير متاح'
-                                  : 'الإصدار ${version.data}',
-                              key: const ValueKey('app-version'),
-                              textDirection: TextDirection.ltr,
+                            builder: (context, version) => Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              textDirection: TextDirection.rtl,
+                              children: [
+                                const Text('الإصدار'),
+                                const SizedBox(width: 4),
+                                Text(
+                                  version.data ?? 'غير متاح',
+                                  key: const ValueKey('app-version'),
+                                  textDirection: TextDirection.ltr,
+                                ),
+                              ],
                             ),
                           ),
                         ],
@@ -1339,6 +1357,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   Future<void>? _saveTask;
   bool _saveFailed = false;
   final _saveFailure = ValueNotifier<bool>(false);
+  final _clearSaveBlocked = ValueNotifier<bool>(false);
 
   void _enqueue(Object action) {
     if (_clearing) return;
@@ -1371,6 +1390,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   Future<void> _drainPending() async {
     _saveFailed = false;
     _saveFailure.value = false;
+    _clearSaveBlocked.value = false;
     try {
       while (_pending.isNotEmpty) {
         final next = _pending.first;
@@ -1389,35 +1409,41 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
       _saveFailed = true;
       if (mounted) {
         _saveFailure.value = true;
-        if (_saveMessage == null) {
-          final message = _saveMessage = ScaffoldMessenger.of(context)
-              .showSnackBar(
-                SnackBar(
-                  backgroundColor: _darkMode ? const Color(0xFF303030) : null,
-                  content: Text(
-                    "تعذر الحفظ",
-                    style: _darkMode
-                        ? const TextStyle(color: Colors.white)
-                        : null,
-                  ),
-                  dismissDirection: DismissDirection.none,
-                  action: SnackBarAction(
-                    textColor: _darkMode ? Colors.white : null,
-                    label: 'إعادة المحاولة',
-                    onPressed: () {
-                      _saveMessage = null;
-                      unawaited(_savePending());
-                    },
-                  ),
-                ),
-              );
-          unawaited(
-            message.closed.then((_) {
-              if (identical(_saveMessage, message)) _saveMessage = null;
-            }),
-          );
-        }
+        _showPendingSaveFailure();
       }
+    }
+  }
+
+  void _showPendingSaveFailure() {
+    if (_saveMessage == null) {
+      final message = _saveMessage = ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: _darkMode ? const Color(0xFF303030) : null,
+          content: ValueListenableBuilder<bool>(
+            valueListenable: _clearSaveBlocked,
+            builder: (context, stopped, _) => Text(
+              stopped
+                  ? 'تعذر الحفظ، لم تُمسح التعليمات. أعد المحاولة بعد حفظ التغييرات.'
+                  : 'تعذر الحفظ',
+              style: _darkMode ? const TextStyle(color: Colors.white) : null,
+            ),
+          ),
+          dismissDirection: DismissDirection.none,
+          action: SnackBarAction(
+            textColor: _darkMode ? Colors.white : null,
+            label: 'إعادة المحاولة',
+            onPressed: () {
+              _saveMessage = null;
+              unawaited(_savePending());
+            },
+          ),
+        ),
+      );
+      unawaited(
+        message.closed.then((_) {
+          if (identical(_saveMessage, message)) _saveMessage = null;
+        }),
+      );
     }
   }
 
@@ -1610,6 +1636,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     _highlight.dispose();
     _rangeHighlight.dispose();
     _saveFailure.dispose();
+    _clearSaveBlocked.dispose();
     _bundleRevision.dispose();
     _wordRevision.dispose();
     for (final ink in _pageInk.values) {

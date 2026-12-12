@@ -35,8 +35,9 @@ abstract class RevealStore {
   WordMarks marks(String key);
   Future<void> saveMark(MarkAction action);
 
-  /// Null clears all locally held ink; a set limits the clear to those words.
-  Future<void> clearMarks(Set<String>? keys);
+  /// Clear winning components made at or before [through] (UTC milliseconds).
+  /// Null keys include all words; an omitted cutoff captures the API call time.
+  Future<void> clearMarks(Set<String>? keys, {int? through});
 }
 
 const _styles = "'singleLine','doubleLine','rectangle','circle'";
@@ -775,7 +776,8 @@ class SqliteRevealStore
   }
 
   @override
-  Future<void> clearMarks(Set<String>? keys) async {
+  Future<void> clearMarks(Set<String>? keys, {int? through}) async {
+    final at = through ?? DateTime.now().toUtc().millisecondsSinceEpoch;
     final states = <String, WordState>{};
     final marks = <String, WordMarks>{};
     await _db.transaction((txn) async {
@@ -783,24 +785,21 @@ class SqliteRevealStore
       for (final row in revealed) {
         final key = row['word_key'] as String;
         if (keys != null && !keys.contains(key)) continue;
-        final action = WordAction(key, false);
-        // Clear everything held locally, including newer remote timestamps.
-        final at = _after(
-          await _latest(
-            txn,
-            'SELECT MAX($_wordTime) AS latest FROM $_wordActionsTimed WHERE w.word_key = ?',
-            [key],
-          ),
-          action.createdAt,
-        );
+        final winner = (await txn.rawQuery(
+          'SELECT w.action_uuid, $_wordTime AS created_at FROM $_wordActionsTimed '
+          'WHERE w.word_key = ? ORDER BY $_wordTime DESC, w.action_uuid DESC LIMIT 1',
+          [key],
+        )).single;
+        if ((winner['created_at'] as int) > at) continue;
+        final uuid = await _clearUuid(txn, winner, at);
         await txn.insert('word_actions', {
-          'action_uuid': action.uuid,
+          'action_uuid': uuid,
           'device_id': deviceId,
           'word_key': key,
           'target_black': 0,
         });
         await txn.insert('word_action_times', {
-          'action_uuid': action.uuid,
+          'action_uuid': uuid,
           'created_at': at,
         });
         states[key] = await _settleWord(txn, key, exists: true);
@@ -810,17 +809,15 @@ class SqliteRevealStore
         final key = row['word_key'] as String;
         if (keys != null && !keys.contains(key)) continue;
         final kind = MarkKind.values.byName(row['kind'] as String);
-        final action = MarkAction(key, kind, null);
-        final at = _after(
-          await _latest(
-            txn,
-            'SELECT MAX(created_at) AS latest FROM mark_actions WHERE word_key = ? AND kind = ?',
-            [key, kind.name],
-          ),
-          action.createdAt,
-        );
+        final winner = (await txn.query(
+          'mark_actions',
+          where: 'action_uuid = ?',
+          whereArgs: [row['last_action_uuid']],
+        )).single;
+        if ((winner['created_at'] as int) > at) continue;
+        final uuid = await _clearUuid(txn, winner, at);
         await txn.insert('mark_actions', {
-          'action_uuid': action.uuid,
+          'action_uuid': uuid,
           'device_id': deviceId,
           'created_at': at,
           'word_key': key,
@@ -837,6 +834,37 @@ class SqliteRevealStore
       _applyMarks(entry.key, entry.value);
     }
     if (states.isNotEmpty || marks.isNotEmpty) _localChanges.add(null);
+  }
+
+  // Keep the existing UUID tie-break while never advancing a clear past its press time.
+  static Future<String> _clearUuid(
+    DatabaseExecutor txn,
+    Map<String, Object?> winner,
+    int at,
+  ) async {
+    final previous = winner['action_uuid'] as String;
+    final tied = winner['created_at'] == at;
+    while (true) {
+      var uuid = const Uuid().v4();
+      if (tied && uuid.compareTo(previous) <= 0) {
+        final lower =
+            BigInt.parse(previous.replaceAll('-', ''), radix: 16) + BigInt.one;
+        final upper = (BigInt.one << 128) - BigInt.one;
+        if (lower > upper) {
+          throw StateError('No UUID remains after the tied action');
+        }
+        final seed = BigInt.parse(uuid.replaceAll('-', ''), radix: 16);
+        final hex = (lower + seed % (upper - lower + BigInt.one))
+            .toRadixString(16)
+            .padLeft(32, '0');
+        uuid =
+            '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+      }
+      if (!await _known(txn, 'word_actions', uuid) &&
+          !await _known(txn, 'mark_actions', uuid)) {
+        return uuid;
+      }
+    }
   }
 
   static Future<WordState?> _readWord(DatabaseExecutor txn, String key) async {

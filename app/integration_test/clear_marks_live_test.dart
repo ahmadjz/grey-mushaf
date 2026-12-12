@@ -11,6 +11,16 @@ import 'package:path/path.dart' as path;
 import 'package:sqflite/sqflite.dart';
 
 import '../test/word_target.dart';
+import '../test/memory_reveal_store.dart';
+
+class _FailedSaveStore extends MemoryRevealStore {
+  bool fail = true;
+  @override
+  Future<void> save(WordAction action) async {
+    if (fail) throw StateError('injected preceding save failure');
+    await super.save(action);
+  }
+}
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -131,7 +141,7 @@ void main() {
     await t.pumpAndSettle();
     expect(
       t.widget<Text>(find.byKey(const ValueKey('app-version'))).data,
-      startsWith('الإصدار 1.0.11+13'),
+      '1.0.11+13',
     );
     await shot('settings-end');
     await t.pumpWidget(const SizedBox());
@@ -144,5 +154,45 @@ void main() {
     debugPrint(
       'CLEAR_LIVE_ASSERTIONS portrait spread all menu search version reopen cleanup',
     );
+  });
+  testWidgets('a failed preceding save explicitly stops the accepted clear', (
+    t,
+  ) async {
+    final bundle = await MushafBundle.open();
+    final store = _FailedSaveStore();
+    await t.pumpWidget(
+      MaterialApp(
+        home: Reader(pages: bundle.pages, bundle: bundle, store: store),
+      ),
+    );
+    await t.pumpAndSettle();
+    await longPressTarget(t, const WordTarget(1));
+    await t.pumpAndSettle();
+    await openMenuItem(t, 'مسح تعليمات الصفحة ١');
+    await t.tap(find.widgetWithText(TextButton, 'مسح'));
+    await t.pumpAndSettle();
+    expect(
+      find.text(
+        'تعذر الحفظ، لم تُمسح التعليمات. أعد المحاولة بعد حفظ التغييرات.',
+      ),
+      findsOneWidget,
+    );
+    expect(store.state(wordKey('1:1:1')), (black: false, count: 0));
+    debugPrint('CLEAR_R1_SHOT_READY save-stopped');
+    await t.runAsync(() => Future<void>.delayed(const Duration(seconds: 4)));
+    store.fail = false;
+    await t.tap(find.text('إعادة المحاولة'));
+    await t.pumpAndSettle();
+    expect(store.state(wordKey('1:1:1')), (black: true, count: 1));
+    await openMenuItem(t, 'مسح تعليمات الصفحة ١');
+    await t.tap(find.widgetWithText(TextButton, 'مسح'));
+    await t.pumpAndSettle();
+    await t.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    );
+    await t.pumpAndSettle();
+    expect(store.state(wordKey('1:1:1')), (black: false, count: 1));
+    debugPrint('CLEAR_R1_STOPPED_SAVE retry_and_new_clear=true');
+    await t.pumpWidget(const SizedBox());
   });
 }

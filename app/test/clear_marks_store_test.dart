@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -149,6 +150,109 @@ void clearMarksStoreProof({bool native = false}) {
       await store.clearMarks(null);
       expect(store.state(key), (black: false, count: 1));
       await sub.cancel();
+    },
+  );
+  proof(
+    'press cutoff preserves newer components before and after the clear',
+    () async {
+      final key = wordKey('1:1:1');
+      final old = wordKey('1:2:1');
+      for (final k in [key, old]) {
+        await store.save(WordAction(k, true, createdAt: 900));
+        for (final kind in MarkKind.values) {
+          await store.saveMark(
+            MarkAction(k, kind, (
+              style: kind == MarkKind.line
+                  ? MarkStyle.singleLine
+                  : MarkStyle.circle,
+              color: MarkColor.red,
+            ), createdAt: 900),
+          );
+        }
+      }
+      final entered = Completer<void>(), release = Completer<void>();
+      Future<void> delayedClear() async {
+        entered.complete();
+        await release.future;
+        await store.clearMarks(null, through: 1000);
+      }
+
+      final clearing = delayedClear();
+      await entered.future;
+      await store.applyRemote([
+        SyncRecord(SyncKind.mark, 'late-line', 'remote', 1001, {
+          'word': key,
+          'kind': 'line',
+          'style': 'doubleLine',
+          'color': 'blue',
+        }),
+        SyncRecord(SyncKind.word, 'late-word', 'remote', 1001, {
+          'word': key,
+          'black': true,
+          'counted': true,
+        }),
+      ]);
+      release.complete();
+      await clearing;
+      expect(store.state(key), (black: true, count: 2));
+      expect(store.marks(key).line?.style, MarkStyle.doubleLine);
+      expect(store.marks(key).shape, isNull);
+      expect(store.state(old), (black: false, count: 1));
+      for (final kind in [SyncKind.word, SyncKind.mark]) {
+        final removals = (await store.pendingUploads(kind)).where(
+          (r) => kind == SyncKind.word
+              ? r.fields['black'] == false
+              : r.fields['style'] == '',
+        );
+        expect(removals, isNotEmpty);
+        expect(removals.every((r) => r.createdAt == 1000), isTrue);
+      }
+      await store.applyRemote([
+        SyncRecord(SyncKind.word, 'after-word', 'remote', 1001, {
+          'word': old,
+          'black': true,
+          'counted': true,
+        }),
+        for (final kind in MarkKind.values)
+          SyncRecord(SyncKind.mark, 'after-${kind.name}', 'remote', 1001, {
+            'word': old,
+            'kind': kind.name,
+            'style': kind == MarkKind.line ? 'singleLine' : 'circle',
+            'color': 'green',
+          }),
+      ]);
+      expect(store.state(old), (black: true, count: 2));
+      expect(store.marks(old).line, isNotNull);
+      expect(store.marks(old).shape, isNotNull);
+    },
+  );
+
+  proof(
+    'an action exactly at the cutoff clears without advancing time',
+    () async {
+      final key = wordKey('1:1:1');
+      await store.applyRemote([
+        SyncRecord(
+          SyncKind.word,
+          'ffffffff-ffff-ffff-ffff-ffffffffff00',
+          'remote',
+          1000,
+          {'word': key, 'black': true, 'counted': true},
+        ),
+        SyncRecord(
+          SyncKind.mark,
+          'ffffffff-ffff-ffff-ffff-ffffffffff01',
+          'remote',
+          1000,
+          {'word': key, 'kind': 'line', 'style': 'singleLine', 'color': 'red'},
+        ),
+      ]);
+      await store.clearMarks(null, through: 1000);
+      expect(store.state(key), (black: false, count: 1));
+      expect(store.marks(key), noMarks);
+      for (final kind in [SyncKind.word, SyncKind.mark]) {
+        expect((await store.pendingUploads(kind)).single.createdAt, 1000);
+      }
     },
   );
 }

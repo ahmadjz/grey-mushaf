@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -120,7 +121,7 @@ void main() {
         'مصحف التثبيت',
         'شروحات',
         web ? 'تحميل تطبيق أندرويد' : 'النسخة على المتصفح',
-        'الإصدار 2.3.4+56',
+        '2.3.4+56',
       ];
       for (var i = 1; i < labels.length; i++) {
         expect(
@@ -130,6 +131,27 @@ void main() {
       }
       await t.ensureVisible(find.text(labels.last));
       expect(find.text(labels.last).hitTestable(), findsOneWidget);
+      final version = find.byKey(const ValueKey('app-version'));
+      expect(t.widget<Text>(version).textDirection, TextDirection.ltr);
+      final paragraph = t.renderObject<RenderParagraph>(
+        find.descendant(of: version, matching: find.byType(RichText)),
+      );
+      final positions = [
+        for (var i = 0; i < labels.last.length; i++)
+          paragraph
+              .getBoxesForSelection(
+                TextSelection(baseOffset: i, extentOffset: i + 1),
+              )
+              .single
+              .left,
+      ];
+      for (var i = 1; i < positions.length; i++) {
+        expect(
+          positions[i],
+          greaterThan(positions[i - 1]),
+          reason: 'version glyphs read left to right',
+        );
+      }
     });
   }
 }

@@ -17,18 +17,24 @@ class ClearStore extends MemoryRevealStore {
   int clears = 0;
   bool failSave = false, failClear = false;
   Completer<void>? hold;
+  Completer<void>? saveStarted;
+  int? pressBoundary;
   @override
   Future<void> save(WordAction action) async {
+    if (hold != null && saveStarted?.isCompleted == false) {
+      saveStarted!.complete();
+    }
     await hold?.future;
     if (failSave) throw StateError('injected save');
     await super.save(action);
   }
 
   @override
-  Future<void> clearMarks(Set<String>? keys) async {
+  Future<void> clearMarks(Set<String>? keys, {int? through}) async {
+    pressBoundary = through;
     clears++;
     if (failClear) throw StateError('injected clear');
-    await super.clearMarks(keys);
+    await super.clearMarks(keys, through: through);
   }
 }
 
@@ -46,6 +52,7 @@ void main() {
     WidgetTester t, {
     bool landscape = false,
     bool edges = false,
+    Future<QuranWords> Function()? loadWird,
   }) async {
     t.view.physicalSize = landscape
         ? const Size(1000, 600)
@@ -84,7 +91,7 @@ void main() {
           ],
           store: store,
           settings: ArrowSettings()..pageEdges = edges,
-          loadWird: () async => quran,
+          loadWird: loadWird ?? () async => quran,
         ),
       ),
     );
@@ -160,6 +167,12 @@ void main() {
       await begin(t, 'مسح تعليمات الصفحة ١');
       await confirm(t);
       expect(store.clears, 0);
+      expect(
+        find.text(
+          'تعذر الحفظ، لم تُمسح التعليمات. أعد المحاولة بعد حفظ التغييرات.',
+        ),
+        findsOneWidget,
+      );
       store.failSave = false;
       await t.tap(find.text('إعادة المحاولة').last);
       await t.pumpAndSettle();
@@ -255,4 +268,70 @@ void main() {
       expect(testSemantics(t, target('1:1:1')).label, contains('; ظاهر;'));
     },
   );
+  testWidgets(
+    'remote marks arriving during pending-save drain survive the press cutoff',
+    (t) async {
+      final store = await open(t);
+      store.states.clear();
+      store.wordMarks.clear();
+      store.hold = Completer<void>();
+      store.saveStarted = Completer<void>();
+      await longPressTarget(t, target('1:1:1'));
+      await store.saveStarted!.future;
+      await begin(t, 'مسح تعليمات الصفحة ١');
+      final before = DateTime.now().millisecondsSinceEpoch;
+      await confirm(t);
+      final late = DateTime.now().millisecondsSinceEpoch + 1000;
+      for (final kind in MarkKind.values) {
+        await store.saveMark(
+          MarkAction(wordKey('1:1:1'), kind, (
+            style: kind == MarkKind.line
+                ? MarkStyle.doubleLine
+                : MarkStyle.circle,
+            color: MarkColor.blue,
+          ), createdAt: late),
+        );
+      }
+      store.hold!.complete();
+      await t.pumpAndSettle();
+      expect(store.pressBoundary, isNotNull);
+      expect(store.pressBoundary, greaterThanOrEqualTo(before));
+      expect(store.pressBoundary, lessThan(late));
+      expect(store.state(wordKey('1:1:1')), (black: false, count: 1));
+      expect(store.marks(wordKey('1:1:1')).line?.color, MarkColor.blue);
+      expect(store.marks(wordKey('1:1:1')).shape?.color, MarkColor.blue);
+    },
+  );
+
+  testWidgets('edits made after confirmation while page index waits survive', (
+    t,
+  ) async {
+    final entered = Completer<void>(), release = Completer<QuranWords>();
+    final store = await open(
+      t,
+      loadWird: () {
+        entered.complete();
+        return release.future;
+      },
+    );
+    await begin(t, 'مسح تعليمات الصفحة ١');
+    await confirm(t);
+    await entered.future;
+    final after = DateTime.now().millisecondsSinceEpoch + 1000;
+    final key = wordKey('1:1:1');
+    await store.save(WordAction(key, true, createdAt: after));
+    await store.saveMark(
+      MarkAction(key, MarkKind.line, (
+        style: MarkStyle.doubleLine,
+        color: MarkColor.green,
+      ), createdAt: after),
+    );
+    release.complete(quran);
+    await t.pumpAndSettle();
+    expect(store.pressBoundary, isNotNull);
+    expect(store.pressBoundary, lessThan(after));
+    expect(store.state(key), (black: true, count: 1));
+    expect(store.marks(key).line?.color, MarkColor.green);
+    expect(store.state(wordKey('1:2:1')), (black: false, count: 1));
+  });
 }

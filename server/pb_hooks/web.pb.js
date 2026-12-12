@@ -22,7 +22,22 @@ routerAdd("GET", "/assets/assets/{path...}", (e) => {
   if (e.request.pathValue("path").split("/").some((part) => part === "..")) {
     throw new NotFoundError();
   }
-  return $apis.static(($os.getenv("MUSHAF_WEB_DIR") || "/pb/web") + "/private", false)(e);
+  const root = ($os.getenv("MUSHAF_WEB_DIR") || "/pb/web") + "/private";
+  let directory = root;
+  let entry;
+  // DirEntry.Type does not follow links: refuse them before static opens the file.
+  for (const part of e.request.pathValue("path").split("/")) {
+    if (part === "" || part === ".") continue;
+    try { entry = $os.readDir(directory).find((file) => file.name() === part); }
+    catch (_) { throw new NotFoundError(); }
+    if (!entry || (!entry.type().isRegular() && !entry.type().isDir())) {
+      throw new NotFoundError();
+    }
+    directory += "/" + part;
+  }
+  // Serve files only, so static cannot follow an implicit index.html link.
+  if (!entry || !entry.type().isRegular()) throw new NotFoundError();
+  return $apis.static(root, false)(e);
 });
 
 routerAdd(

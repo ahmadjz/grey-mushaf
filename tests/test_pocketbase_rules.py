@@ -58,6 +58,9 @@ def server(tmp_path_factory):
     (web / 'private' / 'mushaf' / '50.json').write_text('{"page": 50}')
     (web / 'private' / 'mushaf' / 'font.ttf').write_bytes(b'FONT-FIXTURE')
     (web / 'escape-sentinel.txt').write_bytes(b'OUTSIDE-PRIVATE-SENTINEL')
+    (web / 'private' / 'mushaf' / 'outside-file').symlink_to(web / 'escape-sentinel.txt')
+    (web / 'private' / 'mushaf' / 'outside-dir').symlink_to(web, target_is_directory=True)
+    (web / 'private' / 'mushaf' / 'index.html').symlink_to(web / 'escape-sentinel.txt')
     with socket.socket() as probe:
         probe.bind(('127.0.0.1', 0))
         port = probe.getsockname()[1]
@@ -627,3 +630,18 @@ def test_public_assets_cannot_escape_private_directory(server, path):
         status, headers, body = fetch(base, 'GET', headers['Location'])
     assert b'OUTSIDE-PRIVATE-SENTINEL' not in body
     assert status in (400, 404)
+
+
+@pytest.mark.parametrize('path', [
+    '/assets/assets/mushaf/',
+    '/assets/assets/mushaf/outside-file',
+    '/assets/assets/mushaf/outside-dir/escape-sentinel.txt',
+])
+def test_public_assets_refuse_symlink_escape(server, path):
+    base, _ = server
+    status, _, body = fetch(base, 'GET', path)
+    assert status == 404
+    assert b'OUTSIDE-PRIVATE-SENTINEL' not in body
+    status, headers, body = fetch(base, 'GET', MUSHAF_PAGE)
+    assert (status, body) == (200, b'{"page": 50}')
+    assert 'no-store' in headers['Cache-Control']

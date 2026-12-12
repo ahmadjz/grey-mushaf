@@ -195,9 +195,16 @@ def pipeline(cfg, project, directory, stop_after):
     book = book_id(cfg['input'])
     manifest_path = directory / 'manifest.json'
     manifest = load(manifest_path) if manifest_path.exists() else {
-        'schema': 1, 'dataset_base_sha': base, 'batches': {}, 'attempts': {}, 'completed_stages': []}
+        'schema': 1, 'dataset_base_sha': base, 'book_id': book,
+        'batches': {}, 'attempts': {}, 'completed_stages': []}
     if manifest['dataset_base_sha'] != base:
         raise ValueError('Dataset base changed; create a new run instead of reusing checks')
+    pinned_book = manifest.get('book_id')
+    if pinned_book is None:
+        pinned_book = book_id(manifest['config']['input'])
+    if pinned_book != book:
+        raise ValueError('Book id changed; create a new run instead of reusing scraped pages')
+    manifest['book_id'] = pinned_book
     manifest['completed_stages'] = []
     manifest['config'] = cfg
     manifest['config_sha256'] = digest(encoded(cfg))

@@ -289,3 +289,21 @@ def test_dataset_base_change_during_batch_cannot_reach_combine(runner, job, monk
     manifest = json.loads((run / 'manifest.json').read_text())
     assert 'combine' not in manifest['completed_stages']
     assert not (run / 'combined.json').exists()
+
+
+def test_resume_refuses_a_different_resolved_book_before_scraping(runner, job):
+    project, _, config, tmp = job
+    run = runner.run(config, project, stop_after='scrape')
+    manifest_before = (run / 'manifest.json').read_bytes()
+    calls_before = (tmp / 'calls.jsonl').read_bytes()
+    cfg = json.loads(config.read_text())
+    cfg['input'] = 'https://shamela.ws/book/43'
+    write(config, cfg)
+    with pytest.raises(ValueError, match='[Bb]ook.*new run'):
+        runner.run(config, project, stop_after='scrape')
+    assert (run / 'manifest.json').read_bytes() == manifest_before
+    assert (tmp / 'calls.jsonl').read_bytes() == calls_before
+    assert json.loads(manifest_before)['book_id'] == 42
+    # Equivalent URL/page spelling still identifies the same pinned book.
+    cfg['input'] = '42'; write(config, cfg)
+    runner.run(config, project, stop_after='scrape')

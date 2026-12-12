@@ -2,8 +2,8 @@
 
 ## Run contract
 
-The runner serializes one run with a filesystem lock. `manifest.json` pins the dataset
-base SHA and a complete tracked-file snapshot, input config, runner/book/raw hashes,
+The runner serializes one run with a filesystem lock. `manifest.json` pins the resolved
+book id, dataset base SHA and a complete tracked-file snapshot, input config, runner/book/raw hashes,
 batch page ranges, rendered prompt hashes, model/effort, independent process PIDs,
 checked-output hashes, and completed stages. Snapshots remain under the run, never
 `/tmp`. It hashes the optional absolute `words` path too; this is the private QUL
@@ -15,6 +15,7 @@ To resume after interruption, rerun the identical config. A valid extraction is 
 when only its checker was interrupted. The checker always starts a new conversation.
 Changing book bytes, prompts, runner, model/effort, external word table or extraction
 bytes invalidates dependent checks. Altered checked bytes trigger a fresh check.
+Changing the resolved book id requires a new run, before scraping or reusing raw pages.
 Completed downstream stages are cleared before work starts; combine/merge/validate/
 build run again only after every current batch is checked. A changed dataset HEAD
 requires a **new run**, never transplant old checked files or edit manifest hashes.
@@ -55,6 +56,12 @@ only staged `data/NNN.json`, portable `export/` files, and `merge-report.json` t
 `reports/merge-release-N.json`. Build normal local `dist/` from this installed data
 with `python3 tools/dataset.py build --version "$N"`; require its bytes to match
 `$RUN/dist/`. Run the dataset repository's tests with saved logs and real exit codes.
+Update README's entry/member counts and download version, and CITATION.cff's release
+version (and counts if present) to match the staged release. Keep release-pinned
+count/hash/migration tests bound to that release's frozen fixture or tagged state;
+do not make a new import rewrite v8's historical expectations. Current-data tests
+must still validate every current entry, indexes and export coverage. Check these
+metadata/test changes before the review gate, and include them in its reviewed SHA.
 Stage only explicit filenames, inspect the diff, and commit locally. Do not overwrite
 dirty data or copy prompts/book text into the dataset. Report before/after counts,
 partial overlaps, uncertain skips and the dataset base..candidate SHA.

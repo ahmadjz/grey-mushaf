@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -5,6 +7,7 @@ import 'package:greymushaf/main.dart';
 import 'package:greymushaf/mushaf_bundle.dart';
 import 'package:greymushaf/quran_index.dart';
 import 'package:greymushaf/reveal_store.dart';
+import 'package:greymushaf/sync_local.dart';
 import 'package:greymushaf/word_marks.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:path/path.dart' as path;
@@ -20,6 +23,34 @@ class _FailedSaveStore extends MemoryRevealStore {
     if (fail) throw StateError('injected preceding save failure');
     await super.save(action);
   }
+}
+
+class _HeldSqliteStore implements RevealStore {
+  _HeldSqliteStore(this.inner);
+  final SqliteRevealStore inner;
+  final started = Completer<void>(), release = Completer<void>();
+  ClearMarksSnapshot? pressed;
+  @override
+  WordState state(String key) => inner.state(key);
+  @override
+  WordMarks marks(String key) => inner.marks(key);
+  @override
+  Future<void> save(WordAction action) async {
+    started.complete();
+    await release.future;
+    await inner.save(action);
+  }
+
+  @override
+  Future<void> saveMark(MarkAction action) => inner.saveMark(action);
+  @override
+  ClearMarksSnapshot captureMarks({
+    Iterable<String> pending = const [],
+    int? at,
+  }) => pressed = inner.captureMarks(pending: pending, at: at);
+  @override
+  Future<void> clearMarks(Set<String>? keys, {ClearMarksSnapshot? snapshot}) =>
+      inner.clearMarks(keys, snapshot: snapshot);
 }
 
 void main() {
@@ -195,4 +226,78 @@ void main() {
     debugPrint('CLEAR_R1_STOPPED_SAVE retry_and_new_clear=true');
     await t.pumpWidget(const SizedBox());
   });
+  testWidgets(
+    'a real pull of unseen pre-press ink during the drain survives page clear',
+    (t) async {
+      final filename = path.join(
+        await getDatabasesPath(),
+        'clear-membership-live.db',
+      );
+      await deleteDatabase(filename);
+      final inner = await SqliteRevealStore.open(databasePath: filename);
+      final held = _HeldSqliteStore(inner);
+      addTearDown(() async {
+        if (!held.release.isCompleted) held.release.complete();
+        await inner.close();
+        await deleteDatabase(filename);
+      });
+      final bundle = await MushafBundle.open();
+      await t.pumpWidget(
+        MaterialApp(
+          home: Reader(pages: bundle.pages, bundle: bundle, store: held),
+        ),
+      );
+      await t.pumpAndSettle();
+      await longPressTarget(t, const WordTarget(1));
+      await held.started.future;
+      await openMenuItem(t, 'مسح تعليمات الصفحة ١');
+      await t.tap(find.widgetWithText(TextButton, 'مسح'));
+      await t.pumpAndSettle();
+      final at = held.pressed!.at - 50;
+      final key = wordKey('1:2:1');
+      await inner.applyRemote([
+        SyncRecord(SyncKind.word, 'membership-word', 'remote', at, {
+          'word': key,
+          'black': true,
+          'counted': true,
+        }),
+        SyncRecord(SyncKind.mark, 'membership-line', 'remote', at, {
+          'word': key,
+          'kind': 'line',
+          'style': 'doubleLine',
+          'color': 'blue',
+        }),
+        SyncRecord(SyncKind.mark, 'membership-shape', 'remote', at, {
+          'word': key,
+          'kind': 'shape',
+          'style': 'circle',
+          'color': 'blue',
+        }),
+      ]);
+      held.release.complete();
+      await t.pumpAndSettle();
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+      );
+      await t.pumpAndSettle();
+      expect(inner.state(wordKey('1:1:1')), (black: false, count: 1));
+      expect(inner.state(key), (black: true, count: 1));
+      expect(inner.marks(key).line?.style, MarkStyle.doubleLine);
+      expect(inner.marks(key).shape?.style, MarkStyle.circle);
+      final word = bundle.pages
+          .expand((p) => p['lines'] as List? ?? [])
+          .expand((l) => l['words'] as List)
+          .firstWhere((w) => w['location'] == '1:2:1');
+      expect(
+        testSemantics(t, WordTarget(word['id'] as int)).label,
+        contains('; ظاهر;'),
+      );
+      debugPrint('CLEAR_R2_SHOT_READY unseen-survives');
+      await t.runAsync(() => Future<void>.delayed(const Duration(seconds: 3)));
+      debugPrint(
+        'CLEAR_R2_MEMBERSHIP held_word_cleared=true unseen_word_line_shape_survive=true',
+      );
+      await t.pumpWidget(const SizedBox());
+    },
+  );
 }

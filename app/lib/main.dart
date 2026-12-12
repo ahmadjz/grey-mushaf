@@ -39,6 +39,7 @@ import 'sync.dart';
 import 'sync_local.dart';
 import 'update_screens.dart';
 import 'reader_settings.dart';
+import 'reader_menu.dart';
 import 'web_shell.dart';
 import 'word_marks.dart';
 import 'wird_screen.dart';
@@ -614,11 +615,23 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   Future<void> _openNavigation() async {
     final index = widget.index;
     if (index == null) return;
-    final target = await Navigator.of(context).push<NavTarget>(
+    final result = await Navigator.of(context).push<NavigationResult>(
       MaterialPageRoute(
-        builder: (context) => Theme(
-          data: _theme,
-          child: NavigationScreen(index: index, store: widget.navigation),
+        builder: (context) => StatefulBuilder(
+          builder: (context, updateList) => Theme(
+            data: _theme,
+            child: NavigationScreen(
+              index: index,
+              store: widget.navigation,
+              hasWird: widget.wird != null || widget.store is SqliteRevealStore,
+              onSearch: _searchTarget,
+              onSettings: () => _openSettings(
+                onChanged: () {
+                  if (context.mounted) updateList(() {});
+                },
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -628,13 +641,33 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
         ..clear()
         ..addAll(widget.navigation?.bookmarkSavedAt ?? const {});
     });
-    _goTo(target);
+    switch (result) {
+      case NavigationPage(:final target):
+        await _goTo(target);
+      case NavigationAction(:final action):
+        switch (action) {
+          case ReaderMenuAction.flagged:
+            await _openFlagged();
+          case ReaderMenuAction.wird:
+            await _openWird();
+          case ReaderMenuAction.jump:
+            await _openQuickJump();
+          case ReaderMenuAction.settings:
+            await _openSettings();
+        }
+      case null:
+        break;
+    }
   }
 
   Future<void> _openSearch() async {
+    await _goTo(await _searchTarget());
+  }
+
+  Future<NavTarget?> _searchTarget() async {
     final index = widget.index;
-    if (index == null) return;
-    final target = await Navigator.of(context).push<NavTarget>(
+    if (index == null) return null;
+    return Navigator.of(context).push<NavTarget>(
       MaterialPageRoute(
         builder: (context) => Theme(
           data: _theme,
@@ -647,7 +680,6 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
         ),
       ),
     );
-    _goTo(target);
   }
 
   Future<QuranWords> _loadWirdWords() async {
@@ -1134,14 +1166,19 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _openSettings() async {
+  Future<void> _openSettings({VoidCallback? onChanged}) async {
     _buildVersion ??= _readBuildVersion();
     _settingsOpen = true;
     late final MaterialPageRoute<void> route;
     await Navigator.of(context).push<void>(
       route = MaterialPageRoute<void>(
         builder: (context) => StatefulBuilder(
-          builder: (context, updateSheet) {
+          builder: (context, updateSettings) {
+            void updateSheet(VoidCallback change) {
+              updateSettings(change);
+              onChanged?.call();
+            }
+
             final sample = widget.pages.firstWhere(
               (page) => page['lines'] != null,
             );
@@ -2306,31 +2343,22 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                   },
                   itemBuilder: (context) => [
                     if (_flaggedPages == null)
-                      const PopupMenuItem(
-                        value: 'flagged',
-                        child: Text('صفحات الكلمات المعلّمة'),
-                      ),
+                      readerMenuItem(ReaderMenuAction.flagged),
                     PopupMenuItem(
                       value: 'clear',
                       child: Text(_clearLabel(_shownPages)),
                     ),
                     if (widget.wird != null ||
                         widget.store is SqliteRevealStore)
-                      const PopupMenuItem(value: 'wird', child: Text('الورد')),
+                      readerMenuItem(ReaderMenuAction.wird),
                     if (widget.index != null)
-                      const PopupMenuItem(
-                        value: 'jump',
-                        child: Text('انتقال سريع'),
-                      ),
+                      readerMenuItem(ReaderMenuAction.jump),
                     if (_toolbar.hidden)
                       const PopupMenuItem(
                         value: 'toolbar',
                         child: Text('إظهار شريط الأدوات'),
                       ),
-                    const PopupMenuItem(
-                      value: 'settings',
-                      child: Text('الإعدادات'),
-                    ),
+                    readerMenuItem(ReaderMenuAction.settings),
                   ],
                 ),
                 if (widget.index != null)

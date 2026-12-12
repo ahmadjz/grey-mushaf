@@ -494,6 +494,35 @@ void main() {
     );
   }
 
+  for (final destination in ['بحث', 'الإعدادات']) {
+    testWidgets(
+      'list nested $destination keeps bars covered until book return',
+      (t) async {
+        await mount(t);
+        await toggle(t);
+        await t.tap(find.byTooltip('قائمة السور'));
+        await t.pumpAndSettle();
+        if (destination == 'بحث') {
+          await t.tap(find.byTooltip('بحث'));
+          await t.pumpAndSettle();
+        } else {
+          await t.tap(find.byTooltip('القائمة'));
+          await t.pumpAndSettle();
+          await t.tap(find.text(destination));
+          await t.pumpAndSettle();
+        }
+        await t.pump(const Duration(seconds: 20));
+        navigator.currentState!.pop();
+        await t.pumpAndSettle();
+        await t.pump(const Duration(seconds: 20));
+        expect(bar, findsOneWidget);
+        await t.tap(find.byTooltip('الصفحة الأخيرة'));
+        await t.pump();
+        await fresh(t);
+      },
+    );
+  }
+
   testWidgets(
     'optional UpdateGate offer covers bars; required replacement disposes timer',
     (t) async {

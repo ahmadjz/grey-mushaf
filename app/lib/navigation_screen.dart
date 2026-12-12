@@ -5,15 +5,40 @@ import 'package:flutter/material.dart';
 import 'bookmarks.dart';
 import 'mushaf_index.dart';
 import 'quran_index.dart';
+import 'reader_menu.dart';
 
 typedef NavTarget = ({int page, int? surah, int? ayah});
 
 NavTarget pageTarget(int page) => (page: page, surah: null, ayah: null);
 
+sealed class NavigationResult {
+  const NavigationResult();
+}
+
+class NavigationPage extends NavigationResult {
+  const NavigationPage(this.target);
+  final NavTarget target;
+}
+
+class NavigationAction extends NavigationResult {
+  const NavigationAction(this.action);
+  final ReaderMenuAction action;
+}
+
 class NavigationScreen extends StatefulWidget {
-  const NavigationScreen({super.key, required this.index, this.store});
+  const NavigationScreen({
+    super.key,
+    required this.index,
+    this.store,
+    required this.onSearch,
+    required this.onSettings,
+    required this.hasWird,
+  });
   final QuranIndex index;
   final NavigationStore? store;
+  final Future<NavTarget?> Function() onSearch;
+  final Future<void> Function() onSettings;
+  final bool hasWird;
 
   @override
   State<NavigationScreen> createState() => _NavigationScreenState();
@@ -22,6 +47,22 @@ class NavigationScreen extends StatefulWidget {
 class _NavigationScreenState extends State<NavigationScreen> {
   final _removing = <int>{};
   final _messenger = GlobalKey<ScaffoldMessengerState>();
+
+  Future<void> _search() async {
+    final target = await widget.onSearch();
+    if (target != null && mounted) {
+      Navigator.pop(context, NavigationPage(target));
+    }
+  }
+
+  void _menu(String item) {
+    final action = ReaderMenuAction.values.byName(item);
+    if (action == ReaderMenuAction.settings) {
+      unawaited(widget.onSettings());
+    } else {
+      Navigator.pop(context, NavigationAction(action));
+    }
+  }
 
   Future<void> _remove(int page) async {
     final store = widget.store;
@@ -66,7 +107,8 @@ class _NavigationScreenState extends State<NavigationScreen> {
             dense: true,
             title: Text('الجزء $juz'),
             trailing: Text(juzPage.toString()),
-            onTap: () => Navigator.pop(context, pageTarget(juzPage)),
+            onTap: () =>
+                Navigator.pop(context, NavigationPage(pageTarget(juzPage))),
           ),
         );
         juz++;
@@ -84,7 +126,7 @@ class _NavigationScreenState extends State<NavigationScreen> {
             '${medinanSurahs.contains(surah) ? 'مدنية' : 'مكية'} - $count آيات',
           ),
           trailing: Text(page.toString()),
-          onTap: () => Navigator.pop(context, pageTarget(page)),
+          onTap: () => Navigator.pop(context, NavigationPage(pageTarget(page))),
         ),
       );
     }
@@ -115,7 +157,8 @@ class _NavigationScreenState extends State<NavigationScreen> {
                   ? null
                   : () => unawaited(_remove(page)),
             ),
-            onTap: () => Navigator.pop(context, pageTarget(page)),
+            onTap: () =>
+                Navigator.pop(context, NavigationPage(pageTarget(page))),
           ),
       ],
     );
@@ -130,7 +173,30 @@ class _NavigationScreenState extends State<NavigationScreen> {
         length: 2,
         child: Scaffold(
           appBar: AppBar(
+            automaticallyImplyLeading: false,
+            centerTitle: false,
             title: const Text('القرآن الكريم'),
+            actions: [
+              IconButton(
+                tooltip: 'الصفحة الأخيرة',
+                icon: const Icon(Icons.menu_book_outlined),
+                onPressed: () => Navigator.pop(context),
+              ),
+              IconButton(
+                tooltip: 'بحث',
+                icon: const Icon(Icons.search),
+                onPressed: () => unawaited(_search()),
+              ),
+              PopupMenuButton<String>(
+                tooltip: 'القائمة',
+                onSelected: _menu,
+                itemBuilder: (_) => [
+                  for (final action in ReaderMenuAction.values)
+                    if (action != ReaderMenuAction.wird || widget.hasWird)
+                      readerMenuItem(action),
+                ],
+              ),
+            ],
             bottom: const TabBar(
               tabs: [
                 Tab(text: 'السور'),

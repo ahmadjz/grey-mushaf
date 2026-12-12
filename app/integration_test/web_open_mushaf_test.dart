@@ -4,7 +4,6 @@ import 'dart:js_interop';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:greymushaf/bookmarks.dart';
 import 'package:greymushaf/main.dart' as app;
 import 'package:greymushaf/mushaf_bundle.dart';
 import 'package:greymushaf/mutashabihat.dart';
@@ -14,13 +13,11 @@ import 'package:greymushaf/sync.dart';
 import 'package:greymushaf/sync_local.dart';
 import 'package:greymushaf/web_shell.dart';
 import 'package:greymushaf/word_marks.dart';
-import 'package:http/testing.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
-import '../test/sync_fakes.dart';
-import '../test/word_target.dart' show openMenuItem;
+import '../test/word_target.dart';
 
 @JS('globalThis.webOpenProof')
 external set proofResult(JSString value);
@@ -37,7 +34,8 @@ void main() {
     const databasePath = 'web-open-proof.db';
     final guest = wordKey('1:1:1');
     final remote = wordKey('1:2:1');
-    final server = FakeServer();
+    final accountA = Uri.base.queryParameters['accountA']!;
+    final accountB = Uri.base.queryParameters['accountB']!;
     SqliteRevealStore? store;
     SyncEngine? engine;
     final assertions = <String>[];
@@ -54,7 +52,6 @@ void main() {
       }
       fail(
         'Timed out waiting for $label; owner=${store?.syncValue('owner')}; '
-        'requests=${server.requests}; '
         'screen=${tester.widgetList<Text>(find.byType(Text)).map((t) => t.data).take(20).toList()}',
       );
     }
@@ -66,44 +63,26 @@ void main() {
       final local = store!;
       engine = SyncEngine(
         local,
-        PocketBaseApi(
-          'http://proof.invalid',
-          client: MockClient(server.handle),
-          retryDelay: Duration.zero,
-        ),
+        PocketBaseApi(Uri.base.origin, retryDelay: Duration.zero),
         online: const Stream.empty(),
         poll: null,
       );
       final sync = engine;
       if (phase == 'guest') {
         expect(local.syncValue('owner'), isNull);
-        await tester.runAsync(() async {
-          await local.save(WordAction(guest, true));
-          await local.saveMark(
-            MarkAction(guest, MarkKind.line, (
-              style: MarkStyle.doubleLine,
-              color: MarkColor.red,
-            )),
-          );
-          await local.saveBookmarks([BookmarkAction(50, true)]);
-          await local.saveLastPage(50);
-          await sync.start();
-          await sync.sync();
-        });
-        expect(server.requests, isEmpty);
-        assertions.add('anonymous edits persist without sync requests');
-      }
-      expect(local.state(guest), (black: true, count: 1));
-      expect(local.marks(guest).line?.color, MarkColor.red);
-      expect(local.bookmarkSavedAt, contains(50));
-      expect(local.lastPage, 50);
-      if (phase != 'guest') {
+        await tester.runAsync(sync.start);
+        expect(sync.signedIn, isFalse);
+      } else {
+        expect(local.state(guest), (black: true, count: 1));
+        expect(local.marks(guest).line?.color, MarkColor.red);
+        expect(local.bookmarkSavedAt, contains(1));
+        expect(local.lastPage, 1);
         assertions.add(
-          'guest word, mark, bookmark and last page survived Chrome exit',
+          'gesture word, mark, bookmark and last page survived Chrome exit',
         );
       }
       if (phase == 'signedout' || phase == 'cleanup') {
-        expect(local.syncValue('owner'), 'user-a');
+        expect(local.syncValue('owner'), accountA);
         expect(local.syncValue('token'), isNull);
         expect(local.state(remote), (black: true, count: 1));
         expect(local.marks(remote).shape?.style, MarkStyle.circle);
@@ -161,6 +140,48 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(app.Reader), findsOneWidget);
         final original = tester.element(find.byType(app.Reader));
+        if (phase == 'guest') {
+          final ball = tester.getRect(
+            find.byKey(const ValueKey('toolbar-ball')),
+          );
+          final screen =
+              Offset.zero &
+              tester.view.physicalSize / tester.view.devicePixelRatio;
+          await tester.tapAt(ball.intersect(screen).center);
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('tool-doubleLine')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('colour-red')));
+          await tester.pumpAndSettle();
+          expect(
+            local.toolbar.tools,
+            containsAll([MarkTool.visible, MarkTool.doubleLine]),
+          );
+          await tester.tapAt(const Offset(200, 5));
+          await tester.pumpAndSettle();
+          await longPressTarget(tester, const WordTarget(1));
+          await waitFor(
+            () => local.state(guest).black && local.marks(guest).line != null,
+            'guest gesture saved',
+          );
+          await tester.tapAt(const Offset(3, 450));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('bookmark-button')));
+          await waitFor(
+            () => local.bookmarkSavedAt.containsKey(1),
+            'guest bookmark saved',
+          );
+          expect(local.state(guest), (black: true, count: 1));
+          expect(local.marks(guest).line, (
+            style: MarkStyle.doubleLine,
+            color: MarkColor.red,
+          ));
+          await tester.runAsync(sync.sync);
+          expect(await tester.runAsync(local.pendingCount), 3);
+          assertions.add(
+            'guest long-press reveals and marks; bookmark tap persists with three pending uploads',
+          );
+        }
         await openMenuItem(tester, 'الإعدادات');
         await tester.ensureVisible(find.text('تحميل تطبيق أندرويد'));
         await tester.tap(find.text('تحميل تطبيق أندرويد'));
@@ -169,50 +190,23 @@ void main() {
         expect(sync.signedIn, isFalse);
         assertions.add('signed-out Settings download link reachable');
         if (phase == 'bind' || phase == 'signedout') {
-          if (phase == 'bind') {
-            for (final (collection, fields) in <(String, Map<String, Object?>)>[
-              (
-                'word_actions',
-                {'word': remote, 'black': true, 'counted': true},
-              ),
-              (
-                'mark_actions',
-                {
-                  'word': remote,
-                  'kind': 'shape',
-                  'style': 'circle',
-                  'color': 'green',
-                },
-              ),
-              ('bookmark_actions', {'page': 51, 'saved': true}),
-            ]) {
-              server.records[collection]!.add({
-                'uuid': 'remote-$collection',
-                'device': 'remote',
-                'created_at': 1000,
-                'user': 'user-a',
-                'seq': 1,
-                ...fields,
-              });
-            }
-          }
           await tester.ensureVisible(find.byKey(const ValueKey('account-row')));
           await tester.tap(find.byKey(const ValueKey('account-row')));
           await tester.pumpAndSettle();
           await tester.enterText(
             find.byKey(const ValueKey('account-email')),
-            'a@x',
+            'web-proof-a@test.local',
           );
           await tester.enterText(
             find.byKey(const ValueKey('account-password')),
-            'right-password',
+            'proof-password-123',
           );
           expect(
             tester
                 .widget<TextField>(find.byKey(const ValueKey('account-email')))
                 .controller!
                 .text,
-            'a@x',
+            'web-proof-a@test.local',
           );
           expect(
             tester
@@ -221,10 +215,13 @@ void main() {
                 )
                 .controller!
                 .text,
-            'right-password',
+            'proof-password-123',
           );
           if (phase == 'signedout') {
-            server.user = 'user-b';
+            await tester.enterText(
+              find.byKey(const ValueKey('account-email')),
+              'web-proof-b@test.local',
+            );
             await tester.tap(find.text('تسجيل الدخول'));
             await waitFor(
               () =>
@@ -233,9 +230,13 @@ void main() {
               'account B refusal',
             );
             expect(find.text(const OtherAccount().message), findsNWidgets(2));
-            expect(local.syncValue('owner'), 'user-a');
+            expect(local.syncValue('owner'), accountA);
             expect(sync.signedIn, isFalse);
-            server.user = 'user-a';
+            expect(accountB, isNot(accountA));
+            await tester.enterText(
+              find.byKey(const ValueKey('account-email')),
+              'web-proof-a@test.local',
+            );
             assertions.add('account B refused after browser restart');
           }
           await tester.tap(find.text('تسجيل الدخول'));
@@ -246,31 +247,17 @@ void main() {
           );
           await tester.runAsync(sync.sync);
           await tester.pumpAndSettle();
-          expect(local.syncValue('owner'), 'user-a');
+          expect(local.syncValue('owner'), accountA);
           expect(await tester.runAsync(local.pendingCount), 0);
           expect(local.state(guest), (black: true, count: 1));
           expect(local.state(remote), (black: true, count: 1));
           expect(local.marks(remote).shape?.style, MarkStyle.circle);
-          expect(local.bookmarkSavedAt.keys, containsAll([50, 51]));
-          if (phase == 'bind') {
-            expect(
-              server.records['word_actions']!.map((record) => record['word']),
-              containsAll([guest, remote]),
-            );
-            final counts = {
-              for (final entry in server.records.entries)
-                entry.key: entry.value.length,
-            };
-            await tester.runAsync(sync.sync);
-            expect({
-              for (final entry in server.records.entries)
-                entry.key: entry.value.length,
-            }, counts);
-            expect(local.state(guest).count, 1);
-            assertions.add(
-              'guest and existing account merge converges without duplicate actions',
-            );
-          }
+          expect(local.bookmarkSavedAt.keys, containsAll([1, 51]));
+          await tester.runAsync(sync.sync);
+          expect(local.state(guest).count, 1);
+          assertions.add(
+            'real account sign-in merges guest and existing remote word, mark and bookmark',
+          );
           await tester.ensureVisible(find.text('تسجيل الخروج'));
           await tester.tap(find.text('تسجيل الخروج'));
           await waitFor(
@@ -289,8 +276,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.element(find.byType(app.Reader)), same(original));
         expect(opened, 1);
-        expect(local.lastPage, 50);
-        expect(server.sessions, isEmpty);
+        expect(local.lastPage, 1);
         assertions.add('same reader and page retained without session calls');
       }
       final identifiers = [
@@ -300,8 +286,6 @@ void main() {
           record.uuid,
         for (final record in await local.pendingUploads(SyncKind.bookmark))
           record.uuid,
-        for (final records in server.records.values)
-          for (final record in records) record['uuid'],
       ];
       await tester.pumpWidget(const SizedBox());
       engine.dispose();
@@ -322,7 +306,7 @@ void main() {
         'assertions': assertions,
         'identifiers': {
           'database': databasePath,
-          'mock_accounts': ['user-a', 'user-b'],
+          'accounts': [accountA, accountB],
           'records': identifiers,
         },
         'cleanup': phase == 'cleanup'

@@ -14,7 +14,33 @@ const run = fs.mkdtempSync(path.join(shots, 'web-open-browser-'));
 const profile = path.join(run, 'chrome-profile');
 const web = path.join(run, 'web');
 const origin = 'http://127.0.0.1:18743';
-const summary = { origin, run, phases: [], cleanup: [] };
+const summary = { origin, run, phases: [], identifiers: [], cleanup: [] };
+const pbBin = process.env.PB_BIN || path.join(shots, 'invite-tools/pocketbase');
+const password = 'proof-password-123';
+let adminToken, accountA, accountB;
+async function api(method, endpoint, body, token = adminToken) {
+  const response = await fetch(origin + endpoint, { method,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: token } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  assert(response.ok, `${method} ${endpoint}: ${response.status}`);
+  return response.status === 204 ? null : response.json();
+}
+async function records(collection) {
+  return (await api('GET', `/api/collections/${collection}/records?perPage=500`)).items;
+}
+async function assertMerged() {
+  const words = await records('word_actions');
+  assert(words.some(r => r.user === accountA && r.word === 'qul-v4-hafs:1:1:1' && r.black && r.counted), 'real guest reveal uploaded');
+  assert(words.some(r => r.user === accountA && r.word === 'qul-v4-hafs:1:2:1' && r.black), 'existing server reveal retained');
+  const marks = await records('mark_actions');
+  assert(marks.some(r => r.user === accountA && r.word === 'qul-v4-hafs:1:1:1' && r.style === 'doubleLine' && r.color === 'red'), 'real guest mark uploaded');
+  assert(marks.some(r => r.user === accountA && r.word === 'qul-v4-hafs:1:2:1' && r.style === 'circle'), 'existing server mark retained');
+  const bookmarks = await records('bookmark_actions');
+  assert(bookmarks.some(r => r.user === accountA && r.page === 1 && r.saved));
+  assert(bookmarks.some(r => r.user === accountA && r.page === 51 && r.saved));
+  return { words: words.length, marks: marks.length, bookmarks: bookmarks.length };
+}
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const logFile = name => fs.openSync(path.join(run, name), 'a');
 let pocketbase, chrome;
@@ -96,15 +122,17 @@ async function launch(phase) {
   await cdp.call('Network.enable');
   await cdp.call('Runtime.enable');
   await cdp.call('Page.enable');
-  await cdp.call('Page.navigate', { url: `${origin}/?phase=${phase}` });
+  await cdp.call('Page.navigate', { url: `${origin}/?phase=${phase}&accountA=${accountA}&accountB=${accountB}` });
   try {
     if (phase === 'production') {
       await until(() => responses.some(r => r.url.endsWith('/assets/assets/mushaf/1.json') && r.status === 200)
         && responses.some(r => r.url.endsWith('/assets/assets/mushaf/p1.ttf') && r.status === 200)
         && consoleMessages.some(m => m.includes('READER_FIRST_FRAME')), 'production reader');
       await pause(1500);
-      const screenshot = await cdp.call('Page.captureScreenshot', { format: 'png' });
-      fs.writeFileSync(path.join(run, 'production.png'), Buffer.from(screenshot.data, 'base64'));
+      if (process.env.PROOF_SCREENSHOT !== '0') {
+        const screenshot = await cdp.call('Page.captureScreenshot', { format: 'png' });
+        fs.writeFileSync(path.join(run, 'production.png'), Buffer.from(screenshot.data, 'base64'));
+      }
       assert(!requests.some(url => url.includes('/api/mushaf/session')));
       assert(!requests.some(url => url.includes('/api/collections/')));
       const response = await fetch(`${origin}/assets/assets/mushaf/1.json`);
@@ -114,7 +142,7 @@ async function launch(phase) {
         'production main opens reader with no cookies',
         'page JSON and font served anonymously with no-store',
         'no session or collection requests before sign-in',
-      ], screenshot: path.join(run, 'production.png') };
+      ], screenshot: process.env.PROOF_SCREENSHOT === '0' ? undefined : path.join(run, 'production.png') };
     }
     const result = await until(async () => {
       const response = await cdp.call('Runtime.evaluate', { expression: 'globalThis.webOpenProof', returnByValue: true });
@@ -122,6 +150,8 @@ async function launch(phase) {
     }, `${phase} assertions`);
     fs.writeFileSync(path.join(run, `${phase}.json`), JSON.stringify(result, null, 2));
     assert.equal(result.ok, true, `${phase}: ${result.error}`);
+    assert(!requests.some(url => url.includes('/api/mushaf/session')), 'no legacy session calls');
+    if (phase === 'guest') assert(!requests.some(url => url.includes('/api/collections/')), 'guest makes no collection requests');
     return { ...result, pid };
   } finally {
     fs.writeFileSync(path.join(run, `${phase}-console.log`), consoleMessages.join('\n'));
@@ -139,21 +169,55 @@ try {
   });
   await new Promise(resolve => probe.close(resolve));
   fs.mkdirSync(path.join(web, 'public'), { recursive: true });
-  fs.mkdirSync(path.join(run, 'migrations'));
-  fs.symlinkSync(path.join(root, 'app/build/web/assets/assets'), path.join(web, 'private'));
+  fs.cpSync(path.join(root, 'app/build/web/assets/assets'), path.join(web, 'private'), { recursive: true });
   stage(path.join(root, 'app/build/web'));
   const fd = logFile('pocketbase.log');
-  pocketbase = spawn(process.env.PB_BIN || path.join(shots, 'invite-tools/pocketbase'), [
+  execFileSync(pbBin, ['migrate', 'up', `--dir=${run}/pb_data`, `--migrationsDir=${root}/server/pb_migrations`, `--hooksDir=${root}/server/pb_hooks`], { stdio: ['ignore', fd, fd] });
+  execFileSync(pbBin, ['superuser', 'upsert', 'web-proof-admin@test.local', password, `--dir=${run}/pb_data`], { stdio: ['ignore', fd, fd] });
+  pocketbase = spawn(pbBin, [
     'serve', '--http=127.0.0.1:18743', `--dir=${run}/pb_data`,
-    `--migrationsDir=${run}/migrations`, `--hooksDir=${root}/server/pb_hooks`,
+    `--migrationsDir=${root}/server/pb_migrations`, `--hooksDir=${root}/server/pb_hooks`,
   ], { env: { ...process.env, MUSHAF_WEB_DIR: web }, stdio: ['ignore', fd, fd] });
   await until(async () => {
     try { return (await fetch(`${origin}/api/health`)).ok; } catch { return false; }
   }, 'local PocketBase', 15000);
+  const admin = await api('POST', '/api/collections/_superusers/auth-with-password', {
+    identity: 'web-proof-admin@test.local', password,
+  }, null);
+  adminToken = admin.token;
+  summary.identifiers.push({ collection: '_superusers', id: admin.record.id, token: 'admin auth token (memory only)' });
+  await api('PATCH', '/api/settings', { rateLimits: { enabled: false } });
+  for (const name of ['a', 'b']) {
+    const user = await api('POST', '/api/collections/users/records', {
+      email: `web-proof-${name}@test.local`, password, passwordConfirm: password, verified: true,
+    });
+    summary.identifiers.push({ collection: 'users', id: user.id });
+    if (name === 'a') accountA = user.id;
+    else accountB = user.id;
+  }
+  for (const [collection, fields] of [
+    ['word_actions', { word: 'qul-v4-hafs:1:2:1', black: true, counted: true }],
+    ['mark_actions', { word: 'qul-v4-hafs:1:2:1', kind: 'shape', style: 'circle', color: 'green' }],
+    ['bookmark_actions', { page: 51, saved: true }],
+  ]) {
+    await api('POST', `/api/collections/${collection}/records`, {
+      user: accountA, uuid: crypto.randomUUID(), device: crypto.randomUUID(), created_at: 1000, ...fields,
+    });
+  }
   summary.phases.push(await launch('production'));
   stage(path.join(root, 'app/build/web-open-proof'));
   for (const phase of ['guest', 'bind', 'signedout', 'cleanup']) {
     summary.phases.push(await launch(phase));
+    if (phase === 'guest') {
+      assert.equal((await records('word_actions')).length, 1, 'guest makes no writes');
+      assert.equal((await records('mark_actions')).length, 1, 'guest makes no mark writes');
+    }
+    if (phase === 'bind' || phase === 'signedout') {
+      summary.identifiers.push({ token: 'users auth token (browser local store)', account: accountA, phase });
+    }
+    if (phase === 'signedout') summary.identifiers.push({ token: 'refused account auth token (memory only)', account: accountB, phase });
+    if (phase === 'bind') summary.serverMerge = await assertMerged();
+    if (phase === 'signedout') assert.deepEqual(await assertMerged(), summary.serverMerge, 'repeated sync is idempotent');
     console.log(`PASS ${phase}: separate Chrome pid=${summary.phases.at(-1).pid}`);
   }
   assert.equal(new Set(summary.phases.map(p => p.pid)).size, 5);
@@ -165,8 +229,17 @@ try {
   process.exitCode = 1;
 } finally {
   await stop(chrome);
+  if (pocketbase && adminToken) {
+    for (const collection of ['word_actions', 'mark_actions', 'bookmark_actions', 'plan_actions', 'day_log_actions']) {
+      try {
+        for (const record of await records(collection)) {
+          summary.identifiers.push({ collection, id: record.id, uuid: record.uuid });
+        }
+      } catch (error) { summary.cleanup.push(`identifier audit failed: ${error}`); }
+    }
+  }
   await stop(pocketbase);
-  for (const name of ['chrome-profile', 'pb_data', 'web', 'migrations']) {
+  for (const name of ['chrome-profile', 'pb_data', 'web']) {
     fs.rmSync(path.join(run, name), { recursive: true, force: true });
     summary.cleanup.push(`${name} removed`);
   }

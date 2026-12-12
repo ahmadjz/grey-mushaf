@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:greymushaf/account_screen.dart';
 import 'package:greymushaf/sync.dart';
+import 'package:greymushaf/sync_local.dart';
 import 'package:greymushaf/web_shell.dart';
 import 'package:http/testing.dart';
 
@@ -107,14 +108,32 @@ void main() {
     expect(server.sessions, isEmpty);
   });
 
-  testWidgets('session failures never block a saved signed-in browser', (
+  testWidgets('sync expiry retains the same reader and local data', (
     tester,
   ) async {
     await local.saveSyncValues({'token': 'expired', 'owner': 'user-a'});
-    server.sessionStatus = 401;
+    local.pending.add(
+      SyncRecord(SyncKind.word, 'guest-reveal', fakeDevice, 1000, {
+        'word': fakeWord,
+        'black': true,
+        'counted': true,
+      }),
+    );
+    final pending = local.pending.single;
+    server.failNextWith = 401;
     await show(tester);
     expect(find.text('reader'), findsOneWidget);
-    expect(local.syncValue('token'), 'expired');
+    final original = tester.element(find.text('reader'));
+    await engine.sync();
+    await tester.pumpAndSettle();
+    expect(local.syncValue('token'), isNull);
+    expect(engine.problem, isA<SignedOut>());
+    expect(server.requests, ['POST /api/collections/users/auth-refresh']);
+    expect(local.syncValue('owner'), 'user-a');
+    expect(local.pending.single, same(pending));
+    expect(await local.pendingCount(), 1);
+    expect(tester.element(find.text('reader')), same(original));
+    expect(readersOpened, 1);
     expect(server.sessions, isEmpty);
   });
 

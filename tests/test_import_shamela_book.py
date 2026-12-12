@@ -79,7 +79,7 @@ root = pathlib.Path(__file__).parent
 with (root / "calls.jsonl").open("a") as f:
     f.write(json.dumps({"mode": mode, "args": args, "pid": os.getpid()}) + "\\n")
 if mode == "preflight":
-    print(json.dumps({"github_account": "fixture", "models": ["gpt-6.3-astra", "gpt-6.2-sol"]}))
+    print(json.dumps({"github_account": "fixture", "models": args or ["gpt-6.3-astra", "gpt-6.2-sol"]}))
 elif mode == "scrape":
     book, out = int(args[0]), pathlib.Path(args[1])
     out.mkdir(parents=True, exist_ok=True)
@@ -104,6 +104,19 @@ elif mode == "codex":
         result = json.loads(pathlib.Path(context["extracted"]).read_text())
         result["verdict"] = "checked"
         result["review"] = [{"entry_id": e["id"], "result": "Checked against book and cells"} for e in result["entries"]]
+        if "previous_checked" in context:
+            previous = json.loads(pathlib.Path(context["previous_checked"]).read_text())
+            result["recheck"] = {
+                "highlights": [
+                    {"entry_id": e["id"], "ayah": m["ayah"],
+                     "kept": [i for lo, hi in m["diff"] for i in range(lo, hi + 1)],
+                     "removed": [], "reason": "Kept the named words"}
+                    for e in previous["entries"] for m in e["members"] if "diff" in m],
+                "skips": [
+                    {"page_id": p["page_id"], "index": i, "entry_ids": [],
+                     "reason": "Confirmed skip against the raw page"}
+                    for p in previous["coverage"] for i, _ in enumerate(p["skips"], 1)],
+            }
     pathlib.Path(context["output"]).write_text(json.dumps(result))
     pathlib.Path(args[args.index("-o") + 1]).write_text("Complete")
 elif mode == "dataset":
@@ -239,6 +252,93 @@ def test_missing_coverage_list_names_page_and_field(runner, page_id, field):
 
     with pytest.raises(ValueError, match=rf'Coverage page {page_id}: {field} must be a list'):
         runner.validate_fragment(value, [1, 2], 'book', 'Edition')
+
+
+def test_report_keys_are_run_relative(runner, job):
+    project, _, config, tmp = job
+    run = runner.run(config, project)
+    keys = {'batches/1/checked.json', 'batches/2/checked.json'}
+    assert set(runner.load(run / 'import-id-map.json')) == keys
+    assert set(runner.load(run / 'merge-report.json')['import_evidence']) == keys
+    assert str(tmp) not in (run / 'merge-report.json').read_text()
+
+
+def test_recheck_uses_pinned_outputs_and_runs_only_fresh_checks(runner, job, monkeypatch):
+    project, _, config, tmp = job
+    original = runner.run(config, project)
+    source_manifest = (original / 'manifest.json').read_bytes()
+    changed_runner = tmp / 'changed_runner.py'
+    changed_runner.write_text('# Recheck runs with an updated runner')
+    monkeypatch.setattr(runner, '__file__', str(changed_runner))
+    cfg = runner.load(config)
+    cfg.update(run='review', recheck_from='proof', recheck_notes={'1': 'Check the first discussion'},
+               preflight_command=[*cfg['preflight_command'], 'gpt-6.2-sol'])
+    write(config, cfg)
+    calls = tmp / 'calls.jsonl'
+    calls.write_text('')
+
+    run = runner.run(config, project)
+    assert run != original
+    assert (original / 'manifest.json').read_bytes() == source_manifest
+    state = runner.load(run / 'manifest.json')
+    assert state['recheck']['source_manifest_sha256'] == runner.digest(source_manifest)
+    assert state['runner_sha256'] == runner.digest(changed_runner.read_bytes())
+    assert all(set(batch) == {'check'} for batch in state['batches'].values())
+    assert state['completed_stages'] == ['reuse-book', 'batches', 'combine', 'merge', 'validate', 'build']
+    modes = [json.loads(line)['mode'] for line in calls.read_text().splitlines()]
+    assert modes == ['preflight', 'codex', 'codex', 'dataset', 'dataset', 'dataset']
+    for batch in ('1', '2'):
+        prompt = (run / f'batches/{batch}/check.prompt.txt').read_text()
+        context = json.loads(prompt.splitlines()[0].removeprefix('IMPORT_CONTEXT='))
+        assert context['stage'] == 'check'
+        assert Path(context['extracted']).read_bytes() == (original / f'batches/{batch}/fragment.json').read_bytes()
+        assert Path(context['previous_checked']).read_bytes() == (original / f'batches/{batch}/checked.json').read_bytes()
+        assert context['recheck_notes'] == (['Check the first discussion'] if batch == '1' else [])
+
+    (tmp / 'calls.jsonl').write_text('')
+    runner.run(config, project)
+    assert [json.loads(line)['mode'] for line in calls.read_text().splitlines()] == ['dataset'] * 3
+
+
+@pytest.mark.parametrize('modified', ['book/raw/1.html', 'batches/1/fragment.json', 'batches/2/checked.json'])
+def test_recheck_refuses_changed_source_evidence_before_model_calls(runner, job, modified):
+    project, _, config, tmp = job
+    original = runner.run(config, project, stop_after='batches')
+    path = original / modified
+    path.write_bytes(path.read_bytes() + b' ')
+    cfg = runner.load(config)
+    write(config, dict(cfg, run='review', recheck_from='proof'))
+    calls = tmp / 'calls.jsonl'
+    calls.write_text('')
+
+    with pytest.raises(ValueError, match='Recheck evidence hash mismatch'):
+        runner.run(config, project)
+    assert not calls.read_text()
+
+
+@pytest.mark.parametrize('omission', ['cell', 'member', 'skip'])
+def test_recheck_rejects_missing_highlight_cells_members_or_skips(runner, omission):
+    previous = checked(fragment((1, 2)))
+    previous['entries'][0]['members'][0]['diff'] = [[2, 3]]
+    revised = checked(fragment((1, 2)))
+    revised['recheck'] = {
+        'highlights': [
+            {'entry_id': 'book-pair', 'ayah': '2:170', 'kept': [2],
+             'removed': [3], 'reason': 'Only word two is named on p. 1'},
+            {'entry_id': 'book-pair', 'ayah': '31:21', 'kept': [2],
+             'removed': [], 'reason': 'Word two is named on p. 1'},
+        ],
+        'skips': [{'page_id': 2, 'index': 1, 'entry_ids': [], 'reason': 'Page 2 continues the answer'}],
+    }
+    runner.validate_recheck(revised, previous)
+    if omission == 'cell':
+        revised['recheck']['highlights'][0]['removed'] = []
+    elif omission == 'member':
+        revised['recheck']['highlights'].pop()
+    else:
+        revised['recheck']['skips'].clear()
+    with pytest.raises(ValueError, match='Recheck must account for every previous'):
+        runner.validate_recheck(revised, previous)
 
 
 def test_gaps_stop_before_any_model_call(runner, job):
@@ -477,7 +577,7 @@ def test_real_merger_is_deterministic_lossless_and_maps_evidence(runner, job):
     results = []
     for i, paths in enumerate((separate, list(reversed(separate)), [write(tmp / 'together.json', together)])):
         id_map = {}
-        rows = runner.combine(baseline, paths, 'book', 'Edition', id_map=id_map)
+        rows = runner.combine(baseline, paths, 'book', 'Edition', id_map=id_map, run_directory=tmp)
         data = tmp / f'merge-{i}/data'; write(data / '002.json', rows)
         report = tmp / f'merge-{i}/report.json'
         proc = subprocess.run([sys.executable, str(dataset / 'tools/dataset.py'), 'merge', '--data', str(data),
@@ -500,9 +600,9 @@ def test_real_merger_is_deterministic_lossless_and_maps_evidence(runner, job):
             evidence = runner.load(path)
             for page in evidence['coverage']:
                 for old_id in page['entry_ids']:
-                    assert mapping['import_evidence'][str(path)][old_id] == [row['id']]
+                    assert mapping['import_evidence'][path.name][old_id] == [row['id']]
             for review in evidence['review']:
-                assert mapping['import_evidence'][str(path)][review['entry_id']] == [row['id']]
+                assert mapping['import_evidence'][path.name][review['entry_id']] == [row['id']]
         results.append(result)
     assert results[0] == results[1] == results[2]
     assert (baseline / '002.json').read_bytes() == before
@@ -526,7 +626,7 @@ def test_real_merger_containment_preserves_different_book_per_member(runner, job
     before = (baseline / '002.json').read_bytes()
     path = write(tmp / 'contained.json', checked(fragment()))
     id_map = {}
-    rows = runner.combine(baseline, [path], 'book', 'Edition', id_map=id_map)
+    rows = runner.combine(baseline, [path], 'book', 'Edition', id_map=id_map, run_directory=tmp)
     data = tmp / 'contained/data'; write(data / '002.json', rows)
     report = tmp / 'contained/report.json'
     proc = subprocess.run([sys.executable, str(dataset / 'tools/dataset.py'), 'merge',
@@ -537,12 +637,12 @@ def test_real_merger_containment_preserves_different_book_per_member(runner, job
     mapping = json.loads(report.read_text())
     final_ids = ['owner-a', 'owner-b']
     assert sorted(row['id'] for row in result) == final_ids
-    contribution = id_map[str(path)]['book-pair']
+    contribution = id_map[path.name]['book-pair']
     assert mapping['removed_to_final'][contribution] == final_ids
     # The same original id occurs in coverage and review; both resolve to every target.
     for old in [p['entry_ids'][0] for p in runner.load(path)['coverage']] + [
             review['entry_id'] for review in runner.load(path)['review']]:
-        assert mapping['import_evidence'][str(path)][old] == final_ids
+        assert mapping['import_evidence'][path.name][old] == final_ids
     for row in result:
         assert {s['ref'] for s in row['sources']} == {'Edition', 'Different edition'}
         sources = {s['ref']: s['id'] for s in row['sources']}

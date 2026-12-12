@@ -11,10 +11,12 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 from urllib.parse import urlsplit
 
 SKILL = Path(__file__).resolve().parents[1]
 PROJECT = SKILL.parents[2]
+DEFAULT_MODELS = {'extract': 'gpt-6.3-astra', 'check': 'gpt-6.2-sol'}
 
 
 def digest(raw):
@@ -135,7 +137,7 @@ def validate_fragment(value, owned, source, ref, checked=False):
             raise ValueError('Independent check must review every surviving entry')
 
 
-def combine(baseline, fragments, source, ref, id_map=None):
+def combine(baseline, fragments, source, ref, id_map=None, *, run_directory=None):
     rows = [e for path in sorted(baseline.glob('*.json')) for e in load(path)]
     baseline_ids = {e['id'] for e in rows}
     imported = {}
@@ -161,7 +163,7 @@ def combine(baseline, fragments, source, ref, id_map=None):
             imported[identity] = contribution
             mapping[entry['id']] = identity
         if id_map is not None:
-            id_map[str(path)] = mapping
+            id_map[path.relative_to(run_directory).as_posix()] = mapping
     return rows + [imported[k] for k in sorted(imported)]
 
 
@@ -231,12 +233,135 @@ def validate_output(path, owned, cfg, snapshot, log, *, book=None):
             raise ValueError('Pilot evidence_probe must report exact raw-page metadata, raw hashes and cell words')
 
 
+def validate_recheck(value, previous):
+    def highlights(fragment):
+        return {(e['id'], m['ayah']): {cell for lo, hi in m['diff'] for cell in range(lo, hi + 1)}
+                for e in fragment['entries'] for m in e['members'] if 'diff' in m}
+
+    def audit_rows(audit, field, key_fields):
+        rows = audit.get(field)
+        if not isinstance(rows, list) or any(
+                not isinstance(row, dict) or not isinstance(row.get('reason'), str)
+                or not row['reason'].strip() for row in rows):
+            raise ValueError(f'Recheck requires a reason on every {field} audit row')
+        keyed = {tuple(row[field] for field in key_fields): row for row in rows}
+        if len(keyed) != len(rows):
+            raise ValueError(f'Recheck contains duplicate {field} audit rows')
+        return keyed
+
+    audit = value.get('recheck')
+    if not isinstance(audit, dict):
+        raise ValueError('Recheck requires highlight and skip audit receipts')
+    old_highlights, new_highlights = highlights(previous), highlights(value)
+    audited = audit_rows(audit, 'highlights', ('entry_id', 'ayah'))
+    if audited.keys() != old_highlights.keys():
+        raise ValueError('Recheck must account for every previous highlighted member')
+    for key, cells in old_highlights.items():
+        kept = cells & new_highlights.get(key, set())
+        if audited[key].get('kept') != sorted(kept) or audited[key].get('removed') != sorted(cells - kept):
+            raise ValueError(f'Recheck must account for every previous highlight cell on {key}')
+
+    previous_skips = {(p['page_id'], index) for p in previous['coverage']
+                      for index in range(1, len(p['skips']) + 1)}
+    skipped = audit_rows(audit, 'skips', ('page_id', 'index'))
+    if skipped.keys() != previous_skips:
+        raise ValueError('Recheck must account for every previous skip')
+    original_ids = {e['id'] for e in previous['entries']}
+    restored_by_page = {p['page_id']: set(p['entry_ids']) - original_ids for p in value['coverage']}
+    for (page, index), row in skipped.items():
+        ids = row.get('entry_ids')
+        if (not isinstance(ids, list) or any(not isinstance(eid, str) for eid in ids)
+                or len(ids) != len(set(ids)) or not set(ids) <= restored_by_page[page]):
+            raise ValueError(f'Recheck page {page} skip {index} must link to newly restored entries on that page')
+
+
+def verify_recheck_inputs(directory, expected):
+    actual = hashes(directory)
+    if actual != expected:
+        changed = sorted(name for name in actual.keys() | expected.keys()
+                         if actual.get(name) != expected.get(name))
+        raise ValueError(f'Recheck evidence hash mismatch: {changed[0]}')
+
+
+def prepare_recheck(cfg, directory, manifest, size):
+    name = cfg['recheck_from']
+    if (not isinstance(name, str) or not re.fullmatch(r'[a-z][a-z0-9-]{0,59}', name)
+            or name == directory.name):
+        raise ValueError('recheck_from must name a different sibling run')
+    source = directory.parent / name
+    inputs = directory / 'recheck-inputs'
+    if source.resolve() != source or inputs.resolve() != inputs:
+        raise ValueError('Symlink in recheck run paths')
+    with (source / '.lock').open('rb') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise ValueError('Recheck source run is active') from error
+        raw = (source / 'manifest.json').read_bytes()
+        original = json.loads(raw)
+        original_cfg = original['config']
+        if ('batches' not in original['completed_stages'] or original_cfg.get('recheck_from')
+                or original['config_sha256'] != digest(encoded(original_cfg))):
+            raise ValueError('Recheck requires a completed, pinned extraction and check run')
+        if (original['book_id'] != manifest['book_id']
+                or original['dataset_base_sha'] != manifest['dataset_base_sha']
+                or original['snapshot_hashes'] != manifest['snapshot_hashes']
+                or any(original_cfg.get(k) != cfg.get(k) for k in ('slug', 'ref', 'version', 'profile', 'evidence_probe'))
+                or original_cfg.get('batch_size', 40) != size
+                or bool(original_cfg.get('words')) != bool(cfg.get('words'))
+                or original.get('words_sha256') != manifest['words_sha256']
+                or (cfg.get('words') and not original.get('words_sha256'))):
+            raise ValueError('Recheck must retain the original edition, profile, batch boundaries, corpus, and dataset base')
+
+        expected = {'book/' + path: sha for path, sha in original['book_hashes'].items()}
+        copies = {}
+        for number, batch in original['batches'].items():
+            if not re.fullmatch(r'[1-9][0-9]*', number):
+                raise ValueError('Recheck source contains an invalid batch number')
+            for stage, filename, local in (('extract', 'fragment.json', 'fragment.json'),
+                                           ('check', 'checked.json', 'previous-checked.json')):
+                target = f'batches/{number}/{local}'
+                copies[target] = source / f'batches/{number}/{filename}'
+                expected[target] = batch[stage]['output_sha256']
+        pin = {'source_run': name, 'source_manifest_sha256': digest(raw),
+               'source_runner_sha256': original['runner_sha256'], 'inputs': expected}
+        if manifest.get('recheck', pin) != pin:
+            raise ValueError('Recheck source manifest changed; use a different run')
+        if not inputs.exists():
+            if (source / 'book').is_symlink():
+                raise ValueError('Symlink in recheck source book')
+            with tempfile.TemporaryDirectory(dir=directory) as tmp:
+                staging = Path(tmp) / 'inputs'
+                shutil.copytree(source / 'book', staging / 'book', symlinks=True)
+                for target, path in copies.items():
+                    if path.resolve() != path:
+                        raise ValueError('Symlink in recheck source batch')
+                    dest = staging / target
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(path, dest)
+                verify_recheck_inputs(staging, expected)
+                staging.rename(inputs)
+        verify_recheck_inputs(inputs, expected)
+        pages = read_book(inputs / 'book', manifest['book_id'])
+        bounds = [[start, min(start + size - 1, len(pages))] for start in range(1, len(pages) + 1, size)]
+        if len(original['batches']) != len(bounds) or any(
+                original['batches'].get(str(i), {}).get(stage, {}).get('coverage') != owned
+                for i, owned in enumerate(bounds, 1) for stage in DEFAULT_MODELS):
+            raise ValueError('Recheck source coverage differs from pinned batch boundaries')
+    return pin, pages
+
+
+def model_plan(cfg):
+    stages = ('check',) if 'recheck_from' in cfg else DEFAULT_MODELS
+    return {stage: cfg.get(stage + '_model', DEFAULT_MODELS[stage]) for stage in stages}
+
+
 def preflight(cfg, repo, directory, codex, log=None):
     expected = cfg.get('github_account')
     if not isinstance(expected, str) or not expected.strip():
         raise ValueError('Set the expected github_account before preflight')
     prefix = log.stem if log else 'preflight'
-    models = [cfg.get('extract_model', 'gpt-6.3-astra'), cfg.get('check_model', 'gpt-6.2-sol')]
+    models = list(model_plan(cfg).values())
     override = cfg.get('preflight_command')
     if override:
         result = subprocess.run(override, cwd=repo, check=True, capture_output=True, text=True)
@@ -328,11 +453,15 @@ def pipeline(cfg, project, directory, stop_after):
         pinned_book = book_id(manifest['config']['input'])
     if pinned_book != book:
         raise ValueError('Book id changed; create a new run instead of reusing scraped pages')
+    if 'config' in manifest and manifest['config'].get('recheck_from') != cfg.get('recheck_from'):
+        raise ValueError('Recheck source changed; use a different run')
+    recheck = 'recheck_from' in cfg
     manifest['book_id'] = pinned_book
     manifest['completed_stages'] = []
     manifest['config'] = cfg
     manifest['config_sha256'] = digest(encoded(cfg))
     manifest['runner_sha256'] = digest(Path(__file__).read_bytes())
+    manifest['words_sha256'] = digest(Path(cfg['words']).read_bytes()) if cfg['words'] else None
     manifest.pop('artifacts', None)
     save(manifest_path, manifest)
     snapshot = directory / 'snapshot'
@@ -388,13 +517,18 @@ def pipeline(cfg, project, directory, stop_after):
             if attempt_log.is_file():
                 shutil.copyfile(attempt_log, log)
             save(manifest_path, manifest)
-    scrape_cmd = [*scraper, str(book), str(directory / 'book')]
-    manifest['scrape_command'] = command_identity(scraper)
-    attempt('scrape', digest(encoded(manifest['scrape_command'])), scrape_cmd, project, directory / 'scrape.log',
-            validate=lambda log: read_book(directory / 'book', book))
-    pages = read_book(directory / 'book', book)
-    manifest['book_hashes'] = hashes(directory / 'book')
-    manifest['completed_stages'] = ['scrape']
+    input_directory = directory / 'recheck-inputs' if recheck else directory
+    book_directory = input_directory / 'book'
+    if recheck:
+        manifest['recheck'], pages = prepare_recheck(cfg, directory, manifest, size)
+    else:
+        scrape_cmd = [*scraper, str(book), str(book_directory)]
+        manifest['scrape_command'] = command_identity(scraper)
+        attempt('scrape', digest(encoded(manifest['scrape_command'])), scrape_cmd, project, directory / 'scrape.log',
+                validate=lambda log: read_book(book_directory, book))
+        pages = read_book(book_directory, book)
+    manifest['book_hashes'] = hashes(book_directory)
+    manifest['completed_stages'] = ['reuse-book' if recheck else 'scrape']
     save(manifest_path, manifest)
     if stop_after == 'scrape':
         return directory
@@ -406,8 +540,12 @@ def pipeline(cfg, project, directory, stop_after):
                   or not probe['pages'] or any(type(n) is not int or not 1 <= n <= len(pages) for n in probe['pages'])
                   or not isinstance(probe.get('cells'), list) or not probe['cells']):
         raise ValueError('Invalid evidence_probe page/cell requests')
-    preflight_fp = digest(encoded({'base': base, 'models': [cfg.get('extract_model', 'gpt-6.3-astra'),
-        cfg.get('check_model', 'gpt-6.2-sol')], 'account': cfg.get('github_account'),
+    notes = cfg.get('recheck_notes', {})
+    if recheck and (not isinstance(notes, dict) or set(notes) - {str(p['page_id']) for p in pages}
+                    or any(not isinstance(note, str) or not note.strip() for note in notes.values())):
+        raise ValueError('recheck_notes must map Shamela page IDs to nonempty notes')
+    models = model_plan(cfg)
+    preflight_fp = digest(encoded({'base': base, 'models': list(models.values()), 'account': cfg.get('github_account'),
         'command': command_identity(codex), 'override': command_identity(cfg.get('preflight_command', []))}))
     if manifest.get('preflight', {}).get('fingerprint') != preflight_fp:
         evidence = {}
@@ -415,16 +553,21 @@ def pipeline(cfg, project, directory, stop_after):
                 validate=lambda log: evidence.update(preflight(cfg, repo, directory, codex, log)))
         manifest['preflight'] = dict(evidence, fingerprint=preflight_fp)
         save(manifest_path, manifest)
-    common = {'profile': cfg['profile'], 'evidence_probe': cfg.get('evidence_probe'), 'book': str(directory / 'book'), 'book_id': book, 'snapshot': str(snapshot),
+    common = {'profile': cfg['profile'], 'evidence_probe': cfg.get('evidence_probe'), 'book': str(book_directory), 'book_id': book, 'snapshot': str(snapshot),
               'slug': cfg['slug'], 'ref': cfg['ref'], 'words': cfg.get('words')}
     dependencies = {'book': manifest['book_hashes'], 'snapshot': manifest['snapshot_hashes'],
                     'profile': cfg['profile'], 'runner': manifest['runner_sha256'], 'codex': command_identity(codex)}
-    if cfg.get('words'):
-        dependencies['words'] = digest(Path(cfg['words']).read_bytes())
-    def validate_batch(output, owned, log):
-        validate_output(output, owned, cfg, snapshot, log, book=directory / 'book')
+    if cfg['words']:
+        dependencies['words'] = manifest['words_sha256']
+    if recheck:
+        dependencies['recheck'] = manifest['recheck']
+    def validate_batch(output, owned, log, previous_checked):
+        validate_output(output, owned, cfg, snapshot, log, book=book_directory)
         intact()
-        if hashes(directory / 'book') != manifest['book_hashes']:
+        if recheck:
+            verify_recheck_inputs(input_directory, manifest['recheck']['inputs'])
+            validate_recheck(load(output), load(previous_checked))
+        elif hashes(book_directory) != manifest['book_hashes']:
             raise ValueError('Book evidence changed during model attempt')
         if common['words'] and digest(Path(common['words']).read_bytes()) != dependencies['words']:
             raise ValueError('Word evidence changed during model attempt')
@@ -437,24 +580,30 @@ def pipeline(cfg, project, directory, stop_after):
         folder.mkdir(parents=True, exist_ok=True)
         state = manifest['batches'].setdefault(number, {})
         active[number] = state
-        for stage, default_model in (('extract', 'gpt-6.3-astra'), ('check', 'gpt-6.2-sol')):
+        original_batch = input_directory / 'batches' / number
+        extracted = original_batch / 'fragment.json'
+        previous_checked = original_batch / 'previous-checked.json'
+        for stage, model in models.items():
             output = folder / ('fragment.json' if stage == 'extract' else 'checked.json')
             prompt_path = folder / f'{stage}.prompt.txt'
-            model, effort = cfg.get(stage + '_model', default_model), cfg.get(stage + '_effort', 'medium')
+            effort = cfg.get(stage + '_effort', 'medium')
             context = dict(common, stage=stage, **{'from': start, 'to': end}, output=str(output),
-                           extracted=str(folder / 'fragment.json'))
+                           extracted=str(extracted))
+            if recheck:
+                context.update(previous_checked=str(previous_checked),
+                               recheck_notes=[notes[str(p)] for p in range(start, end + 1) if str(p) in notes])
             template = (SKILL / 'templates' / f'{stage}.tmpl').read_text()
             if stage == 'check':
                 template += (SKILL / 'templates/extract.tmpl').read_text()
             prompt = 'IMPORT_CONTEXT=' + json.dumps(context, ensure_ascii=False) + '\n' + template
             fingerprint = digest(encoded({'inputs': dependencies, 'prompt': prompt, 'model': model, 'effort': effort,
-                                          'extracted': digest((folder / 'fragment.json').read_bytes()) if stage == 'check' else None}))
+                                          'extracted': digest(extracted.read_bytes()) if stage == 'check' else None}))
             previous = state.get(stage, {})
             if (previous.get('fingerprint') == fingerprint and output.is_file()
                     and previous.get('output_sha256') == digest(output.read_bytes())
                     and prompt_path.is_file()
                     and previous.get('prompt_sha256') == digest(prompt_path.read_bytes())):
-                validate_batch(output, range(start, end + 1), folder / f'{stage}.log')
+                validate_batch(output, range(start, end + 1), folder / f'{stage}.log', previous_checked)
                 continue
             state.pop(stage, None)
             if stage == 'extract':
@@ -463,11 +612,11 @@ def pipeline(cfg, project, directory, stop_after):
             output.unlink(missing_ok=True)
             prompt_path.write_text(prompt)
             command = [*codex, 'exec', '-C', str(snapshot), '--skip-git-repo-check', '--sandbox', 'workspace-write',
-                       '--add-dir', str(folder), '--add-dir', common['book'],
+                       '--add-dir', str(folder), '--add-dir', str(input_directory if recheck else book_directory),
                        *(['--add-dir', str(Path(common['words']).parent)] if common['words'] else []), '-m', model, '-c', f'model_reasoning_effort={json.dumps(effort)}',
                        '-o', str(folder / f'{stage}.out'), '-']
             pid = attempt(number + '-' + stage, fingerprint, command, snapshot, folder / f'{stage}.log', prompt,
-                          validate=lambda log: validate_batch(output, range(start, end + 1), log),
+                          validate=lambda log: validate_batch(output, range(start, end + 1), log, previous_checked),
                           output=output)
             intact()
             state[stage] = {'fingerprint': fingerprint, 'model': model, 'effort': effort, 'pid': pid,
@@ -486,7 +635,7 @@ def pipeline(cfg, project, directory, stop_after):
         return directory
     intact()
     id_map = {}
-    rows = combine(snapshot / 'data', fragments, cfg['slug'], cfg['ref'], id_map=id_map)
+    rows = combine(snapshot / 'data', fragments, cfg['slug'], cfg['ref'], id_map=id_map, run_directory=directory)
     save(directory / 'import-id-map.json', id_map)
     save(directory / 'combined.json', rows)
     staging = directory / 'data'

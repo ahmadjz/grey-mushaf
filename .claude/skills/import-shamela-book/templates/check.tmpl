@@ -11,7 +11,13 @@ surviving checked group is verified and goes live without owner review. Remove
 uncertain claims to located coverage skips; never return candidate groups. Independently
 recompute context.evidence_probe from the actual raw/cell paths; do not copy the
 extractor's evidence report. Inspect printed cell
-words. Check boundaries and scan for missed discussions. Correct the fragment into
+words. Verify every highlight cell against the author's explicit contrast and the
+exact Tanzil cell text. Remove highlights on shared words, and remove every cell
+past the last differing word the author names, even within a quoted continuation.
+Keep the full supported passage in ranges. For every skip that quotes or numbers
+an ayah, resolve the reference using its wording, printed verse number, surah
+context and the pinned Tanzil text. Combine these clues before concluding it is
+ambiguous. Check boundaries and scan for missed discussions. Correct the fragment into
 context.output. Preserve every defensible longer passage/highlight/note; remove
 unsupported claims and record the reason. Do not edit context.extracted or snapshot.
 Never change an existing baseline entry, reduce corroboration to a locator, or infer
@@ -21,6 +27,19 @@ Return the same entries + coverage format, plus:
 "verdict": "checked",
 "review": [{"entry_id": "<each surviving entry id>",
             "result": "What was verified/corrected; page and cell evidence"}]
+When context.previous_checked is present, independently audit every previously
+highlighted cell and every prior skip against the raw book and Tanzil. Reconcile
+both provided fragments with your own reading. Preserve the previous entry id
+when the same comparison survives. Treat context.recheck_notes as leads to verify.
+Include a "recheck" object with these two arrays (use [] where there are no rows):
+- "highlights": one row for each previously highlighted member, with "entry_id",
+  "ayah", "kept" and "removed" (sorted lists of individual prior cell numbers),
+  and "reason" citing the author's named words and page. The two lists must
+  account for all prior cells and agree with the corrected entry's diff.
+- "skips": one row for every prior coverage skip, with "page_id", "index" (the
+  one-based position in that page's previous skips list), "reason" explaining
+  the recheck with page evidence, and "entry_ids" listing newly restored entries
+  for that discussion on the same page. Use [] if no entry was restored.
 Record removed comparisons and uncertain/omitted discussions in coverage.skips with
 locator and reason. Each surviving entry needs its own review. Write the checked
 JSON to context.output; finish with a short count/change summary. Do not build,

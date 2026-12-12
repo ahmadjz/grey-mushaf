@@ -75,6 +75,35 @@ Owned discussions start inside the batch; read past its end to finish them. Gene
 page counts alone do not prove semantic completeness: reviewers inspect coverage,
 skips, citations, cross-boundary discussions and cell-word evidence.
 
+## Recheck before publication
+
+When review calls for another independent check of a completed extraction, create a
+new run in the same book's `import/` directory. Copy its config, set a new `run` and
+set `recheck_from` to the original run name. Keep the release version, book edition,
+profile, evidence probe and batch boundaries. Set the current checker model and effort.
+Optional `recheck_notes` maps Shamela page IDs to reviewer leads for those batches.
+
+Use the original clean dataset base. If the dataset branch already has a local
+candidate, create a clean detached dataset worktree at the source manifest's
+`dataset_base_sha`, point the recheck config's `dataset_repo` at that worktree, and
+keep the candidate branch in place. The v8 base, for example, supplies all earlier
+books' highlights for a corrected release 9.
+
+Launch the new config through `launch_import.py` as usual. The runner pins the source
+manifest and copies its book, extraction fragments and prior checked outputs into
+`recheck-inputs/`. It verifies their file hashes and the exact dataset snapshot.
+An external word table requires a pinned matching hash in the source manifest.
+Only the checker is preflighted and run, in fresh sessions under the current prompt.
+Each checked file audits every previous highlight cell and skip before the runner
+will combine, merge, validate and build. Inspect `status.json` and the manifest's
+`recheck` receipt. Resume with the identical recheck config after interruption.
+
+Install on top of the original unpublished candidate after checking that its parent
+is the pinned dataset base and its data, exports and report still match the original
+run's hashes. Replace the full authoring, export and report result with the recheck
+artifacts, update release metadata and repeat the normal installed-build and test
+proofs below. Make a new local commit and review that exact SHA before publication.
+
 ## Preflight and book profile
 
 Before a real run, use `gh auth status` interactively (do not save token-bearing
@@ -121,12 +150,14 @@ python3 tools/dataset.py build --data "$RUN/data" --version "$N" --output "$RUN/
 The runner already performed these. Do not rerun them manually to hide a failed stage.
 Append `--words /absolute/path/to/imlaei-simple.db` to all three when configured.
 The strict validator has no `--strict` flag: its default enforces all relationships.
-Verify current dataset HEAD equals `dataset_base_sha` and its worktree is still clean.
+Verify the dataset worktree is clean and its HEAD matches the pinned base or the
+unpublished candidate as described under Recheck before publication.
 Check staged data/dist/export hashes against the manifest before installing. Inspect
 **every** changed authoring file, including existing baseline files and emptied files:
 R212 can retire baseline ids and move their evidence into another surviving entry.
 `import-id-map.json` maps fragment ids to stable contribution ids;
-`merge-report.json.import_evidence` maps original coverage/review ids to final ids
+`merge-report.json.import_evidence` uses run-relative fragment paths and maps
+original coverage/review ids to final ids
 (including multiple targets for contained sets). Inspect `removed_to_final` and
 `source_aliases`, longer ranges, unioned highlights, distinct notes and citations.
 Install the **full** staged `data/` result (including empty files and any removals),

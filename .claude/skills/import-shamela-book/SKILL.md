@@ -48,7 +48,7 @@ supplied by the caller; in codex-only no VPS mutation precedes the closing gate.
    retain distinct notes and report partial overlaps before **and** after every run.
    Continuation comparisons are outside this book-import workflow: record a skip.
 5. Follow [references/run-and-release.md](references/run-and-release.md) for resume
-   rules, evidence inspection, installing the staged result, the review gate, and
+   rules, check-only rechecks, evidence inspection, installing the staged result, the review gate, and
    publishing/tagging/release assets. Stop at the closing gate until independent
    review has covered the exact dataset SHA. The runner itself never publishes.
 

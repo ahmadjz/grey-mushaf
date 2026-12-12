@@ -30,10 +30,13 @@ Use status verified for defensible checked groups (R215); uncertain claims becom
 located skips in the independent check, never surviving candidate rows. Every
 source is {id: context.slug, type: "book", ref: context.ref, locator: edition-specific
 volume/page/item plus "Shamela <book_id> page <page_id>"}. Every member has the full
-similar phrase's ranges and source_ids naming that source. diff is allowed only for
-words the author explicitly identifies as differing, with diff_source_ids and a short
-paraphrase in diff_evidence that cites the book page. Preserve distinct notes. No long
-book quotes in entries. Missing words have no diff cell on that side.
+similar phrase's ranges and source_ids naming that source. For each diff, mark only
+the smallest set of cells covering the specific words the author names as differing.
+Exclude shared words even inside a quoted phrase, and exclude the rest of a
+continuation the author merely quotes or points to. A named attached particle is
+represented by its containing cell. A word missing on one side has no diff cell there.
+Use diff_source_ids and a short diff_evidence paraphrase citing the book page.
+Preserve distinct notes. No long book quotes in entries.
 
 When a comparison equals or sits inside an existing entry, STILL emit the complete
 book-derived entry, with every member/range/highlight/evidence. This also applies to
@@ -47,8 +50,8 @@ Write UTF-8 JSON, no markdown wrapper:
  {"page_id": 1, "entry_ids": ["book-item"], "skips": [
   {"locator": "p. 1 item 2", "reason": "Only one Quran place is compared"}]}]}
 Coverage must contain every owned page exactly once. Each coverage page must
-include both "entry_ids" and "skips"; use [] when one has no items. entry_ids point to discussions
-starting on that page; each entry must be listed exactly once. If no discussion starts
+include both "entry_ids" and "skips"; use [] when one has no items. entry_ids point
+to discussions starting on that page; each entry must be listed exactly once. If no discussion starts
 on a page, include a skip explaining introduction/continuation/no comparisons. Record
 every skipped discussion separately with a locator/reason. Empty entries are valid
 only with complete explained coverage. Your final response summarizes counts and

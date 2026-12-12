@@ -926,3 +926,21 @@ reminders are later parts.
      surah of the page's first ayah; landscape picks single pages and opens the spread holding it; a
      slider jump closes flagged-pages mode (R149); a tap on the track without a drag does nothing; an
      interrupted drag jumps nowhere; bars stay up while dragging and get a fresh 10 s on release.
+
+## R223–R227 (2026-12-12, owner): explaining the mutashabihat
+
+223. **The «المتشابهات» page explains why the wording differs.** A folded «وجه الاختلاف» section sits
+     under the top ayah (R184) and opens even when the filter hides the other surahs; the ayah rows stay
+     as they are.
+224. **Each explanation names its book** («ملاك التأويل: …») inside that section only. This is a narrow
+     exception to R185; the ayah rows still show no source.
+225. **Each explanation shows two parts, each opening and closing on its own:** the author's own words
+     from the book, and a short simple Arabic summary labelled as an AI summary
+     («ملخص بالذكاء الاصطناعي»). Each covers only the ayahs that book actually explained.
+226. **Explanations go live without review** (status `verified`) right after the independent check,
+     for the four imported books and every later one. This extends R215.
+227. **New books may be any kind that benefits the dataset,** classical or modern. Claude gives the list
+     and the owner picks them one at a time.
+     Claude's defaults: explanations are stored per entry with their covered ayahs and survive R212
+     merges; the backfill keeps existing entry ids and highlights; the app data schema stays 1 if older
+     apps are proven to ignore the new field.

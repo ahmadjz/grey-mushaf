@@ -823,3 +823,13 @@ reminders are later parts.
      *(Wording corrected 2026-12-12: first written as "what had reached the server".)*
      Claude's defaults: a bulk clear also clears the stored reveal of a first/last word shown by R136
      (it stays black while that setting is on); the version in Settings comes from the build, on web too.
+
+## R202–R204 (2026-12-12, owner): portable dataset downloads
+
+202. **Downloads in two places:** an `export/` folder in the dataset repo that opens right on GitHub,
+     and the same files attached to each GitHub release.
+203. **Text style:** Tanzil's Uthmani text, plus a plain column without diacritics for searching in a
+     spreadsheet.
+204. **Spreadsheet row:** one row per ayah in an entry: entry, ayah, full ayah, similar part, differing
+     words, book and page. A bracketed copy of the ayah is wanted only if easy to keep; Claude kept it
+     out because Tanzil's terms forbid changing its text.

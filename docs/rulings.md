@@ -858,3 +858,8 @@ reminders are later parts.
      Claude's defaults: the in-app updater still opens `/app`; a Telegram failure leaves the website
      release valid and can be retried without rebuilding; the bot token stays in a locked file on the
      VPS, never in the repo.
+
+## R211 (2026-12-12, owner): suggestions and bugs through Telegram
+
+211. **The app invites suggestions and bug reports** through the channel's direct messages,
+     `https://t.me/thabit_mushaf?direct`, on Android and web. Placement: pending owner answer.

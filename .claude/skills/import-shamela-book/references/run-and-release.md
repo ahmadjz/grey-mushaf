@@ -56,8 +56,10 @@ only staged `data/NNN.json`, portable `export/` files, and `merge-report.json` t
 `reports/merge-release-N.json`. Build normal local `dist/` from this installed data
 with `python3 tools/dataset.py build --version "$N"`; require its bytes to match
 `$RUN/dist/`. Run the dataset repository's tests with saved logs and real exit codes.
-Update README's entry/member counts and download version, and CITATION.cff's release
-version (and counts if present) to match the staged release. Keep release-pinned
+Update README's entry/member counts, per-book source table and download version,
+and CITATION.cff's release version (and counts if present) to match the staged release.
+Keep MAINTAINING.md's build/release commands and descriptions generic; historical
+proof instructions must identify their frozen releases explicitly. Keep release-pinned
 count/hash/migration tests bound to that release's frozen fixture or tagged state;
 do not make a new import rewrite v8's historical expectations. Current-data tests
 must still validate every current entry, indexes and export coverage. Check these

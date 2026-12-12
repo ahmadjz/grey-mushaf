@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Durable, resumable import staging. Publication is a separate reviewed operation."""
 import argparse
 import fcntl
 import hashlib
@@ -21,15 +20,15 @@ def digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def encoded(value):
-    return (json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2) + '\n').encode()
+def encoded(value, *, sort_keys=True):
+    return (json.dumps(value, ensure_ascii=False, sort_keys=sort_keys, indent=2) + '\n').encode()
 
 
-def save(path, value):
+def save(path, value, *, sort_keys=True):
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + '.tmp')
     with temporary.open('wb') as stream:
-        stream.write(encoded(value))
+        stream.write(encoded(value, sort_keys=sort_keys))
         stream.flush()
         os.fsync(stream.fileno())
     temporary.replace(path)
@@ -293,7 +292,7 @@ def pipeline(cfg, project, directory, stop_after):
             state.pop(stage, None)
             if stage == 'extract':
                 state.pop('check', None)
-            save(manifest_path, manifest)  # invalidate BEFORE a process can fail or be interrupted
+            save(manifest_path, manifest)
             output.unlink(missing_ok=True)
             prompt_path.write_text(prompt)
             command = [*codex, 'exec', '-C', str(snapshot), '--skip-git-repo-check', '--sandbox', 'workspace-write',
@@ -324,7 +323,7 @@ def pipeline(cfg, project, directory, stop_after):
         owner = min(int(m['ayah'].split(':')[0]) for m in row['members'])
         by_file.setdefault(f'{owner:03}.json', []).append(row)
     for name, entries in by_file.items():
-        save(staging / name, sorted(entries, key=lambda e: e['id']))
+        save(staging / name, entries, sort_keys=False)
     manifest['completed_stages'].append('combine')
     save(manifest_path, manifest)
     words = ['--words', common['words']] if common['words'] else []

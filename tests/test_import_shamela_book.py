@@ -1,4 +1,3 @@
-"""Offline proofs for durable Shamela import runs; transports are separate fake processes."""
 import importlib.util
 import json
 from pathlib import Path
@@ -134,9 +133,37 @@ def test_full_corroboration_preserves_every_member_and_highlight(runner, tmp_pat
     with pytest.raises(ValueError): runner.combine(baseline, [path], 'book', 'Edition')
 
 
+@pytest.mark.parametrize('with_import', [False, True])
+def test_staging_preserves_dataset_bytes_and_appends_imports(runner, job, with_import):
+    project, dataset, config, tmp = job
+    baseline = [entry('owner-z'), entry('owner-a')]
+    baseline[0]['note'] = 'نص عربي'
+    for surah in range(1, 99):
+        value = baseline if surah == 2 else []
+        (dataset / f'data/{surah:03}.json').write_text(
+            json.dumps(value, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    git(dataset, 'add', *[f'data/{surah:03}.json' for surah in range(1, 99)])
+    git(dataset, 'commit', '-qm', 'Canonical baseline')
+    if not with_import:
+        transport = tmp / 'transport.py'
+        transport.write_text(transport.read_text()
+                            .replace('"entries": [e]', '"entries": []')
+                            .replace('"entry_ids": [eid], "skips": []',
+                                     '"entry_ids": [], "skips": [{"locator": "p. 1", "reason": "No comparison"}]'))
+    run = runner.run(config, project)
+    for path in sorted((dataset / 'data').glob('*.json')):
+        staged = run / 'data' / path.name
+        if with_import and path.name == '002.json':
+            entries = json.loads(staged.read_text())
+            assert [e['id'] for e in entries] == ['owner-z', 'owner-a', 'book-b1', 'book-b2']
+            assert entries[:2] == baseline
+            assert staged.read_bytes() == (json.dumps(entries, ensure_ascii=False, indent=2) + '\n').encode()
+        else:
+            assert staged.read_bytes() == path.read_bytes(), path.name
+
+
 def test_combine_refuses_baseline_edits_and_id_collisions(runner, tmp_path):
     write(tmp_path / 'data/002.json', [entry('owner-pair')])
-    # A model cannot replace a baseline row even when it uses this book's prefix.
     write(tmp_path / 'data/002.json', [entry('book-pair', 2)])
     value = fragment()
     value.update(verdict='checked', review=[{'entry_id': 'book-pair', 'result': 'Confirmed'}])
@@ -177,7 +204,7 @@ def test_interrupted_check_resumes_then_invalidates_stale_evidence(runner, job):
     runner.run(config, project)
     calls = [json.loads(x) for x in (tmp / 'calls.jsonl').read_text().splitlines()]
     models = [c for c in calls if c['mode'] == 'codex']
-    assert len(models) == 5  # first extract+failed check, resumed check+batch 2
+    assert len(models) == 5
     assert models[0]['pid'] != models[2]['pid']
     assert 'gpt-6-astra' in models[0]['args'] and 'gpt-6.1-sol' in models[2]['args']
     assert ['merge', 'validate', 'build'] == [c['args'][0] for c in calls if c['mode'] == 'dataset']
@@ -188,13 +215,11 @@ def test_interrupted_check_resumes_then_invalidates_stale_evidence(runner, job):
     assert manifest['book_hashes']['pages.jsonl']
     assert manifest['batches']['1']['check']['prompt_sha256']
     assert manifest['completed_stages'][-1] == 'build'
-    # Tampered check output cannot remain accepted, even with unchanged inputs.
     checked = run / 'batches/1/checked.json'
     checked.write_text('{}')
     runner.run(config, project)
     later = [json.loads(x) for x in (tmp / 'calls.jsonl').read_text().splitlines()]
     assert len([c for c in later if c['mode'] == 'codex']) == len(models) + 1
-    # Changed extraction settings invalidate extraction AND independent checking.
     cfg = json.loads(config.read_text()); cfg['extract_effort'] = 'high'; write(config, cfg)
     runner.run(config, project)
     last = [json.loads(x) for x in (tmp / 'calls.jsonl').read_text().splitlines()]
@@ -257,10 +282,7 @@ def test_changed_book_and_batch_boundaries_invalidate_checks(runner, job):
     assert old_hashes != manifest['book_hashes']
     calls = [json.loads(x) for x in (tmp / 'calls.jsonl').read_text().splitlines()]
     assert len([c for c in calls if c['mode'] == 'codex']) == 8
-    # Boundary changes must not retain old completed-stage claims.
     cfg = json.loads(config.read_text()); cfg['batch_size'] = 2; write(config, cfg)
-    # The fake extractor only emits one entry for the now two-page batch; make
-    # continuation coverage explicit, just as a real fragment must do.
     script.write_text(script.read_text().replace('"entry_ids": [eid], "skips": []',
         '"entry_ids": [eid] if n == context["from"] else [], "skips": [] if n == context["from"] else [{"locator": "p. 2", "reason": "Continuation"}]'))
     runner.run(config, project)
@@ -304,6 +326,5 @@ def test_resume_refuses_a_different_resolved_book_before_scraping(runner, job):
     assert (run / 'manifest.json').read_bytes() == manifest_before
     assert (tmp / 'calls.jsonl').read_bytes() == calls_before
     assert json.loads(manifest_before)['book_id'] == 42
-    # Equivalent URL/page spelling still identifies the same pinned book.
     cfg['input'] = '42'; write(config, cfg)
     runner.run(config, project, stop_after='scrape')

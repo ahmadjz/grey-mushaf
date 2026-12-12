@@ -32,37 +32,69 @@ class _MutashabihatScreenState extends State<MutashabihatScreen> {
 
   Future<void> _chooseSurahs() async {
     final selected = Set<int>.of(_surahs);
+    final allSurahs = List.generate(surahNames.length, (i) => i + 1);
+    var query = '';
     final choice = await showDialog<Set<int>>(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, update) => AlertDialog(
-          title: const Text('سور مختارة'),
-          content: SizedBox(
-            width: 350,
-            height: 400,
-            child: ListView.builder(
-              itemCount: 114,
-              itemBuilder: (_, i) => CheckboxListTile(
-                key: ValueKey('mutashabihat-surah-${i + 1}'),
-                title: Text(surahNames[i]),
-                value: selected.contains(i + 1),
-                onChanged: (on) => update(() {
-                  on! ? selected.add(i + 1) : selected.remove(i + 1);
-                }),
+        builder: (context, update) {
+          final number = readNumber(query);
+          final visible = query.isEmpty
+              ? allSurahs
+              : number == null
+              ? surahsNamed(query)
+              : [if (number >= 1 && number <= surahNames.length) number];
+          return AlertDialog(
+            title: const Text('سور مختارة'),
+            contentPadding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+            content: SizedBox(
+              width: 350,
+              height: 400,
+              child: Column(
+                children: [
+                  TextField(
+                    key: const ValueKey('mutashabihat-surah-search'),
+                    decoration: const InputDecoration(
+                      labelText: 'ابحث عن سورة',
+                    ),
+                    onChanged: (value) => update(() => query = value.trim()),
+                  ),
+                  Expanded(
+                    child: visible.isEmpty
+                        ? const Center(child: Text('لا توجد سور مطابقة'))
+                        : ListView.builder(
+                            key: ValueKey(query),
+                            itemCount: visible.length,
+                            itemBuilder: (_, i) {
+                              final surah = visible[i];
+                              return CheckboxListTile(
+                                key: ValueKey('mutashabihat-surah-$surah'),
+                                title: Text(surahNames[surah - 1]),
+                                value: selected.contains(surah),
+                                onChanged: (on) => update(() {
+                                  on!
+                                      ? selected.add(surah)
+                                      : selected.remove(surah);
+                                }),
+                              );
+                            },
+                          ),
+                  ),
+                ],
               ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('إلغاء'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, selected),
-              child: const Text('تم'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('إلغاء'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context, selected),
+                child: const Text('تم'),
+              ),
+            ],
+          );
+        },
       ),
     );
     if (choice != null && mounted) {

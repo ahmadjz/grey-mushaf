@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:greymushaf/mutashabihat.dart';
 import 'package:greymushaf/mutashabihat_screen.dart';
@@ -79,6 +80,35 @@ void main() {
           : http.Response.bytes(bytes, 200);
     }),
   );
+
+  final chosenSurahs = find.widgetWithText(ChoiceChip, 'سور مختارة');
+  final surahSearch = find.byKey(const ValueKey('mutashabihat-surah-search'));
+  Finder surahRow(int number) =>
+      find.byKey(ValueKey('mutashabihat-surah-$number'));
+
+  Future<void> openSurahPicker(WidgetTester t) async {
+    await t.tap(chosenSurahs);
+    await t.pumpAndSettle();
+  }
+
+  Future<void> showSurahPicker(WidgetTester t) async {
+    repo = (await t.runAsync(open))!;
+    await t.pumpWidget(
+      MaterialApp(
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('ar')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: MutashabihatScreen(
+          data: repo.data,
+          texts: repo.texts,
+          index: repo.index,
+          location: '16:127:6',
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await openSurahPicker(t);
+  }
 
   setUp(() {
     cache = MemoryMutashabihatCache();
@@ -392,6 +422,93 @@ void main() {
     expect(find.byKey(const ValueKey('mutashabihat-origin')), findsOneWidget);
     expect(find.text('لا توجد متشابهات مسجلة لهذه الكلمة'), findsOneWidget);
   });
+
+  testWidgets('surah picker searches names and numbers and keeps picks', (
+    t,
+  ) async {
+    await showSurahPicker(t);
+    expect(surahSearch, findsOneWidget);
+    expect(t.testTextInput.isVisible, isFalse);
+
+    Future<void> search(String query) async {
+      await t.enterText(surahSearch, query);
+      await t.pumpAndSettle();
+    }
+
+    Future<void> tap(Finder finder) async {
+      await t.tap(finder);
+      await t.pumpAndSettle();
+    }
+
+    await search('اسراء');
+    expect(surahRow(17), findsOneWidget);
+    expect(surahRow(1), findsNothing);
+    await search('بَقَرَه');
+    await tap(surahRow(2));
+
+    for (final query in ['غير مطابقة', '0', '115']) {
+      await search(query);
+      expect(find.text('لا توجد سور مطابقة'), findsOneWidget);
+      expect(find.byType(CheckboxListTile), findsNothing);
+    }
+    await search('   ');
+    expect(surahRow(1), findsOneWidget);
+    expect(t.widget<CheckboxListTile>(surahRow(2)).value, isTrue);
+
+    for (final query in ['27', '٢٧']) {
+      await search(query);
+      expect(find.byType(CheckboxListTile), findsOneWidget);
+      expect(surahRow(27), findsOneWidget);
+      expect(find.text('النمل'), findsOneWidget);
+    }
+    await tap(surahRow(27));
+    await tap(find.text('تم'));
+    expect(t.widget<ChoiceChip>(chosenSurahs).selected, isTrue);
+    expect(
+      find.byKey(const ValueKey('mutashabihat-ayah-27:70')),
+      findsOneWidget,
+    );
+
+    await openSurahPicker(t);
+    expect(surahRow(1), findsOneWidget);
+    expect(t.widget<CheckboxListTile>(surahRow(2)).value, isTrue);
+    await search('النمل');
+    expect(t.widget<CheckboxListTile>(surahRow(27)).value, isTrue);
+    await tap(surahRow(27));
+    await tap(find.text('إلغاء'));
+    expect(
+      find.byKey(const ValueKey('mutashabihat-ayah-27:70')),
+      findsOneWidget,
+    );
+
+    await openSurahPicker(t);
+    expect(t.widget<CheckboxListTile>(surahRow(2)).value, isTrue);
+    await search('النمل');
+    expect(t.widget<CheckboxListTile>(surahRow(27)).value, isTrue);
+  });
+
+  testWidgets('surah picker stays usable with the keyboard on a small screen', (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(340, 600);
+    addTearDown(t.view.resetDevicePixelRatio);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetViewInsets);
+    await showSurahPicker(t);
+    expect(surahSearch, findsOneWidget);
+    expect(Directionality.of(t.element(surahSearch)), TextDirection.rtl);
+
+    await t.enterText(surahSearch, '٢٧');
+    t.view.viewInsets = const FakeViewPadding(bottom: 290);
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    expect(surahSearch.hitTestable(), findsOneWidget);
+    expect(surahRow(27).hitTestable(), findsOneWidget);
+    expect(find.text('تم').hitTestable(), findsOneWidget);
+    expect(find.text('إلغاء').hitTestable(), findsOneWidget);
+  });
+
   testWidgets(
     'only sourced R183 cells get monochrome highlight; every lookup resets',
     (t) async {

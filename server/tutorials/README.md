@@ -14,17 +14,19 @@ Deploy `server/pb_hooks/tutorials.js`, `tutorials.pb.js` and the changed `app_co
 separately, using the existing staged hook deployment procedure and restarting only
 `pocketbase-mushaf` if required. No migration, Caddy or compose change is needed.
 
-Then publish from the laptop:
+For normal publication, follow the
+[tutorial-video skill](../../.claude/skills/tutorial-video/SKILL.md). Its runner
+snapshots the deployed manifest and uses its SHA-256 with the publisher.
+The publisher holds its lock while checking the live snapshot and preserving all
+existing entries in order. It verifies existing files in place, checks uploaded
+bytes and switches the manifest last. Give each new recording a fresh filename.
+
+The server directory is `/srv/mushaf.ahmadjz.tech/web/tutorials`, mounted at
+`/pb/web/tutorials`, outside the web build's replaced `public` and `private`
+directories. No app build or hook restart is needed to append a video.
+
+Run the publisher against an existing temporary directory for local proof.
 
 ```sh
-bash scripts/publish_tutorials.sh server/tutorials/manifest.json "$HOME/Videos"
+bash scripts/publish_tutorials.sh candidate.json recordings/ --local /absolute/path/tutorials
 ```
-
-The helper uploads only listed files, verifies SHA-256, preserves existing filenames,
-and atomically replaces the server list last. Rerun an interrupted upload to resume.
-Use a new filename when replacing a recording; old files are retained. The server
-directory is `/srv/mushaf.ahmadjz.tech/web/tutorials`, mounted at `/pb/web/tutorials`,
-outside the web build's replaced `public`/`private` directories.
-
-For a local proof, create a directory and append `--local /absolute/path/tutorials`.
-This mode never invokes SSH. No app build or hook restart is needed to add a video.

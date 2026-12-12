@@ -1,3 +1,5 @@
+import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -147,9 +149,14 @@ def test_invalid_manifest_fails_closed(tutorials, entry):
         manifest.write_text(json.dumps([ENTRY]))
 
 
-def publish(source, manifest, destination):
-    return subprocess.run(['bash', str(ROOT / 'scripts/publish_tutorials.sh'),
-        str(manifest), str(source), '--local', str(destination)], capture_output=True, text=True)
+def publish_command(source, manifest, destination, *flags):
+    return ['bash', str(ROOT / 'scripts/publish_tutorials.sh'),
+            str(manifest), str(source), '--local', str(destination), *flags]
+
+
+def publish(source, manifest, destination, *flags):
+    return subprocess.run(publish_command(source, manifest, destination, *flags),
+                          capture_output=True, text=True)
 
 
 def test_publisher_verifies_files_before_switching_manifest(tmp_path):
@@ -174,9 +181,10 @@ def test_publisher_verifies_files_before_switching_manifest(tmp_path):
     assert publish(source, manifest, destination).returncode != 0
     assert (destination / ENTRY['file']).read_bytes() == VIDEO
     assert (destination / 'manifest.json').read_bytes() == before
-    # Use a new filename to publish a replacement while old links remain valid.
+    # Append a fresh filename while old links remain valid.
+    (source / ENTRY['file']).write_bytes(VIDEO)
     (source / 'next.mp4').write_bytes(VIDEO + b'next')
-    manifest.write_text(json.dumps([{**ENTRY, 'file': 'next.mp4'}]))
+    manifest.write_text(json.dumps([ENTRY, {**ENTRY, 'file': 'next.mp4'}]))
     result = publish(source, manifest, destination)
     assert result.returncode == 0, result.stderr
     assert (destination / 'next.mp4').read_bytes() == VIDEO + b'next'
@@ -193,3 +201,91 @@ def test_publisher_rejects_duplicate_and_unsafe_entries(tmp_path):
         manifest.write_text(json.dumps(entries))
         assert publish(tmp_path, manifest, destination).returncode != 0
         assert not (destination / 'manifest.json').exists()
+
+
+@pytest.fixture
+def append_candidate(tmp_path):
+    source, destination = tmp_path / 'source', tmp_path / 'live'
+    source.mkdir()
+    destination.mkdir()
+    live = destination / 'manifest.json'
+    live.write_text(json.dumps([ENTRY]))
+    (destination / ENTRY['file']).write_bytes(VIDEO)
+    addition = {**ENTRY, 'file': 'new.mp4', 'title': 'شرح جديد'}
+    candidate = tmp_path / 'candidate.json'
+    candidate.write_text(json.dumps([ENTRY, addition]))
+    (source / addition['file']).write_bytes(VIDEO + b'new')
+    return source, destination, live, candidate, addition
+
+
+@pytest.mark.parametrize('guarded', [False, True])
+def test_publisher_refuses_omitted_live_entries(append_candidate, guarded):
+    source, destination, live, candidate, addition = append_candidate
+    before = live.read_bytes()
+    candidate.write_text(json.dumps([addition]))
+    flags = ['--expected-live-sha256', hashlib.sha256(before).hexdigest()] if guarded else []
+    result = publish(source, candidate, destination, *flags)
+    assert result.returncode != 0
+    assert 'preserve existing entries' in result.stderr
+    assert live.read_bytes() == before
+    assert not (destination / addition['file']).exists()
+
+
+def test_guarded_append_uses_existing_files_in_place(append_candidate):
+    source, destination, live, candidate, addition = append_candidate
+    (destination / ENTRY['file']).unlink()
+    (destination / ENTRY['file']).symlink_to(source / addition['file'])
+    flags = ['--expected-live-sha256', hashlib.sha256(live.read_bytes()).hexdigest()]
+    result = publish(source, candidate, destination, *flags)
+    assert result.returncode != 0
+    assert 'not a regular video' in result.stderr
+    assert not (destination / addition['file']).exists()
+    (destination / ENTRY['file']).unlink()
+    existing = destination / ENTRY['file']
+    existing.write_bytes(VIDEO)
+    inode = existing.stat().st_ino
+    result = publish(source, candidate, destination, *flags)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(live.read_bytes()) == [ENTRY, addition]
+    assert existing.stat().st_ino == inode
+    assert (destination / addition['file']).read_bytes() == VIDEO + b'new'
+
+
+def test_guard_is_checked_inside_publish_lock(append_candidate):
+    source, destination, live, candidate, addition = append_candidate
+    flags = ['--expected-live-sha256', hashlib.sha256(live.read_bytes()).hexdigest()]
+    with (destination / '.publish.lock').open('wb') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        proc = subprocess.Popen(publish_command(source, candidate, destination, *flags),
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            deadline = time.monotonic() + 8
+            while not list(destination.glob('.upload-*/manifest.json')):
+                assert proc.poll() is None, proc.communicate()
+                assert time.monotonic() < deadline
+                time.sleep(0.02)
+            # Semantically identical list, different raw bytes. Only the guard can refuse it.
+            live.write_bytes(live.read_bytes() + b'\n')
+            before = live.read_bytes()
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+            _, stderr = proc.communicate(timeout=10)
+    assert proc.returncode != 0
+    assert 'live manifest changed' in stderr
+    assert live.read_bytes() == before
+    assert not (destination / addition['file']).exists()
+
+
+def test_publisher_uses_hook_utf16_limits(append_candidate):
+    source, destination, live, candidate, addition = append_candidate
+    before = live.read_bytes()
+    (source / ENTRY['file']).write_bytes(VIDEO)
+    candidate.write_text(json.dumps([ENTRY, {**addition, 'title': '😀' * 81}]))
+    result = publish(source, candidate, destination)
+    assert result.returncode != 0
+    assert 'invalid tutorial text' in result.stderr
+    assert live.read_bytes() == before
+    assert not (destination / addition['file']).exists()
+    candidate.write_text(json.dumps([ENTRY, {**addition, 'title': '😀' * 80}]))
+    result = publish(source, candidate, destination)
+    assert result.returncode == 0, result.stderr

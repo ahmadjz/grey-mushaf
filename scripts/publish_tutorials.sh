@@ -1,81 +1,133 @@
 #!/usr/bin/env bash
-# usage: scripts/publish_tutorials.sh <manifest.json> <video-dir> [--local <existing-dir>]
 # VPS publishing is authorized only after the closing gate. --local never uses SSH.
 set -euo pipefail
 manifest=${1:?manifest.json required}
 source_dir=$(realpath "${2:?video directory required}")
+shift 2
 destination=/srv/mushaf.ahmadjz.tech/web/tutorials
 local_only=false
-if [ "${3:-}" = --local ] && [ $# -eq 4 ]; then
-  local_only=true
-  destination=$(realpath "$4")
-elif [ $# -ne 2 ]; then
-  echo 'usage: scripts/publish_tutorials.sh <manifest.json> <video-dir> [--local <existing-dir>]' >&2; exit 2
-fi
+expected=-
+while (( $# )); do
+  case $1 in
+    --local) destination=$(realpath "${2:?local directory required}"); local_only=true ;;
+    --expected-live-sha256)
+      expected=${2:?expected SHA-256 required}
+      [[ $expected =~ ^[0-9a-f]{64}$ ]] || { echo 'invalid expected SHA-256' >&2; exit 2; }
+      ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
+  shift 2
+done
 [[ $destination =~ ^/[A-Za-z0-9_./-]+$ ]] || { echo 'unsafe destination' >&2; exit 2; }
 work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
-python3 - "$manifest" "$source_dir" "$work" <<'PY'
-import hashlib, json, pathlib, re, sys
-manifest, source, work = map(pathlib.Path, sys.argv[1:])
-entries = json.loads(manifest.read_text())
-if not isinstance(entries, list): raise ValueError('manifest must be a list')
-seen = set()
-checksums = []
-for entry in entries:
-    name = entry.get('file') if isinstance(entry, dict) else None
-    if not isinstance(name, str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,99}\.mp4', name) or name in seen:
-        raise ValueError('invalid or duplicate filename')
-    seen.add(name)
-    for field, limit in [('title', 160), ('description', 600)]:
-        text = entry.get(field)
-        if not isinstance(text, str) or not text.strip() or len(text) > limit or re.search('[٠-٩۰-۹]', text):
-            raise ValueError('invalid text; use Latin digits')
-    path = source / name
-    if path.is_symlink() or not path.is_file(): raise ValueError(f'not a regular video: {name}')
-    with path.open('rb') as video:
-        checksums.append(f'{hashlib.file_digest(video, "sha256").hexdigest()}  {name}\n')
-(work / 'manifest.json').write_text(json.dumps(entries, ensure_ascii=False, indent=2) + '\n')
-(work / 'files.list').write_text(''.join(name + '\n' for name in sorted(seen)))
-(work / 'SHA256SUMS').write_text(''.join(checksums))
-PY
-revision=$(sha256sum "$work/manifest.json" | cut -d ' ' -f 1)
-stage=$destination/.upload-$revision
+stage=
 remote() {
   if $local_only; then bash -s -- "$@"; else ssh vps bash -s -- "$@"; fi
 }
-remote "$destination" "$stage" <<'REMOTE'
+cleanup() {
+  rm -rf -- "$work"
+  if [[ $stage == "$destination"/.upload-* ]]; then
+    remote "$stage" <<'REMOTE' || echo 'could not clean tutorial upload stage' >&2
+rm -rf -- "$1"
+REMOTE
+  fi
+}
+trap cleanup EXIT
+python3 - "$manifest" "$source_dir" "$work" <<'PY'
+import hashlib, json, pathlib, re, sys
+
+manifest, source, work = map(pathlib.Path, sys.argv[1:])
+entries = json.loads(manifest.read_bytes())
+if not isinstance(entries, list):
+    sys.exit('manifest must be a list')
+seen = set()
+checksums = {}
+# Match JavaScript trim() and String.length in server/pb_hooks/tutorials.js.
+whitespace = '\t\n\v\f\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff'
+for entry in entries:
+    name = entry.get('file') if isinstance(entry, dict) else None
+    if not isinstance(name, str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,99}\.mp4', name) or name in seen:
+        sys.exit('invalid or duplicate tutorial filename')
+    seen.add(name)
+    for field, limit in [('title', 160), ('description', 600)]:
+        value = entry.get(field)
+        if (not isinstance(value, str) or not value.strip(whitespace)
+                or len(value.encode('utf-16-le', errors='surrogatepass')) // 2 > limit
+                or re.search('[٠-٩۰-۹]', value)):
+            sys.exit('invalid tutorial text; use Latin digits')
+    path = source / name
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        sys.exit(f'not a regular video: {name}')
+    if path.is_file():
+        with path.open('rb') as video:
+            checksums[name] = hashlib.file_digest(video, 'sha256').hexdigest()
+(work / 'manifest.json').write_text(json.dumps(entries, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+(work / 'files.list').write_text(''.join(f'{name}\n' for name in sorted(checksums)))
+(work / 'checksums.json').write_text(json.dumps(checksums))
+PY
+
+stage=$(remote "$destination" <<'REMOTE'
 set -euo pipefail
 [ -d "$1" ] && [ ! -L "$1" ] || { echo 'provision the tutorials directory first' >&2; exit 1; }
 umask 022
-mkdir -p "$2"
+mktemp -d "$1/.upload-XXXXXXXX"
 REMOTE
+)
+[[ $stage == "$destination"/.upload-* && $stage =~ ^/[A-Za-z0-9_./-]+$ ]] || exit 1
 target=$stage
 $local_only || target=vps:$stage
-# Only listed video files are transferred. An interrupted upload can be rerun/resumed.
-rsync -a --partial --append-verify --timeout=60 --chmod=F644,D755 --files-from="$work/files.list" "$source_dir/" "$target/"
-rsync -a --chmod=F644,D755 "$work/SHA256SUMS" "$work/manifest.json" "$target/"
-remote "$destination" "$stage" <<'REMOTE'
+rsync -a --timeout=60 --chmod=F644,D755 --files-from="$work/files.list" "$source_dir/" "$target/"
+rsync -a --chmod=F644,D755 "$work/checksums.json" "$work/manifest.json" "$target/"
+remote "$destination" "$stage" "$expected" <<'REMOTE'
 set -euo pipefail
-destination=$1 stage=$2
-exec 9>"$destination/.publish.lock"
+exec 9>"$1/.publish.lock"
 flock 9
-cd "$stage"
-if [ -s SHA256SUMS ]; then sha256sum --strict -c SHA256SUMS; fi
-# Existing names are immutable: use a new filename for a replacement recording.
-while read -r checksum name; do
-  if [ -e "$destination/$name" ] || [ -L "$destination/$name" ]; then
-    [ ! -L "$destination/$name" ] && [ -f "$destination/$name" ] &&
-      [ "$(sha256sum "$destination/$name" | cut -d ' ' -f 1)" = "$checksum" ] || {
-        echo "existing file differs: $name; choose a new filename" >&2; exit 1;
-      }
-  fi
-done < SHA256SUMS
-while read -r checksum name; do mv -f -- "$name" "$destination/$name"; done < SHA256SUMS
-# Same filesystem: the old list remains live until every video is verified/in place.
-mv -f manifest.json "$destination/manifest.json"
-rm SHA256SUMS
-cd "$destination"
-rmdir "$stage"
+python3 - "$@" <<'PY'
+import hashlib, json, pathlib, sys
+
+destination, stage = map(pathlib.Path, sys.argv[1:3])
+expected = sys.argv[3]
+live = destination / 'manifest.json'
+if live.is_symlink() or (live.exists() and not live.is_file()):
+    sys.exit('live manifest is not a regular file')
+raw_live = live.read_bytes() if live.exists() else None
+if expected != '-' and (raw_live is None or hashlib.sha256(raw_live).hexdigest() != expected):
+    sys.exit('live manifest changed; refresh the candidate')
+existing = [] if raw_live is None else json.loads(raw_live)
+manifest = stage / 'manifest.json'
+entries = json.loads(manifest.read_bytes())
+if not isinstance(existing, list) or entries[:len(existing)] != existing:
+    sys.exit('candidate must preserve existing entries and their order')
+checksums = json.loads((stage / 'checksums.json').read_bytes())
+
+def verify(path, checksum=None):
+    if path.is_symlink() or not path.is_file():
+        sys.exit(f'not a regular video: {path.name}')
+    if checksum is not None:
+        with path.open('rb') as video:
+            if hashlib.file_digest(video, 'sha256').hexdigest() != checksum:
+                sys.exit(f'video checksum differs: {path.name}')
+
+for name, checksum in checksums.items():
+    verify(stage / name, checksum)
+for entry in existing:
+    name = entry['file']
+    verify(destination / name, checksums.get(name))
+
+install = []
+for entry in entries[len(existing):]:
+    name = entry['file']
+    if name not in checksums:
+        sys.exit(f'missing new video: {name}')
+    target = destination / name
+    if target.exists() or target.is_symlink():
+        verify(target, checksums[name])
+    else:
+        install.append(name)
+# Keep the old list live until all entries have been verified and installed.
+for name in install:
+    (stage / name).replace(destination / name)
+manifest.replace(live)
+PY
 echo 'Published verified videos and atomically replaced manifest.json'
 REMOTE

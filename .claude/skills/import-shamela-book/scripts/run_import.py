@@ -234,7 +234,7 @@ def preflight(cfg, repo, directory, codex, log=None):
     if not isinstance(expected, str) or not expected.strip():
         raise ValueError('Set the expected github_account before preflight')
     prefix = log.stem if log else 'preflight'
-    models = [cfg.get('extract_model', 'gpt-6-astra'), cfg.get('check_model', 'gpt-5.6-sol')]
+    models = [cfg.get('extract_model', 'gpt-6.3-astra'), cfg.get('check_model', 'gpt-6.2-sol')]
     override = cfg.get('preflight_command')
     if override:
         result = subprocess.run(override, cwd=repo, check=True, capture_output=True, text=True)
@@ -404,8 +404,8 @@ def pipeline(cfg, project, directory, stop_after):
                   or not probe['pages'] or any(type(n) is not int or not 1 <= n <= len(pages) for n in probe['pages'])
                   or not isinstance(probe.get('cells'), list) or not probe['cells']):
         raise ValueError('Invalid evidence_probe page/cell requests')
-    preflight_fp = digest(encoded({'base': base, 'models': [cfg.get('extract_model', 'gpt-6-astra'),
-        cfg.get('check_model', 'gpt-5.6-sol')], 'account': cfg.get('github_account'),
+    preflight_fp = digest(encoded({'base': base, 'models': [cfg.get('extract_model', 'gpt-6.3-astra'),
+        cfg.get('check_model', 'gpt-6.2-sol')], 'account': cfg.get('github_account'),
         'command': command_identity(codex), 'override': command_identity(cfg.get('preflight_command', []))}))
     if manifest.get('preflight', {}).get('fingerprint') != preflight_fp:
         evidence = {}
@@ -435,7 +435,7 @@ def pipeline(cfg, project, directory, stop_after):
         folder.mkdir(parents=True, exist_ok=True)
         state = manifest['batches'].setdefault(number, {})
         active[number] = state
-        for stage, default_model in (('extract', 'gpt-6-astra'), ('check', 'gpt-5.6-sol')):
+        for stage, default_model in (('extract', 'gpt-6.3-astra'), ('check', 'gpt-6.2-sol')):
             output = folder / ('fragment.json' if stage == 'extract' else 'checked.json')
             prompt_path = folder / f'{stage}.prompt.txt'
             model, effort = cfg.get(stage + '_model', default_model), cfg.get(stage + '_effort', 'medium')

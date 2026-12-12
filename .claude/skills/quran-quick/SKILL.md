@@ -31,7 +31,7 @@ never Codex. A check the writer reports `not run` stays `not run`.
 - Writer, pre-check and reviewers resolve per mode and route from the roles table in
   `references/modes.md`; record them in the run log at Step 1. Opus is never above medium; Fable is
   medium and a review finder only; never xhigh or max.
-- Sol writer (balanced routine, low-claude, `--writer sol`): Codex `gpt-6.1-sol`, medium on every route;
+- Sol writer (balanced routine, low-claude, `--writer sol`): Codex `gpt-6.2-sol`, medium on every route;
   in codex-only, high on every route.
   `--writer sonnet` (not codex-only, which ignores it and says so in the report) selects Claude Sonnet high as writer, using `Agent` with `model: sonnet`
   and a prompt to think hard, or the session itself when it runs on Sonnet at high effort.
@@ -47,8 +47,8 @@ never Codex. A check the writer reports `not run` stays `not run`.
   or local SQLite storage schemas, durable reveal persistence, release signing/keystores/store
   publishing, secrets/API keys. Sync work that can lose or overwrite reveals is sensitive.
   When in doubt, sensitive. Record the route and why before choosing effort.
-- Every Codex call goes through `mcp__codex-bridge__codex` with `model: "gpt-6.1-sol"` (Astra in
-  codex-only: `gpt-6-astra`, never `gpt-6.1-astra`), `sandbox: "danger-full-access"`,
+- Every Codex call goes through `mcp__codex-bridge__codex` with `model: "gpt-6.2-sol"` (Astra in
+  codex-only: `gpt-6.3-astra`), `sandbox: "danger-full-access"`,
   `approval-policy: "never"` and `cwd: /home/ahmadjz/Documents/Quran`.
   Use `config: {"model_reasoning_effort": "medium"}` for every Sol and Astra call, including sensitive
   routes. High only for the codex-only Sol writer; never xhigh or ultra.
@@ -100,7 +100,7 @@ assumption; sensitive routes also require the full Opus medium check after cross
    registered writer thread (or explorer thread when Sonnet writes) using this project's registry
    and worker rules (including **Keep the context small**). Open a thread only under the existing missing/model-change/independence/rotation rules, never just for
    this trial. Existing writer context stays; neither sees the other's current output until both finish.
-2. In the same message, call Sol (`gpt-6.1-sol`, medium) and
+2. In the same message, call Sol (`gpt-6.2-sol`, medium) and
    `Agent` with `model: sonnet`, `subagent_type: Explore` (`general-purpose` if commands are
    needed or Sonnet is the selected writer), so they run in parallel.
    Sonnet uses high effort with a prompt to think hard. Cap Sonnet at about 40 tool calls, then return

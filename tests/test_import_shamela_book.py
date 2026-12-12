@@ -79,7 +79,7 @@ root = pathlib.Path(__file__).parent
 with (root / "calls.jsonl").open("a") as f:
     f.write(json.dumps({"mode": mode, "args": args, "pid": os.getpid()}) + "\\n")
 if mode == "preflight":
-    print(json.dumps({"github_account": "fixture", "models": ["gpt-6-astra", "gpt-5.6-sol"]}))
+    print(json.dumps({"github_account": "fixture", "models": ["gpt-6.3-astra", "gpt-6.2-sol"]}))
 elif mode == "scrape":
     book, out = int(args[0]), pathlib.Path(args[1])
     out.mkdir(parents=True, exist_ok=True)
@@ -255,7 +255,7 @@ def test_interrupted_check_resumes_then_invalidates_stale_evidence(runner, job):
     models = [c for c in calls if c['mode'] == 'codex']
     assert len(models) == 5
     assert models[0]['pid'] != models[2]['pid']
-    assert 'gpt-6-astra' in models[0]['args'] and 'gpt-5.6-sol' in models[2]['args']
+    assert 'gpt-6.3-astra' in models[0]['args'] and 'gpt-6.2-sol' in models[2]['args']
     assert ['merge', 'validate', 'build'] == [c['args'][0] for c in calls if c['mode'] == 'dataset']
     assert git(dataset, 'status', '--porcelain') == ''
     assert (run / 'snapshot/data/002.json').is_file()
@@ -613,7 +613,7 @@ def test_real_preflight_checks_account_and_both_cli_answers(runner, tmp_path, mo
         with pytest.raises(ValueError): runner.preflight(cfg, tmp_path, tmp_path, ['codex'])
     else:
         proof = runner.preflight(cfg, tmp_path, tmp_path, ['codex'])
-        assert proof['models'] == calls == ['gpt-6-astra', 'gpt-5.6-sol']
+        assert proof['models'] == calls == ['gpt-6.3-astra', 'gpt-6.2-sol']
     if failure == 'account': assert calls == []
 
 

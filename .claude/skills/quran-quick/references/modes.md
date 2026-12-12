@@ -102,6 +102,6 @@ The **closing gate** restores the other-vendor rule and Claude verifying every f
 - Fable finder: `Agent` with `subagent_type: code-reviewer`, `model: fable`, `run_in_background: true`,
   report only, the review brief plus "think hard".
 - Sonnet reviewer, writer or gate: `Agent` with `model: sonnet` and "think hard" for high.
-- Sol: `mcp__codex-bridge__codex` / `codex-reply`, model `gpt-6.1-sol`, effort in
+- Sol: `mcp__codex-bridge__codex` / `codex-reply`, model `gpt-6.2-sol`, effort in
   `config.model_reasoning_effort`.
-- Astra (codex-only only): same bridge, model `gpt-6-astra` (never `gpt-6.1-astra`), effort medium.
+- Astra (codex-only only): same bridge, model `gpt-6.3-astra`, effort medium.

@@ -44,22 +44,40 @@ class _MutashabihatScreenState extends State<MutashabihatScreen> {
               : number == null
               ? surahsNamed(query)
               : [if (number >= 1 && number <= surahNames.length) number];
+          final landscape =
+              MediaQuery.orientationOf(context) == Orientation.landscape;
           return AlertDialog(
-            title: const Text('سور مختارة'),
-            contentPadding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+            title: landscape ? null : const Text('سور مختارة'),
+            semanticLabel: landscape ? 'سور مختارة' : null,
+            insetPadding: landscape
+                ? const EdgeInsets.symmetric(horizontal: 40)
+                : null,
+            contentPadding: EdgeInsets.fromLTRB(24, landscape ? 0 : 12, 24, 0),
+            actionsPadding: landscape
+                ? const EdgeInsets.symmetric(horizontal: 16)
+                : null,
             content: SizedBox(
               width: 350,
               height: 400,
-              child: Column(
+              child: Flex(
+                direction: landscape ? Axis.horizontal : Axis.vertical,
+                crossAxisAlignment: landscape
+                    ? CrossAxisAlignment.start
+                    : CrossAxisAlignment.center,
                 children: [
-                  TextField(
-                    key: const ValueKey('mutashabihat-surah-search'),
-                    decoration: const InputDecoration(
-                      labelText: 'ابحث عن سورة',
+                  Flexible(
+                    flex: landscape ? 2 : 0,
+                    child: TextField(
+                      key: const ValueKey('mutashabihat-surah-search'),
+                      decoration: const InputDecoration(
+                        labelText: 'ابحث عن سورة',
+                      ),
+                      onChanged: (value) => update(() => query = value.trim()),
                     ),
-                    onChanged: (value) => update(() => query = value.trim()),
                   ),
+                  if (landscape) const SizedBox(width: 12),
                   Expanded(
+                    flex: landscape ? 3 : 1,
                     child: visible.isEmpty
                         ? const Center(child: Text('لا توجد سور مطابقة'))
                         : ListView.builder(

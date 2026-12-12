@@ -510,6 +510,39 @@ void main() {
   });
 
   testWidgets(
+    'surah picker can select and confirm above a landscape keyboard',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(640, 320);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetViewInsets);
+      await showSurahPicker(t);
+      await t.enterText(surahSearch, '٢٧');
+      for (final keyboardHeight in [160.0, 208.0]) {
+        t.view.viewInsets = FakeViewPadding(bottom: keyboardHeight);
+        await t.pumpAndSettle();
+
+        expect(t.takeException(), isNull);
+        expect(surahSearch.hitTestable(), findsOneWidget);
+        expect(surahRow(27).hitTestable(), findsOneWidget);
+        expect(find.text('إلغاء').hitTestable(), findsOneWidget);
+        expect(find.text('تم').hitTestable(), findsOneWidget);
+      }
+      await t.tap(surahRow(27));
+      await t.pumpAndSettle();
+      expect(t.widget<CheckboxListTile>(surahRow(27)).value, isTrue);
+      await t.tap(find.text('تم'));
+      t.view.resetViewInsets();
+      await t.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('mutashabihat-ayah-27:70')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
     'only sourced R183 cells get monochrome highlight; every lookup resets',
     (t) async {
       repo = (await t.runAsync(open))!;
@@ -542,6 +575,13 @@ void main() {
       expect(spans.where((span) => span.style != null).length, 1);
       expect(spans[6].style!.decoration, TextDecoration.underline);
       expect(spans[6].text!.trim(), repo.texts.cells['2:134']!['7']);
+      await openSurahPicker(t);
+      await t.tap(surahRow(1));
+      await t.pumpAndSettle();
+      expect(t.widget<CheckboxListTile>(surahRow(1)).value, isTrue);
+      await t.tap(find.text('تم'));
+      await t.pumpAndSettle();
+      expect(t.widget<ChoiceChip>(chosenSurahs).selected, isTrue);
       await t.tap(find.text('القرآن كله'));
       await t.pumpAndSettle();
       await show('12:11:10');
@@ -563,6 +603,8 @@ void main() {
         ),
         isTrue,
       );
+      await openSurahPicker(t);
+      expect(t.widget<CheckboxListTile>(surahRow(1)).value, isFalse);
     },
   );
 }

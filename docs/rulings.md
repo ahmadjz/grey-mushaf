@@ -862,4 +862,4 @@ reminders are later parts.
 ## R211 (2026-12-12, owner): suggestions and bugs through Telegram
 
 211. **The app invites suggestions and bug reports** through the channel's direct messages,
-     `https://t.me/thabit_mushaf?direct`, on Android and web. Placement: pending owner answer.
+     `https://t.me/thabit_mushaf?direct`, on Android and web. It sits in Settings, next to the version number.

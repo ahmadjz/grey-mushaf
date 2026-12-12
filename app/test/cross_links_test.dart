@@ -85,6 +85,45 @@ void main() {
     }
   }
 
+  for (final web in [false, true]) {
+    testWidgets('Settings feedback opens Telegram externally web=$web', (
+      tester,
+    ) async {
+      final opened = <(Uri, LaunchMode)>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Reader(
+            pages: pages,
+            store: MemoryRevealStore(),
+            web: web,
+            websiteLauncher: (uri, mode) async {
+              opened.add((uri, mode));
+              return true;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await openMenuItem(tester, 'الإعدادات');
+      final feedback = find.text('اقتراحات وملاحظات');
+      expect(feedback, findsOneWidget);
+      await tester.ensureVisible(feedback);
+      expect(
+        tester.getTopLeft(feedback).dy,
+        greaterThan(
+          tester.getBottomLeft(find.byKey(const ValueKey('app-version'))).dy,
+        ),
+      );
+      await tester.tap(feedback);
+      expect(opened, [
+        (
+          Uri.parse('https://t.me/thabit_mushaf?direct'),
+          LaunchMode.externalApplication,
+        ),
+      ]);
+    });
+  }
+
   SyncEngine engine() => SyncEngine(
     FakeLocal(),
     PocketBaseApi('http://pb', client: MockClient(FakeServer().handle)),

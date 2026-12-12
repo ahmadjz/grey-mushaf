@@ -1021,6 +1021,20 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _openFeedback() async {
+    var opened = false;
+    try {
+      opened = await (widget.websiteLauncher ?? defaultWebsiteLauncher)(
+        Uri.parse('https://t.me/thabit_mushaf?direct'),
+        LaunchMode.externalApplication,
+      );
+    } catch (_) {}
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('تعذر فتح الرابط')));
+    }
+  }
+
   bool _confirmingClear = false;
   bool _clearing = false;
   int _markEpoch = 0;
@@ -1334,6 +1348,10 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                                 ),
                               ],
                             ),
+                          ),
+                          ListTile(
+                            title: const Text('اقتراحات وملاحظات'),
+                            onTap: () => unawaited(_openFeedback()),
                           ),
                         ],
                       ),

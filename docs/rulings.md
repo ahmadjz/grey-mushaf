@@ -883,7 +883,7 @@ reminders are later parts.
      that browser and the mushaf stays open; only the same account can sign in there again.
      Claude's defaults: the web still does not keep the mushaf files between visits (R86 stands); the
      old web session endpoints stay for one release so open older pages keep working; the APK download
-     link stays in the web ⋮ menu (R192) now that the sign-in screen is no longer the landing page.
+     link stays where it is in the web Settings (R197) now that the sign-in screen is no longer the landing page.
 
 ## R215–R216 (2026-12-12, owner): Shamela book imports
 

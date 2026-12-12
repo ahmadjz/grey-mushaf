@@ -25,4 +25,14 @@ class MemoryRevealStore implements RevealStore {
     wordMarks[action.key] = marks(action.key)
         .withMark(action.kind, action.mark);
   }
+
+  @override
+  Future<void> clearMarks(Set<String>? keys) async {
+    for (final key in states.keys.toList()) {
+      if (keys == null || keys.contains(key)) {
+        states[key] = (black: false, count: states[key]!.count);
+      }
+    }
+    wordMarks.removeWhere((key, _) => keys == null || keys.contains(key));
+  }
 }

@@ -1,0 +1,142 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:greymushaf/reveal_store.dart';
+import 'package:greymushaf/sync_local.dart';
+import 'package:greymushaf/word_marks.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+void main() => clearMarksStoreProof();
+
+void clearMarksStoreProof({bool native = false}) {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory dir;
+  late SqliteRevealStore store;
+  late Database db;
+  void proof(String name, Future<void> Function() body) {
+    if (native) {
+      testWidgets(name, (t) async => t.runAsync(body));
+    } else {
+      test(name, body);
+    }
+  }
+
+  setUp(() async {
+    if (!native) {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+    }
+    dir = await Directory.systemTemp.createTemp('clear-marks-');
+    store = await SqliteRevealStore.open(databasePath: '${dir.path}/proof.db');
+    db = await openDatabase('${dir.path}/proof.db');
+  });
+  tearDown(() async {
+    await store.close();
+    await dir.delete(recursive: true);
+  });
+
+  proof(
+    'scoped and whole clear append removals, preserve counts and history',
+    () async {
+      final keys = [for (var i = 1; i <= 8; i++) wordKey('1:1:$i')];
+      for (var i = 0; i < keys.length; i++) {
+        if (i & 1 != 0) await store.save(WordAction(keys[i], true));
+        if (i & 2 != 0) {
+          await store.saveMark(
+            MarkAction(keys[i], MarkKind.line, (
+              style: MarkStyle.doubleLine,
+              color: MarkColor.red,
+            )),
+          );
+        }
+        if (i & 4 != 0) {
+          await store.saveMark(
+            MarkAction(keys[i], MarkKind.shape, (
+              style: MarkStyle.circle,
+              color: MarkColor.blue,
+            )),
+          );
+        }
+      }
+      final history = await db.query('reveal_events');
+      final untouched = {
+        for (final t in ['bookmarks', 'plans', 'day_logs'])
+          t: await db.query(t),
+      };
+      var notices = 0;
+      final sub = store.localChanges.listen((_) => notices++);
+      await store.clearMarks(keys.take(4).toSet());
+      await Future<void>.delayed(Duration.zero);
+      expect(notices, 1);
+      for (var i = 0; i < 4; i++) {
+        expect(store.state(keys[i]), (black: false, count: i & 1));
+        expect(store.marks(keys[i]), noMarks);
+      }
+      expect(store.marks(keys.last).shape, isNotNull);
+      await store.clearMarks(null);
+      for (var i = 0; i < keys.length; i++) {
+        expect(store.state(keys[i]), (black: false, count: i & 1));
+        expect(store.marks(keys[i]), noMarks);
+      }
+      expect(await db.query('reveal_events'), history);
+      for (final entry in untouched.entries) {
+        expect(await db.query(entry.key), entry.value);
+      }
+      final words = await store.pendingUploads(SyncKind.word);
+      expect(words.where((r) => r.fields['black'] == false), hasLength(4));
+      final marks = await store.pendingUploads(SyncKind.mark);
+      expect(marks.where((r) => r.fields['style'] == ''), hasLength(8));
+      await sub.cancel();
+      await store.close();
+      store = await SqliteRevealStore.open(
+        databasePath: '${dir.path}/proof.db',
+      );
+      expect(store.state(keys.last), (black: false, count: 1));
+      expect(store.marks(keys.last), noMarks);
+    },
+  );
+
+  proof(
+    'failure halfway rolls back actions, projections and notification',
+    () async {
+      final key = wordKey('1:1:1');
+      await store.save(WordAction(key, true));
+      await store.saveMark(
+        MarkAction(key, MarkKind.line, (
+          style: MarkStyle.singleLine,
+          color: MarkColor.red,
+        )),
+      );
+      final before = {
+        for (final t in [
+          'word_actions',
+          'word_action_times',
+          'word_state',
+          'mark_actions',
+          'word_marks',
+        ])
+          t: await db.query(t),
+      };
+      await db.execute(
+        "CREATE TRIGGER reject_clear BEFORE INSERT ON mark_actions WHEN NEW.style IS NULL BEGIN SELECT RAISE(ABORT, 'injected'); END",
+      );
+      var notices = 0;
+      final sub = store.localChanges.listen((_) => notices++);
+      await expectLater(
+        store.clearMarks(null),
+        throwsA(isA<DatabaseException>()),
+      );
+      for (final entry in before.entries) {
+        expect(await db.query(entry.key), entry.value);
+      }
+      expect(store.state(key), (black: true, count: 1));
+      expect(store.marks(key).line, isNotNull);
+      await Future<void>.delayed(Duration.zero);
+      expect(notices, 0);
+      await db.execute('DROP TRIGGER reject_clear');
+      await store.clearMarks(null);
+      expect(store.state(key), (black: false, count: 1));
+      await sub.cancel();
+    },
+  );
+}

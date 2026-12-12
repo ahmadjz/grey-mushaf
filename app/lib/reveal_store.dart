@@ -34,6 +34,9 @@ abstract class RevealStore {
   Future<void> save(WordAction action);
   WordMarks marks(String key);
   Future<void> saveMark(MarkAction action);
+
+  /// Null clears all locally held ink; a set limits the clear to those words.
+  Future<void> clearMarks(Set<String>? keys);
 }
 
 const _styles = "'singleLine','doubleLine','rectangle','circle'";
@@ -769,6 +772,71 @@ class SqliteRevealStore
     if (committed == null) return;
     _states[action.key] = committed;
     _localChanges.add(null);
+  }
+
+  @override
+  Future<void> clearMarks(Set<String>? keys) async {
+    final states = <String, WordState>{};
+    final marks = <String, WordMarks>{};
+    await _db.transaction((txn) async {
+      final revealed = await txn.query('word_state', where: 'is_black = 1');
+      for (final row in revealed) {
+        final key = row['word_key'] as String;
+        if (keys != null && !keys.contains(key)) continue;
+        final action = WordAction(key, false);
+        // Clear everything held locally, including newer remote timestamps.
+        final at = _after(
+          await _latest(
+            txn,
+            'SELECT MAX($_wordTime) AS latest FROM $_wordActionsTimed WHERE w.word_key = ?',
+            [key],
+          ),
+          action.createdAt,
+        );
+        await txn.insert('word_actions', {
+          'action_uuid': action.uuid,
+          'device_id': deviceId,
+          'word_key': key,
+          'target_black': 0,
+        });
+        await txn.insert('word_action_times', {
+          'action_uuid': action.uuid,
+          'created_at': at,
+        });
+        states[key] = await _settleWord(txn, key, exists: true);
+      }
+      final marked = await txn.query('word_marks', where: 'style IS NOT NULL');
+      for (final row in marked) {
+        final key = row['word_key'] as String;
+        if (keys != null && !keys.contains(key)) continue;
+        final kind = MarkKind.values.byName(row['kind'] as String);
+        final action = MarkAction(key, kind, null);
+        final at = _after(
+          await _latest(
+            txn,
+            'SELECT MAX(created_at) AS latest FROM mark_actions WHERE word_key = ? AND kind = ?',
+            [key, kind.name],
+          ),
+          action.createdAt,
+        );
+        await txn.insert('mark_actions', {
+          'action_uuid': action.uuid,
+          'device_id': deviceId,
+          'created_at': at,
+          'word_key': key,
+          'kind': kind.name,
+          'style': null,
+          'color': null,
+        });
+        await _settleMark(txn, key, kind);
+        marks[key] = await _readMarks(txn, key);
+      }
+    });
+    _states.addAll(states);
+    for (final entry in marks.entries) {
+      _applyMarks(entry.key, entry.value);
+    }
+    if (states.isNotEmpty || marks.isNotEmpty) _localChanges.add(null);
   }
 
   static Future<WordState?> _readWord(DatabaseExecutor txn, String key) async {

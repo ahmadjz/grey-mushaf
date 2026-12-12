@@ -25,4 +25,5 @@ Base: a7b6773. Dirty, not this run: .claude/settings.json, .claude/skills/quran-
 - 8 gate: Opus medium a7b6773..4403524 (feature commits 237dc3f, 287f8ba, e39196e, 4403524; unrelated 644eb3a, d2e7e1b, d857e2f, b41e92a, 21c3559 excluded). No uncommitted run work read besides this log. Closed. Gate note (LOW, not blocking): the asset route now reads each directory on the path per request; fine at this size.
 - VPS after gate: only web.pb.js deployed (hot reload, container untouched). Production with no cookies: page JSON + font 200 with private, no-store; traversal 404; shell 200; health 200; legacy session POST 401.
 - Not observed: Android device (no target; Android startup path unchanged in code).
-- Next action: push, then `scripts/release_vps.sh web` to publish the web bundle; check the live page opens on the mushaf signed out.
+- Pushed 3e3b9fe. Web published with `scripts/release_vps.sh web` (built at 75c7d0b, served main.dart.js cd3d18336bcf78db). Live: a fresh, isolated Chrome profile opens mushaf.ahmadjz.tech straight on al-Fatiha, signed out (docs/runs/shots/web-open-live-guest2-preview.jpg).
+- Next action: none. Done.

@@ -792,3 +792,17 @@ reminders are later parts.
      Claude's defaults: the Android ⋮ menu gets «النسخة على المتصفح» (opens mushaf.ahmadjz.tech in the
      browser); the web ⋮ menu gets «تحميل تطبيق أندرويد» (opens `/app`), and the web sign-in screen shows
      the same link so a visitor without an account can still find the APK.
+
+## R193–R198 (2026-12-12, owner): clear marks and a shorter ⋮ menu
+
+193. **Clearing marks removes everything the word's "Clear all" removes:** revealed words go back to
+     grey and lines and shapes go away. Bookmarks, reveal counts and the wird stay as they are.
+194. **Clear this page** is a ⋮ menu item, «مسح تعليمات الصفحة ٢١٦», with a Cancel / Clear
+     confirmation. **Clear the whole Quran** is a Settings row, «مسح تعليمات القرآن كله», with the
+     same kind of confirmation.
+195. **In landscape** the menu item clears both shown pages and names them: «مسح تعليمات الصفحتين ٢١٥ و٢١٦».
+196. **No undo.** The confirmation is the safety net.
+197. **Shorter ⋮ menu.** Search moves out of the menu to an icon in the top bar next to the bookmark
+     icon. The dark mode switch moves into Settings. «النسخة على المتصفح» (web: «تحميل تطبيق أندرويد»)
+     and «شروحات» move to the end of Settings.
+198. **Settings shows the app version** at the end of the page.

@@ -813,6 +813,10 @@ reminders are later parts.
      also offers a version anyone can use without QUL: standard word ids, the ayah text from Tanzil
      with the similar and differing words marked, and a CSV. New books go into both automatically.
 200. **The dataset repo must be clear for anyone to use**, not only for developers who know QUL.
-199. **A clear covers what had reached the server when it was pressed.** Marks made on a device that
-     was offline at that moment and sync afterwards still show. (Search icon sits next to the bookmark
-     icon, confirmed.)
+199. **A clear removes what the device holds when it is pressed** (all of the account's marks when it
+     is online and synced). Marks made on another device that was offline at that moment come back
+     when that device syncs. A word the clear removed and that another device had changed earlier stays
+     cleared (R77, newest change wins). (Search icon sits next to the bookmark icon, confirmed.)
+     *(Wording corrected 2026-12-12: first written as "what had reached the server".)*
+     Claude's defaults: a bulk clear also clears the stored reveal of a first/last word shown by R136
+     (it stays black while that setting is on); the version in Settings comes from the build, on web too.

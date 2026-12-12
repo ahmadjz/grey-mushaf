@@ -845,3 +845,16 @@ reminders are later parts.
      صفحات الكلمات المعلّمة, الورد, انتقال سريع and الإعدادات (no page-only items).
      Claude's default: a Settings change made from the list redraws the list at once.
 207. **Built right after clear-marks** (R193–R198, R201), as its own job.
+
+## R208–R210 (2026-12-12, owner): APK on Telegram
+
+208. **A public Telegram channel carries every APK release,** alongside the website download (which
+     is slow from the owner's side). Anyone can find and join it. This extends R16/R188 the same way
+     the public `/app` download already does.
+209. **Posting is automatic.** Each release, after the website publish succeeds, a bot posts the same
+     signed APK with its version and Arabic notes to the channel; no manual step.
+210. **The `/app` download page links to the channel** («تحميل من تيليجرام» or similar), next to the
+     existing download button.
+     Claude's defaults: the in-app updater still opens `/app`; a Telegram failure leaves the website
+     release valid and can be retried without rebuilding; the bot token stays in a locked file on the
+     VPS, never in the repo.

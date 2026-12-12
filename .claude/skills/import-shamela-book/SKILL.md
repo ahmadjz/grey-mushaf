@@ -3,7 +3,7 @@ name: import-shamela-book
 description: Import a Shamela book end to end into the mutashabihat dataset when asked to "import a Shamela book", given a shamela.ws book link, or given a Shamela book id. Scrape, batch extract and independently check, consolidate, validate, build, review, and publish the release.
 ---
 
-Read `/home/ahmadjz/Documents/Quran/docs/rulings.md` R172–R187, R202–R204, R212 and R215–R216 first.
+Read `/home/ahmadjz/Documents/Quran/docs/rulings.md` R172–R187, R202–R204, R212, R215–R216 and R223–R227 first.
 The dataset is `/home/ahmadjz/Documents/quran-mutashabihat`; never put raw book text
 in that public repo. This skill imports the requested book; a link alone does not
 authorize unrelated dataset changes. Use the existing quran-quick route/review mode
@@ -21,7 +21,11 @@ supplied by the caller; in codex-only no VPS mutation precedes the closing gate.
    Inspect `status.json`/`stdout.log` until completed; a launcher exit only proves launch.
    Inspect edition/front matter, first/last raw pages and each volume transition. Fill
    the reviewed profile: author start, editor-only ranges, volume page ranges and
-   printed pagination, discussion structure, first/last evidence ids per volume.
+   printed pagination, discussion structure, first/last evidence ids per volume. Record the edition's
+   quotation rights basis and evidence, plus author/editor boundaries, in
+   `explanation_edition`. Exclude uncertain attribution and all modern editorial text
+   from classical quotations. Where the requested excerpt lacks a redistribution
+   basis, keep the comparison and record a located explanation exclusion.
    The scraper reparses legacy raw caches offline, checks canonical book/page identity,
    retains unknown volumes as null and requires a disabled next control at the terminal
    page matching the first page's explicit last link. Network failure is never an end.

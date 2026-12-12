@@ -5,6 +5,25 @@ and apply them independently against book/pages.jsonl and raw/<page_id>.html and
 pinned word cells in snapshot/tools/tanzil.py (or context.words). Read the complete
 owned page range yourself, plus surrounding pages needed to finish discussions.
 
+For explanations-backfill, independently reconstruct the scope and candidate answers
+from the pinned source pages before comparing with the extractor. Check and correct
+each pinned citation, scrutinize every exclusion, and restore any defensible missed
+answer. A quotation can be valid for one projection yet too broad for another.
+Verify the exact source id, pages, every ayah, author-only text, the stated reason,
+and preservation of qualifications in both quote and summary. Never replace
+«ويحتمل» with a definitive claim. Exclude unsupported reasoning or editorial
+interpolations even when their text occurs on the cited page. Return the corrected
+results and "verdict": "checked". Include evidence_probe when requested. In this
+mode omit normal-entry coverage, review and recheck fields, and use only the
+explanation-specific output contract below.
+
+In both modes attach a separate "review" to every explanation inside results or
+explanation_evidence. It has four true flags "author_text", "reasoning", "qualifiers",
+"summary" and "evidence" describing the verified page, the author's attribution,
+the reason and potential qualifiers. False flags or uncertain evidence require
+correction or removal with a specific located reason, never approval. For normal
+imports keep the public entry explanation list synchronized with the verified evidence.
+
 Check every comparison, member, range, named difference, citation, edition, source
 link and status, including complete corroborating entries. Under R215, every
 surviving checked group is verified and goes live without owner review. Remove

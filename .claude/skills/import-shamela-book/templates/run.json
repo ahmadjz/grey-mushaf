@@ -12,6 +12,12 @@
   "check_effort": "medium",
   "expected_base": "v8",
   "github_account": "ahmadjz",
+  "explanation_edition": {
+    "allow_author_quotes": false,
+    "rights_basis": "REPLACE: basis for redistributing selected original-author text only",
+    "edition_evidence": "REPLACE: edition identifier and front-matter rights/edition locators",
+    "author_boundaries": "REPLACE: how to distinguish author's text and all editorial material"
+  },
   "profile": {
     "author_start": null,
     "editor_ranges": [],

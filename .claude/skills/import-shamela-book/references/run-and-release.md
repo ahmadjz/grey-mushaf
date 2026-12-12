@@ -289,3 +289,31 @@ and hash each against local exports; do not call publication complete before thi
 Save release id, tag SHA, live check results and asset hashes under the durable run.
 Record publication/release stages in the manifest only after proofs pass, binding
 them to the reviewed SHA and existing artifact hashes. No tokens in logs or commits.
+
+## Explanation backfill
+
+Set mode to `explanations-backfill` and pin a clean dataset commit containing the
+new tooling and original authoring rows. Set `backfill_base` to the release tag to
+check that its authoring tree is identical. Record `explanation_edition` with
+`allow_author_quotes`, `rights_basis`, `edition_evidence` and `author_boundaries` per edition. Populate the
+new run's `book/raw/` from the local cache before scrape. Reparse and verify terminal
+evidence. Set `pilot_page` to a page in a batch owning pinned citations and run the
+normal launcher with `--stop-after pilot`. The two independent processes must
+produce at least one checked explanation for the pilot to complete.
+
+Ownership is by the citation's earliest Shamela page. Check continuation pages
+even across the batch boundary. Each exact (entry ID, citation ID) appears once
+with checked explanations or a specific located exclusion. One discussion can
+supply independently scoped evidence to several entry/citation pairs.
+`backfill.json` contains only checked public additions after full reconciliation.
+A completed book stage builds from the immutable baseline and asserts every other
+entry field is identical. Consult the edition profile and retained checker reviews
+when assessing inline editorial inserts and the faithfulness of Arabic summaries.
+
+To assemble the release locally after all books complete, put an assembly config in
+a separate ignored run directory. It contains `dataset_repo`, the full
+`expected_base` SHA, `version` and `backfill_runs` (Shamela book IDs mapped to absolute
+completed run directories). Run `python3 scripts/run_import.py CONFIG --assemble-backfills`
+using the skill's script path. It verifies run identity and checked overlay hashes,
+applies all books to the common data snapshot, validates and builds the single release
+candidate. Use a new assembly directory when any pinned input changes.

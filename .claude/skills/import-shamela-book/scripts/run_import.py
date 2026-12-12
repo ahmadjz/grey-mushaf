@@ -143,6 +143,196 @@ SHAMELA_LOCATOR = re.compile(
     re.IGNORECASE)
 
 
+BACKFILL_CITATION = re.compile(SHAMELA_CITATION + r'(?:\s*\(answer through page\s+(\d+)\))?', re.I)
+EXPLANATION_CHECKS = ('author_text', 'reasoning', 'qualifiers', 'summary')
+
+
+def backfill_catalog(entries, book, last_page, *, verified=True):
+    catalog = []
+    for entry in entries:
+        for source in entry['sources']:
+            spans = sorted({(int(start), int(through or end or start))
+                            for bid, start, end, through in BACKFILL_CITATION.findall(source['locator'])
+                            if int(bid) == book})
+            if not spans:
+                continue
+            if (source['type'] != 'book' or any(not 1 <= a <= b <= last_page for a, b in spans)
+                    or (verified and entry['status'] != 'verified')):
+                raise ValueError(f'Unusable backfill citation: {entry["id"]} / {source["id"]}')
+            catalog.append({'entry_id': entry['id'], 'source_id': source['id'],
+                            'ayahs': [m['ayah'] for m in entry['members'] if source['id'] in m['source_ids']],
+                            'owner': spans[0][0], 'spans': spans, 'locator': source['locator']})
+    if not catalog or any(not c['ayahs'] for c in catalog):
+        raise ValueError('Backfill requires book citations with pinned member support')
+    return sorted(catalog, key=lambda row: (row['owner'], row['entry_id'], row['source_id']))
+
+
+def citation_key(row):
+    return row['entry_id'], row['source_id']
+
+
+def require_edition(cfg):
+    evidence = cfg.get('explanation_edition')
+    fields = ('rights_basis', 'edition_evidence', 'author_boundaries')
+    if (not isinstance(evidence, dict) or set(evidence) != set(fields) | {'allow_author_quotes'}
+            or type(evidence['allow_author_quotes']) is not bool
+            or any(not isinstance(evidence[key], str) or not evidence[key].strip() for key in fields)):
+        raise ValueError('Record the edition, quotation rights basis and author/editor boundaries before extraction')
+    return evidence['allow_author_quotes']
+
+
+def author_excerpt(page, profile):
+    n = page['page_id']
+    if n < profile['author_start'] or any(a <= n <= b for a, b in profile['editor_ranges']):
+        return ''
+    # Shamela separates main text from marked footnotes with a horizontal rule.
+    return re.split(r'(?:^|\n)\s*[_ـ=━-]{3,}\s*(?:\n|$)', page['text'], maxsplit=1)[0]
+
+
+def verify_explanation(explanation, citation, pages, profile, checked):
+    allowed = {'ayahs', 'quote', 'summary', 'pages'}
+    if checked:
+        allowed.add('review')
+    if not isinstance(explanation, dict) or set(explanation) != allowed:
+        raise ValueError('Explanation requires ayahs, quote, summary, pages and its independent review when checked')
+    scope, span = explanation['ayahs'], explanation['pages']
+    if (not isinstance(scope, list) or not scope or not all(isinstance(a, str) for a in scope)
+            or len(set(scope)) != len(scope) or not set(scope) <= set(citation['ayahs'])):
+        raise ValueError('Explanation scope must match the exact pinned citation')
+    if (not isinstance(span, list) or len(span) != 2 or not all(type(p) is int for p in span)
+            or not any(a <= span[0] <= span[1] <= b for a, b in citation['spans'])):
+        raise ValueError('Explanation pages must lie in a pinned citation span')
+    for field in ('quote', 'summary'):
+        if not isinstance(explanation[field], str) or not explanation[field].strip():
+            raise ValueError(f'Explanation requires nonblank {field}')
+    excerpts = [author_excerpt(pages[p], profile) for p in range(span[0], span[1] + 1)]
+    if not all(excerpts) or ' '.join(explanation['quote'].split()) not in ' '.join(' '.join(excerpts).split()):
+        raise ValueError(f'Quote does not occur verbatim in the cited author text: {citation_key(citation)}')
+    if checked:
+        review = explanation['review']
+        if (not isinstance(review, dict) or set(review) != set(EXPLANATION_CHECKS) | {'evidence'}
+                or any(review[key] is not True for key in EXPLANATION_CHECKS)
+                or not isinstance(review['evidence'], str) or not review['evidence'].strip()):
+            raise ValueError('Every accepted explanation needs independent author, reasoning, qualifier and summary evidence')
+    return {'source_id': citation['source_id'], 'ayahs': sorted(scope, key=lambda a: tuple(map(int, a.split(':')))),
+            'quote': explanation['quote'], 'summary': explanation['summary']}
+
+
+def validate_backfill(value, catalog, pages, profile, *, checked):
+    fields = {'results', 'evidence_probe'} | ({'verdict'} if checked else set())
+    if (not isinstance(value, dict) or set(value) - fields or not isinstance(value.get('results'), list)
+            or (checked and value.get('verdict') != 'checked')):
+        raise ValueError('Backfill requires citation results and the independent checker verdict')
+    remaining = {citation_key(citation): citation for citation in catalog}
+    overlay = []
+    for result in value['results']:
+        if (not isinstance(result, dict) or set(result) - {'entry_id', 'source_id', 'explanations', 'exclusion'}
+                or not all(isinstance(result.get(key), str) for key in ('entry_id', 'source_id'))
+                or not isinstance(result.get('explanations'), list)):
+            raise ValueError('Invalid backfill citation result')
+        key = citation_key(result)
+        citation = remaining.pop(key, None)
+        if citation is None:
+            raise ValueError(f'Unknown, duplicate or out-of-batch citation result: {key}')
+        if result['explanations']:
+            if 'exclusion' in result:
+                raise ValueError('A citation with explanations cannot carry an exclusion')
+            items = [verify_explanation(e, citation, pages, profile, checked) for e in result['explanations']]
+            if len({encoded(item) for item in items}) != len(items):
+                raise ValueError(f'Duplicate explanation: {key}')
+            overlay.extend((result['entry_id'], item) for item in items)
+        else:
+            exclusion = result.get('exclusion')
+            if (not isinstance(exclusion, dict) or set(exclusion) != {'page', 'reason'}
+                    or type(exclusion['page']) is not int
+                    or not any(a <= exclusion['page'] <= b for a, b in citation['spans'])
+                    or not isinstance(exclusion['reason'], str) or not exclusion['reason'].strip()):
+                raise ValueError(f'Missing located exclusion for citation: {key}')
+    if remaining:
+        raise ValueError(f'Missing checked citation results: {len(remaining)}; first {next(iter(remaining))}')
+    return overlay
+
+
+def apply_backfill(entries, overlay):
+    result = copy.deepcopy(entries)
+    by_id = {entry['id']: entry for entry in result}
+    for ident, explanation in overlay:
+        if ident not in by_id:
+            raise ValueError(f'Backfill entry is outside the baseline: {ident}')
+        existing = by_id[ident].setdefault('explanations', [])
+        if explanation not in existing:
+            existing.append(explanation)
+    for entry in result:
+        if 'explanations' in entry:
+            entry['explanations'].sort(key=lambda e: (e['source_id'], e['ayahs'], e['quote'], e['summary']))
+    return result
+
+
+def stage_backfill(directory, snapshot, overlay):
+    output = directory / 'data'
+    output.mkdir(exist_ok=True)
+    for path in sorted((snapshot / 'data').glob('*.json')):
+        baseline = load(path)
+        ids = {e['id'] for e in baseline}
+        entries = apply_backfill(baseline, [(ident, e) for ident, e in overlay if ident in ids])
+        if entries == baseline:
+            shutil.copyfile(path, output / path.name)
+        else:
+            save(output / path.name, entries, sort_keys=False)
+    return output
+
+
+def read_backfill_overlays(runs, base, version):
+    overlay = []
+    for book, directory in sorted(runs.items()):
+        manifest = load(directory / 'manifest.json')
+        if (manifest.get('dataset_base_sha') != base or manifest.get('book_id') != book
+                or manifest.get('config', {}).get('version') != version
+                or manifest.get('config', {}).get('mode') != 'explanations-backfill'
+                or 'build' not in manifest.get('completed_stages', [])):
+            raise ValueError(f'Book {book} is not a complete backfill for the pinned release')
+        raw = (directory / 'backfill.json').read_bytes()
+        if digest(raw) != manifest.get('backfill_sha256'):
+            raise ValueError(f'Book {book} checked backfill bytes changed')
+        overlay.extend(json.loads(raw))
+    return overlay
+
+
+def assemble_backfills(config_path, project=PROJECT):
+    cfg = load(config_path)
+    repo = Path(cfg['dataset_repo']).expanduser().resolve()
+    base = git(repo, 'rev-parse', 'HEAD')
+    if cfg['expected_base'] != base or git(repo, 'status', '--porcelain'):
+        raise ValueError('Assembly requires the clean pinned dataset SHA')
+    output = config_path.resolve().parent
+    ignored = project / 'assets-src' / 'books'
+    runs = {book_id(key): Path(value).resolve() for key, value in cfg['backfill_runs'].items()}
+    if not runs or not all(path.is_relative_to(ignored) for path in [output, *runs.values()]):
+        raise ValueError('Assembly and book runs must be under ignored assets-src/books')
+    with (output / '.assembly.lock').open('w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        overlay = read_backfill_overlays(runs, base, cfg['version'])
+        baseline_ids = {row['id'] for file in (repo / 'data').glob('*.json') for row in load(file)}
+        if not overlay or any(ident not in baseline_ids for ident, _ in overlay):
+            raise ValueError('Assembly requires checked additions targeting the pinned dataset')
+        staging = stage_backfill(output, repo, overlay)
+        dataset = [sys.executable, str(repo / 'tools/dataset.py')]
+        for stage, extra in (
+            ('validate', []),
+            ('build', ['--version', str(cfg['version']), '--output', str(output / 'dist'),
+                       '--export-output', str(output / 'export')]),
+        ):
+            if git(repo, 'rev-parse', 'HEAD') != base or git(repo, 'status', '--porcelain'):
+                raise ValueError('Dataset changed during assembly')
+            execute([*dataset, stage, '--data', str(staging), *extra], repo, output / f'{stage}.log')
+        save(output / 'assembly.json', {
+            'dataset_base_sha': base, 'version': cfg['version'], 'books': sorted(runs),
+            'checked_explanations': len(overlay),
+            'artifacts': {name: hashes(output / name) for name in ('data', 'dist', 'export')},
+        })
+    return output
+
+
 def deduplicate_locator(locator):
     seen = set()
 
@@ -254,14 +444,42 @@ def validate_profile(profile, pages):
         raise ValueError('Profile volumes do not cover the complete book')
 
 
-def validate_output(path, owned, cfg, snapshot, log, *, book=None):
+def validate_import_explanations(value, cfg, pages, *, checked):
+    prepared = {}
+    for entry in value['entries']:
+        for explanation in entry.get('explanations', []):
+            prepared.setdefault((entry['id'], explanation['source_id']), []).append(explanation)
+    evidence = value.get('explanation_evidence', [])
+    if not prepared and not evidence:
+        return
+    if not require_edition(cfg):
+        raise ValueError('This edition has no recorded basis for publishing author quotations')
+    # A normal import uses the same page and independent-review rules as a backfill.
+    catalog = backfill_catalog(value['entries'], book_id(cfg['input']), len(pages), verified=checked)
+    catalog = [c for c in catalog if citation_key(c) in prepared]
+    result = {'results': evidence}
+    if checked:
+        result['verdict'] = value['verdict']
+    verified = validate_backfill(result, catalog, pages, cfg['profile'], checked=checked)
+    public = [(ident, e) for (ident, _), items in prepared.items() for e in items]
+    if sorted(map(encoded, verified)) != sorted(map(encoded, public)):
+        raise ValueError('Public explanations must exactly match their located evidence')
+
+
+def validate_output(path, owned, cfg, snapshot, log, *, book=None, backfill=None, pages=None):
     value = load(path)
-    validate_fragment(value, owned, cfg['slug'], cfg['ref'], checked=path.name == 'checked.json')
+    checked = path.name == 'checked.json'
+    if backfill is None:
+        validate_fragment(value, owned, cfg['slug'], cfg['ref'], checked=checked)
+        if pages is not None:
+            validate_import_explanations(value, cfg, pages, checked=checked)
+    else:
+        validate_backfill(value, backfill, pages, cfg['profile'], checked=checked)
     # Use the pinned real validator/corpus. Relationship merging belongs to consolidation.
     code = ('import json,sys; sys.path.insert(0,sys.argv[1]); import dataset; '
             'v=json.load(open(sys.argv[2])); '
             'corpus=dataset.tanzil.load(); cells=dataset.validation_cells(corpus,sys.argv[3] or None); '
-            'dataset._validate_entries(v["entries"],cells,relationships=False); '
+            'dataset._validate_entries(v.get("entries",[]),cells,relationships=False); '
             'probe=json.loads(sys.argv[4]); '
             'print(json.dumps([dict(c,text=list(corpus.cells[c["ayah"]][c["word"]])) '
             'for c in probe.get("cells",[])]))')
@@ -518,6 +736,17 @@ def pipeline(cfg, project, directory, stop_after):
     if 'config' in manifest and manifest['config'].get('recheck_from') != cfg.get('recheck_from'):
         raise ValueError('Recheck source changed; use a different run')
     recheck = 'recheck_from' in cfg
+    backfill = cfg.get('mode') == 'explanations-backfill'
+    if cfg.get('mode', 'import') not in ('import', 'explanations-backfill') or (backfill and recheck):
+        raise ValueError('Invalid import mode or recheck/backfill combination')
+    if backfill or 'explanation_edition' in cfg:
+        allowed = require_edition(cfg)
+        if backfill and not allowed:
+            raise ValueError('This edition has no recorded basis for publishing author quotations')
+    if backfill and cfg.get('backfill_base'):
+        original = git(repo, 'rev-parse', cfg['backfill_base'] + ':data')
+        if original != git(repo, 'rev-parse', base + ':data'):
+            raise ValueError('Dataset authoring rows differ from the requested backfill base')
     manifest['book_id'] = pinned_book
     manifest['completed_stages'] = []
     manifest['config'] = cfg
@@ -595,6 +824,24 @@ def pipeline(cfg, project, directory, stop_after):
     if stop_after == 'scrape':
         return directory
     validate_profile(cfg.get('profile'), pages)
+    pages_by_id = {page['page_id']: page for page in pages}
+    catalog_by_batch = {}
+    if backfill:
+        baseline = [entry for path in sorted((snapshot / 'data').glob('*.json')) for entry in load(path)]
+        catalog = backfill_catalog(baseline, book, len(pages))
+        for citation in catalog:
+            start = ((citation['owner'] - 1) // size) * size + 1
+            catalog_by_batch.setdefault(start, []).append(citation)
+        save(directory / 'citation-catalog.json', catalog)
+    starts = list(range(1, len(pages) + 1, size))
+    if stop_after == 'pilot' and backfill:
+        pilot = cfg.get('pilot_page', catalog[0]['owner'])
+        if type(pilot) is not int or not 1 <= pilot <= len(pages):
+            raise ValueError('Pilot page is outside the book')
+        start = ((pilot - 1) // size) * size + 1
+        if start not in catalog_by_batch:
+            raise ValueError('Explanation pilot must own at least one pinned citation')
+        starts = [start]
     if stop_after == 'pilot' and not cfg.get('evidence_probe'):
         raise ValueError('Pilot requires evidence_probe page ids and exact cell locations')
     probe = cfg.get('evidence_probe')
@@ -616,15 +863,18 @@ def pipeline(cfg, project, directory, stop_after):
         manifest['preflight'] = dict(evidence, fingerprint=preflight_fp)
         save(manifest_path, manifest)
     common = {'profile': cfg['profile'], 'evidence_probe': cfg.get('evidence_probe'), 'book': str(book_directory), 'book_id': book, 'snapshot': str(snapshot),
-              'slug': cfg['slug'], 'ref': cfg['ref'], 'words': cfg.get('words')}
+              'slug': cfg['slug'], 'ref': cfg['ref'], 'words': cfg.get('words'),
+              'mode': cfg.get('mode', 'import'), 'explanation_edition': cfg.get('explanation_edition')}
+
     dependencies = {'book': manifest['book_hashes'], 'snapshot': manifest['snapshot_hashes'],
                     'profile': cfg['profile'], 'runner': manifest['runner_sha256'], 'codex': command_identity(codex)}
     if cfg['words']:
         dependencies['words'] = manifest['words_sha256']
     if recheck:
         dependencies['recheck'] = manifest['recheck']
-    def validate_batch(output, owned, log, previous_checked):
-        validate_output(output, owned, cfg, snapshot, log, book=book_directory)
+    def validate_batch(output, owned, log, previous_checked, citations):
+        validate_output(output, owned, cfg, snapshot, log, book=book_directory,
+                        backfill=citations, pages=pages_by_id)
         intact()
         if recheck:
             verify_recheck_inputs(input_directory, manifest['recheck']['inputs'])
@@ -635,9 +885,10 @@ def pipeline(cfg, project, directory, stop_after):
             raise ValueError('Word evidence changed during model attempt')
     fragments = []
     active = {}
-    for start in range(1, len(pages) + 1, size):
+    for start in starts:
         end = min(start + size - 1, len(pages))
         number = str((start - 1) // size + 1)
+        citations = catalog_by_batch.get(start, []) if backfill else None
         folder = directory / 'batches' / number
         folder.mkdir(parents=True, exist_ok=True)
         state = manifest['batches'].setdefault(number, {})
@@ -651,6 +902,8 @@ def pipeline(cfg, project, directory, stop_after):
             effort = cfg.get(stage + '_effort', 'medium')
             context = dict(common, stage=stage, **{'from': start, 'to': end}, output=str(output),
                            extracted=str(extracted))
+            if backfill:
+                context['citations'] = citations
             if recheck:
                 context.update(previous_checked=str(previous_checked),
                                recheck_notes=[notes[str(p)] for p in range(start, end + 1) if str(p) in notes])
@@ -665,7 +918,7 @@ def pipeline(cfg, project, directory, stop_after):
                     and previous.get('output_sha256') == digest(output.read_bytes())
                     and prompt_path.is_file()
                     and previous.get('prompt_sha256') == digest(prompt_path.read_bytes())):
-                validate_batch(output, range(start, end + 1), folder / f'{stage}.log', previous_checked)
+                validate_batch(output, range(start, end + 1), folder / f'{stage}.log', previous_checked, citations)
                 continue
             state.pop(stage, None)
             if stage == 'extract':
@@ -678,7 +931,7 @@ def pipeline(cfg, project, directory, stop_after):
                        *(['--add-dir', str(Path(common['words']).parent)] if common['words'] else []), '-m', model, '-c', f'model_reasoning_effort={json.dumps(effort)}',
                        '-o', str(folder / f'{stage}.out'), '-']
             pid = attempt(number + '-' + stage, fingerprint, command, snapshot, folder / f'{stage}.log', prompt,
-                          validate=lambda log: validate_batch(output, range(start, end + 1), log, previous_checked),
+                          validate=lambda log: validate_batch(output, range(start, end + 1), log, previous_checked, citations),
                           output=output)
             intact()
             state[stage] = {'fingerprint': fingerprint, 'model': model, 'effort': effort, 'pid': pid,
@@ -687,6 +940,8 @@ def pipeline(cfg, project, directory, stop_after):
             save(manifest_path, manifest)
         fragments.append(folder / 'checked.json')
         if stop_after == 'pilot':
+            if backfill and not any(r['explanations'] for r in load(folder / 'checked.json')['results']):
+                raise ValueError('Explanation pilot produced no checked explanations; inspect citation outcomes')
             manifest['completed_stages'].append('pilot')
             save(manifest_path, manifest)
             return directory
@@ -696,7 +951,17 @@ def pipeline(cfg, project, directory, stop_after):
     if stop_after == 'batches':
         return directory
     intact()
-    staging, id_map = stage_authoring(directory, snapshot, fragments, cfg)
+    if backfill:
+        checked = {'verdict': 'checked', 'results': [r for f in fragments for r in load(f)['results']]}
+        overlay = validate_backfill(checked, catalog, pages_by_id, cfg['profile'], checked=True)
+        if not overlay:
+            raise ValueError('No checked explanations for the entire backfill book')
+        save(directory / 'backfill.json', overlay)
+        manifest['backfill_sha256'] = digest((directory / 'backfill.json').read_bytes())
+        staging = stage_backfill(directory, snapshot, overlay)
+        id_map = {}
+    else:
+        staging, id_map = stage_authoring(directory, snapshot, fragments, cfg)
     manifest['completed_stages'].append('combine')
     save(manifest_path, manifest)
     words = ['--words', common['words']] if common['words'] else []
@@ -710,7 +975,15 @@ def pipeline(cfg, project, directory, stop_after):
         fingerprint = digest(encoded({'command': command_identity(command), 'data': hashes(staging)}))
         attempt(stage, fingerprint, command, repo, directory / f'{stage}.log')
         if stage == 'merge':
-            annotate_merge_report(directory / 'merge-report.json', id_map)
+            if backfill:
+                for path in sorted((snapshot / 'data').glob('*.json')):
+                    before = load(path)
+                    after = [{k: v for k, v in e.items() if k != 'explanations'}
+                             for e in load(staging / path.name)]
+                    if after != [{k: v for k, v in e.items() if k != 'explanations'} for e in before]:
+                        raise ValueError(f'Backfill changed the pinned authoring baseline: {path.name}')
+            else:
+                annotate_merge_report(directory / 'merge-report.json', id_map)
         manifest['completed_stages'].append(stage)
         save(manifest_path, manifest)
     intact()
@@ -724,9 +997,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('config', type=Path)
     parser.add_argument('--stop-after', choices=['scrape', 'pilot', 'batches', 'build'], default='build')
+    parser.add_argument('--assemble-backfills', action='store_true')
     args = parser.parse_args()
     try:
-        directory = run(args.config, stop_after=args.stop_after)
+        if args.assemble_backfills:
+            directory = assemble_backfills(args.config)
+        else:
+            directory = run(args.config, stop_after=args.stop_after)
         print(f'Staged run: {directory}; review manifest.json and merge-report.json. Publication pending review gate.')
     except (ValueError, KeyError, TypeError, OSError, RuntimeError, subprocess.CalledProcessError) as error:
         parser.exit(1, f'Import stopped: {error}\n')

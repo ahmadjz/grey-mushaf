@@ -820,3 +820,85 @@ def test_model_cannot_modify_book_evidence_and_pass_attempt(runner, job):
     manifest = json.loads((project / 'assets-src/books/book/import/proof/manifest.json').read_text())
     assert 'extract' not in manifest['batches']['1']
     assert any(k.startswith('1-extract:') and v == 1 for k, v in manifest['attempts'].items())
+
+
+def explanation_case(runner):
+    first = entry('book-first')
+    second = entry('book-second')
+    first['sources'][0].update(id='milak-2a6656a64a0c', locator='p. 10; Shamela 42 pages 39–42')
+    second['sources'][0].update(id='milak', locator='p. 11; Shamela 42 page 39 (answer through page 42)')
+    for row in (first, second):
+        for member in row['members']:
+            member['source_ids'] = [row['sources'][0]['id']]
+            if 'diff_source_ids' in member:
+                member['diff_source_ids'] = member['source_ids']
+    second['members'][1]['ayah'] = '2:14'
+    catalog = runner.backfill_catalog([first, second], 42, 42)
+    pages = {n: {'page_id': n, 'text': 'none'} for n in range(1, 43)}
+    pages[41]['text'] = 'ويحتمل وجهًا\n\n__________\n\nشرح المحقق'
+    profile = {'author_start': 20, 'editor_ranges': []}
+    states = {field: True for field in ('author_text', 'reasoning', 'qualifiers', 'summary')}
+    value = {'verdict': 'checked', 'results': []}
+    for citation in catalog:
+        value['results'].append({k: citation[k] for k in ('entry_id', 'source_id')} | {
+            'explanations': [{'ayahs': list(citation['ayahs']), 'quote': 'ويحتمل وجهًا', 'summary': 'يذكر احتمالًا.',
+                              'pages': [41, 41], 'review': dict(states, evidence='p. 41: ويحتمل وجهًا')}],
+        })
+    return [first, second], catalog, pages, profile, value
+
+
+def test_backfill_projects_exact_citations_once_across_a_boundary(runner):
+    base, catalog, pages, profile, value = explanation_case(runner)
+    assert [c['source_id'] for c in catalog] == ['milak-2a6656a64a0c', 'milak']
+    assert [c['owner'] for c in catalog] == [39, 39]
+    overlay = runner.validate_backfill(value, catalog, pages, profile, checked=True)
+    again = runner.apply_backfill(base, overlay + overlay)
+    assert again[0]['explanations'][0]['source_id'] == 'milak-2a6656a64a0c'
+    assert again[1]['explanations'][0]['source_id'] == 'milak'
+    assert again[0]['explanations'][0]['ayahs'] != again[1]['explanations'][0]['ayahs']
+    assert all(len(e['explanations']) == 1 for e in again)
+    assert runner.apply_backfill(again, overlay) == again
+    assert [{k: v for k, v in e.items() if k != 'explanations'} for e in again] == base
+
+
+@pytest.mark.parametrize('defect', ['missing', 'duplicate', 'scope', 'editor', 'invented_quote',
+                                    'reasoning', 'qualifiers', 'summary', 'unlocated_exclusion'])
+def test_backfill_rejects_missing_or_unsupported_checks(runner, defect):
+    _, catalog, pages, profile, value = explanation_case(runner)
+    record = value['results'][0]
+    explanation = record['explanations'][0]
+    if defect == 'missing':
+        value['results'].pop()
+    elif defect == 'duplicate':
+        value['results'].append(record)
+    elif defect == 'scope':
+        explanation['ayahs'].append('2:99')
+    elif defect == 'editor':
+        explanation['quote'] = 'شرح المحقق'
+    elif defect == 'invented_quote':
+        explanation['quote'] = 'نص مختلق'
+    elif defect == 'unlocated_exclusion':
+        record.update(explanations=[], exclusion={'reason': 'nothing'})
+    else:
+        explanation['review'][defect] = False
+    with pytest.raises(ValueError):
+        runner.validate_backfill(value, catalog, pages, profile, checked=True)
+
+
+def test_backfill_assembly_refuses_partial_or_changed_book_runs(runner, tmp_path):
+    run = tmp_path / 'book'
+    run.mkdir()
+    manifest = {'dataset_base_sha': 'pinned', 'book_id': 42, 'config': {
+        'mode': 'explanations-backfill', 'version': 10}}
+    write(run / 'manifest.json', manifest)
+    with pytest.raises(ValueError, match='not a complete'):
+        runner.read_backfill_overlays({42: run}, 'pinned', 10)
+    path = run / 'backfill.json'
+    write(path, [['book-first', {'source_id': 'milak'}]])
+    manifest.update(completed_stages=['build'], backfill_sha256=runner.digest(path.read_bytes()))
+    write(run / 'manifest.json', manifest)
+    assert runner.read_backfill_overlays({42: run}, 'pinned', 10) == [
+        ['book-first', {'source_id': 'milak'}]]
+    write(path, [])
+    with pytest.raises(ValueError, match='bytes changed'):
+        runner.read_backfill_overlays({42: run}, 'pinned', 10)

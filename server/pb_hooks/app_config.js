@@ -150,7 +150,7 @@ footer a{color:inherit}
 ${action}
 <a class="button secondary" href="https://t.me/thabit_mushaf">تحميل من تيليجرام</a>
 <a class="button secondary" href="/">جرّبه في المتصفح مباشرة</a>
-<a href="/tutorials">شروحات</a>
+<a class="button secondary" href="/tutorials">شروحات التطبيق</a>
 </div>
 ${notes === "" ? "" : `<div class="notes"><h2>ما الجديد</h2>${notes}</div>`}
 <footer>تم التطوير من قبل أحمد جمعة زبادنة · <a href="https://ahmadjz.tech" dir="ltr">ahmadjz.tech</a></footer>

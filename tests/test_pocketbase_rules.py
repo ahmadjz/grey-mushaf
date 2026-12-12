@@ -517,7 +517,7 @@ def test_a_published_apk_drives_the_update_prompt_and_page(server):
                    ' ومزامنة بين الهاتف والجهاز اللوحي والويب.</p>')
     assert '<h1>مصحف التثبيت</h1>\n' + description in page.decode()
     assert '<svg class="icon"' in page.decode() and 'rel="icon"' in page.decode()
-    assert '<a class="button secondary" href="/">جرّبه في المتصفح مباشرة</a>\n<a href="/tutorials">' in page.decode()
+    assert '<a class="button secondary" href="/">جرّبه في المتصفح مباشرة</a>\n<a class="button secondary" href="/tutorials">شروحات التطبيق</a>' in page.decode()
     assert call(base, 'PATCH', CONFIG, {'latest_apk_version': '1.1.0'}, admin)[0] == 400
 
     changelog = json.dumps([release('1.0.0', 'أول إصدار'), release('1.1.0', '<script>x</script>')])

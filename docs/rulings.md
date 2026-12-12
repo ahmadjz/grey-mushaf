@@ -903,3 +903,12 @@ reminders are later parts.
      Claude's defaults: the channel URL is fixed in the app (no server/config change); the optional
      dialog closes only after a link opens, and on failure stays open with «تعذر فتح الرابط»; the
      required screen stays blocking after either link; web is unchanged (no update prompts there).
+
+## R218–R220 (2026-12-12, owner): tutorial video skill
+
+218. **A tutorial video shows the app version people have now** (the released one), not unreleased code.
+219. **A finished video publishes straight away** to /tutorials and @thabit_mushaf, with no owner preview.
+220. **The skill writes the Arabic caption cards** from the feature name and a short line about it; the owner
+     need not give caption text.
+     Claude's defaults: the skill records with its own locked Playwright from the normal signed-out web
+     build; the repo's tutorials manifest is resynced to the live one (5 entries).

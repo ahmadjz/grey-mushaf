@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { SITE, validateRun, gestureMilliseconds, markerStyle, concatFrames } from './record_tutorial.mjs';
+import { SITE, validateRun, gestureMilliseconds, markerStyle, concatFrames,
+  assertSignedOut } from './record_tutorial.mjs';
 
 const region = { x: 215, y: 386, width: 40, height: 28 };
 const run = {
@@ -22,6 +23,39 @@ test('only the live released app can be recorded', () => {
   })) {
     assert.throws(() => validateRun({ ...run, [field]: value }), /unknown run field/);
   }
+});
+
+test('cards contain Arabic letters and the title has no surrounding whitespace', () => {
+  for (const caption of ['Long press to reveal', '، 12']) {
+    const scenes = run.scenes.map((scene, index) => index ? scene : { ...scene, caption });
+    assert.throws(() => validateRun({ ...run, scenes }), /caption must contain Arabic/);
+  }
+  for (const title of [` ${run.title}`, `${run.title}\n`]) {
+    assert.throws(() => validateRun({ ...run, title }), /title has leading or trailing whitespace/);
+  }
+});
+
+test('capture requires the guest account status in app settings', async () => {
+  const seen = [];
+  const control = label => ({
+    isVisible: async () => true,
+    click: async () => seen.push(label),
+    waitFor: async () => {
+      seen.push(label);
+      throw new Error('guest status is missing');
+    },
+  });
+  const page = {
+    locator: () => ({ evaluate: async () => {} }),
+    mouse: { click: async () => {} },
+    getByLabel: control,
+    getByRole: (role, { name }) => {
+      assert.equal(role, 'button');
+      return control(name);
+    },
+  };
+  await assert.rejects(assertSignedOut(page), /guest status is missing/);
+  assert.deepEqual(seen, ['القائمة', 'الإعدادات', /لم تسجل الدخول · المزامنة متوقفة/u]);
 });
 
 test('gesture and screen checks use bounded CSS coordinates and known baselines', () => {

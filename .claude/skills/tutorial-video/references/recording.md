@@ -4,15 +4,18 @@ Capture the live signed-out reader at `https://mushaf.ahmadjz.tech/`. The record
 uses a fresh Chromium context with service workers blocked, fetches the live
 responses over HTTPS and allows GET and HEAD requests. It reads `version.json`
 before and after capture and stops if the release changes. The run template has
-no URL or commit override. Capture waits for the reader data to load. Chromium
-can use an HTTPS proxy through the standard `HTTPS_PROXY` environment variable.
+no URL or commit override. After the reader data loads, the recorder checks
+that Settings shows the signed-out account status and returns to the reader
+before running setup gestures. Chromium can use an HTTPS proxy through the
+standard `HTTPS_PROXY` environment variable.
 
 Node, npm, Playwright Chromium, FFmpeg and FFprobe are required. The runner copies
 the package and lock into the ignored run before `npm ci`. If Chromium for that
 lock is missing after installation, run `npx --no-install playwright install chromium`
 from the ignored run's `recorder/` directory, then record into a fresh output directory.
 
-Use a short Arabic title, description and caption cards with Latin digits. Frame
+Use a short Arabic title with no surrounding whitespace, an Arabic description
+and caption cards containing Arabic letters. Use Latin digits. Frame
 one feature with a starting state, enough time to read before each gesture and
 a short hold on the result. Take CSS coordinates from the 430 × 932 view.
 `setup` gestures run before capture. Scene `actions` accept `tap` and `long-press`.

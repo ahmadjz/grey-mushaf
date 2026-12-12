@@ -48,12 +48,19 @@ export function validateRun(run) {
     throw new Error('invalid tutorial filename');
   }
   if (!validText(run.title, 160) || !validText(run.description, 600)) throw new Error('invalid title or description');
+  // Telethon's HTML parser trims Python whitespace from the rendered caption.
+  if (/^[\s\u001c-\u001f\u0085]|[\s\u001c-\u001f\u0085]$/u.test(run.title)) {
+    throw new Error('title has leading or trailing whitespace');
+  }
   validateGestures(run.setup ?? []);
   if (!Array.isArray(run.scenes) || !run.scenes.length) throw new Error('at least one scene is required');
   const baselines = new Map();
   let verifiesGesture = false;
   for (const scene of run.scenes) {
     if (!validText(scene.caption, 240)) throw new Error('invalid caption');
+    if (!/(?=\p{Script_Extensions=Arabic})\p{Letter}/u.test(scene.caption)) {
+      throw new Error('caption must contain Arabic letters');
+    }
     const actions = scene.actions ?? [];
     validateGestures(actions);
     const minimum = actions.reduce((sum, action) => sum + gestureMilliseconds(action.type),
@@ -97,6 +104,25 @@ async function releaseAt(page) {
   });
 }
 
+export async function assertSignedOut(page) {
+  const timeout = 10_000;
+  await page.locator('flt-semantics-placeholder').evaluate(element => element.click(), undefined, { timeout });
+  const menu = page.getByRole('button', { name: 'القائمة', exact: true });
+  const openedBar = !await menu.isVisible();
+  // A tap in the blank page margin toggles the reader toolbar.
+  if (openedBar) await page.mouse.click(24, 73);
+  await menu.click({ timeout });
+  await page.getByLabel('الإعدادات', { exact: true }).click({ timeout });
+  const guest = page.getByRole('button', { name: /لم تسجل الدخول · المزامنة متوقفة/u });
+  await guest.waitFor({ state: 'visible', timeout });
+  // Dispatch the accessibility action when the reader's semantics layer overlaps the back button.
+  await page.getByRole('button', { name: 'رجوع', exact: true }).dispatchEvent('click', {}, { timeout });
+  await guest.waitFor({ state: 'hidden', timeout });
+  await sleep(350);
+  if (openedBar && await menu.isVisible()) await page.mouse.click(24, 73);
+  return true;
+}
+
 async function record(run, directory) {
   validateRun(run);
   const { chromium } = await import('playwright');
@@ -128,6 +154,7 @@ async function record(run, directory) {
     await view.waitFor({ state: 'visible', timeout: 95_000 });
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
     await sleep(3500);
+    const signedOut = await assertSignedOut(page);
     for (const action of run.setup ?? []) {
       await perform(page, action);
       await sleep(400);
@@ -182,7 +209,7 @@ async function record(run, directory) {
     }
     await writeFile(join(directory, 'frames.txt'), concatFrames(frames, end));
     await writeFile(join(directory, 'capture.json'), JSON.stringify({
-      source: SITE, release, recordedAt: new Date().toISOString(), signedOut: true,
+      source: SITE, release, recordedAt: new Date().toISOString(), signedOut,
       frames: frames.length, durationMs: end, checks,
     }, null, 2) + '\n');
   } finally {

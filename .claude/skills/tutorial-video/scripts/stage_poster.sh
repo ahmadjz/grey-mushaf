@@ -21,14 +21,20 @@ printf '%s  %s\n' "$poster_sha" post_tutorial_telegram.py "$helper_sha" post_tel
 flags=()
 case $mode in
   dry) flags=(--dry-run) ;;
+  new) flags=(--new-entry) ;;
   post) ;;
   *) exit 2 ;;
 esac
 nohup bash -c '
+  set -eu
   stage=$1
   shift
-  timeout --signal=TERM --kill-after=5s 900 "$@" > "$stage/worker.log" 2>&1
-  status=$?
+  pid=$BASHPID
+  started=$(LC_ALL=C ps -p "$pid" -o lstart=)
+  printf "%s %s\n" "$pid" "$started" > "$stage/pid.tmp"
+  mv -f "$stage/pid.tmp" "$stage/pid"
+  status=0
+  timeout --signal=TERM --kill-after=5s 900 "$@" > "$stage/worker.log" 2>&1 || status=$?
   printf "%s\n" "$status" > "$stage/exit.tmp"
   mv -f "$stage/exit.tmp" "$stage/exit"
 ' -- "$stage" /opt/pocketbase-mushaf/telegram-venv/bin/python -I -B -u "$stage/post_tutorial_telegram.py" \

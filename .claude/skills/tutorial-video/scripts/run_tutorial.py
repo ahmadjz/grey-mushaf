@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tarfile
 import time
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 TOOLS = Path(__file__).resolve().parent
 REPO = TOOLS.parents[3]
@@ -27,6 +27,7 @@ VPS_RUNS = '/opt/pocketbase-mushaf/telegram/tutorial-video-runs'
 NAME = re.compile(r'[a-z0-9][a-z0-9-]{0,99}\.mp4')
 SHA256 = re.compile(r'[a-f0-9]{64}')
 POSTER_FILES = ('post_tutorial_telegram.py', 'post_telegram.py')
+RELEASE_FIELDS = ('app_name', 'version', 'build_number')
 PROFILE = {'codec_type': 'video', 'codec_name': 'h264', 'pix_fmt': 'yuv420p',
            'width': 860, 'height': 1864, 'r_frame_rate': '30/1', 'avg_frame_rate': '30/1'}
 
@@ -109,15 +110,20 @@ def record(config, output):
 def read_record(output):
     recorded = json.loads((output / 'record.json').read_bytes())
     entry = recorded['entry']
-    if recorded['capture']['source'] != SITE + '/' or recorded['capture']['signedOut'] is not True:
+    capture = recorded['capture']
+    if capture['source'] != SITE + '/' or capture['signedOut'] is not True:
         raise ValueError('recording lacks a live signed-out provenance record')
     if not NAME.fullmatch(entry['file']):
         raise ValueError('invalid recording filename')
+    title = entry['title']
+    if not isinstance(title, str) or title.strip() != title or title.strip('\ufeff') != title:
+        raise ValueError('title has leading or trailing whitespace or is invalid')
+    release = release_fields(capture.get('release'))
     path = output / entry['file']
     sha256 = digest(path)
     if sha256 != recorded['sha256']:
         raise ValueError('recording hash differs')
-    return entry, sha256, float(probe(path)['duration'])
+    return entry, sha256, float(probe(path)['duration']), release
 
 
 def ssh(*args, **kwargs):
@@ -148,6 +154,24 @@ def download(url, path=None):
         return hashlib.file_digest(response, 'sha256').hexdigest()
 
 
+def release_fields(data):
+    if not isinstance(data, dict) or any(not isinstance(data.get(key), str) or not data[key]
+                                         for key in RELEASE_FIELDS):
+        raise ValueError('invalid released app version metadata')
+    return {key: data[key] for key in RELEASE_FIELDS}
+
+
+def verify_release(recorded):
+    url = f'{SITE}/version.json'
+    request = Request(url, headers={'Cache-Control': 'no-cache'})
+    with urlopen(request, timeout=45) as response:
+        if response.geturl() != url or response.status != 200:
+            raise ValueError('cannot verify the live app release')
+        current = release_fields(json.load(response))
+    if current != recorded:
+        raise ValueError('released app changed since recording; capture the current release')
+
+
 def website(output, entry, sha256):
     raw = ssh('cat', MANIFEST, check=True).stdout
     intended = candidate(raw, entry)
@@ -172,6 +196,7 @@ def website(output, entry, sha256):
     if download(url) != sha256:
         raise ValueError('public video hash differs from the recording')
     print(f'Website verified {url}', flush=True)
+    return intended is not None
 
 
 def git(*args):
@@ -187,7 +212,7 @@ def reviewed(sha):
         raise ValueError('tutorial code differs from the closing-gate commit')
 
 
-def start_poster(output, sha, entry, sha256, duration, dry=False):
+def start_poster(output, sha, entry, sha256, duration, *, mode):
     sources = {name: git('show', f'{sha}:scripts/{name}') for name in POSTER_FILES}
     lock = hashlib.sha256(git('show', f'{sha}:scripts/telegram-requirements.txt')).hexdigest()
     archive = io.BytesIO()
@@ -202,7 +227,7 @@ def start_poster(output, sha, entry, sha256, duration, dry=False):
     print(f'Telegram worker ticket {ticket}', flush=True)
     ssh('sudo', '-n', 'bash', '-c', (TOOLS / 'stage_poster.sh').read_text(), 'stage-poster',
         f'{VPS_RUNS}/{ticket}', *(hashlib.sha256(data).hexdigest() for data in sources.values()),
-        lock, 'dry' if dry else 'post', entry['file'], sha256, str(duration),
+        lock, mode, entry['file'], sha256, str(duration),
         input=archive.getvalue(), check=True)
     return ticket
 
@@ -211,9 +236,22 @@ def collect_poster(output, ticket):
     if not re.fullmatch(r'[a-f0-9]{24}', ticket):
         raise ValueError('invalid Telegram worker ticket')
     stage = f'{VPS_RUNS}/{ticket}'
-    status = '''
+    status = r'''
         [ -d "$1" ] && [ ! -L "$1" ] || exit 76
-        [ -f "$1/exit" ] || exit 75
+        if [[ ! -f "$1/exit" ]]; then
+            if [[ -f "$1/pid" ]]; then
+                if read -r pid started < "$1/pid" && [[ $pid =~ ^[1-9][0-9]*$ ]] &&
+                    read -r state actual < <(LC_ALL=C ps -p "$pid" -o stat= -o lstart=) &&
+                    [[ $state != Z* && $actual == "$started" ]]; then
+                    exit 75
+                fi
+            else
+                # The wrapper may still be starting. A missing PID cannot stall retries.
+                modified=$(stat -c %Y -- "$1") || exit 76
+                (( $(date +%s) - modified >= 30 )) || exit 75
+            fi
+            [[ -f "$1/exit" ]] || exit 77
+        fi
         cat -- "$1/exit" "$1/worker.log"
     '''
     deadline = time.monotonic() + 930
@@ -222,6 +260,8 @@ def collect_poster(output, ticket):
         if result.returncode == 76:
             (output / 'poster-ticket').unlink(missing_ok=True)
             raise ValueError('worker directory is absent; rerun publish to check the ledger')
+        if result.returncode == 77:
+            raise ValueError('Telegram worker is orphaned; reconcile the ledger before clearing its ticket')
         if result.returncode != 75:
             result.check_returncode()
             break
@@ -238,10 +278,12 @@ def collect_poster(output, ticket):
 
 
 def publish(output, sha):
-    entry, sha256, duration = read_record(output)
-    website(output, entry, sha256)
+    entry, sha256, duration, release = read_record(output)
+    verify_release(release)
+    appended = website(output, entry, sha256)
     saved = output / 'poster-ticket'
-    ticket = saved.read_text().strip() if saved.exists() else start_poster(output, sha, entry, sha256, duration)
+    ticket = (saved.read_text().strip() if saved.exists()
+              else start_poster(output, sha, entry, sha256, duration, mode='new' if appended else 'post'))
     collect_poster(output, ticket)
 
 
@@ -277,7 +319,7 @@ def main(argv=None):
                 media = output / args.file
                 download(f'{SITE}/tutorials/videos/{args.file}', media)
                 ticket = start_poster(output, args.after_gate, {'file': args.file},
-                                      digest(media), float(probe(media)['duration']), dry=True)
+                                      digest(media), float(probe(media)['duration']), mode='dry')
                 collect_poster(output, ticket)
         return 0
     except (OSError, ValueError, subprocess.SubprocessError) as error:

@@ -21,6 +21,7 @@ HTML_CAPTION = ('<b>أ &amp; &lt;ب&gt; 😀</b>\n\nشرح &amp; &lt;رابط&gt
                 '\n\nكل الشروحات: https://mushaf.ahmadjz.tech/tutorials')
 RENDERED = f'{TITLE}\n\n{DESCRIPTION}\n\nكل الشروحات: https://mushaf.ahmadjz.tech/tutorials'
 ARGS = ['--file', NAME, '--sha256', CONTENT_HASH, '--duration', '4.5']
+NEW_ARGS = [*ARGS, '--new-entry']
 
 
 class Attribute(SimpleNamespace):
@@ -141,6 +142,7 @@ def poster(tmp_path, monkeypatch):
     ledger.chmod(0o600)
     (publication / NAME).write_bytes(DATA)
     (publication / 'manifest.json').write_text(json.dumps([
+        {'file': 'old.mp4', 'title': 'شرح سابق', 'description': 'وصف'},
         {'file': NAME, 'title': TITLE, 'description': DESCRIPTION},
     ]))
     monkeypatch.setattr(module, 'MEDIA', publication)
@@ -162,7 +164,7 @@ def poster(tmp_path, monkeypatch):
 
 def test_confirmed_ledger_records_are_verified_and_skipped(poster, capsys):
     module, ledger, transport = poster
-    assert module.main(ARGS) == 0
+    assert module.main(NEW_ARGS) == 0
     assert module.main(ARGS) == 0
     records = json.loads(ledger.read_bytes())
     assert records['old.mp4']['message_id'] == 12
@@ -189,7 +191,7 @@ def test_bad_ledger_refuses_to_send(poster, bad_state):
         records = json.loads(ledger.read_bytes())
         records['old.mp4'][bad_state + '_id'] += 1
         ledger.write_text(json.dumps(records))
-    assert module.main(ARGS) != 0
+    assert module.main(NEW_ARGS) != 0
     assert 'send' not in transport.calls
     if bad_state in {'missing', 'malformed', 'duplicate', 'empty', 'bot'}:
         assert 'client' not in transport.calls
@@ -206,7 +208,7 @@ def test_dry_run_does_not_authenticate_send_or_write_state(poster):
 def test_authentication_errors_and_logs_hide_credentials(poster, caplog, capsys):
     module, ledger, transport = poster
     transport.auth_fails = True
-    assert module.main(ARGS) != 0
+    assert module.main(NEW_ARGS) != 0
     captured = capsys.readouterr()
     assert 'sentinel-secret' not in captured.out + captured.err + caplog.text
     assert 'send' not in transport.calls
@@ -216,10 +218,69 @@ def test_authentication_errors_and_logs_hide_credentials(poster, caplog, capsys)
 def test_lost_acknowledgement_is_never_resent(poster):
     module, ledger, transport = poster
     transport.send_fails = True
-    assert module.main(ARGS) != 0
+    assert module.main(NEW_ARGS) != 0
     assert json.loads(ledger.read_bytes())[NAME]['status'] == 'pending'
     assert module.main(ARGS) != 0
     assert transport.calls.count('send') == 1
+
+
+def test_renamed_recording_cannot_bypass_pending_fingerprint(poster, capsys):
+    module, _, transport = poster
+    transport.send_fails = True
+    assert module.main(NEW_ARGS) != 0
+    manifest = module.MEDIA / 'manifest.json'
+    entries = json.loads(manifest.read_bytes())
+    # Exercise the fingerprint guard independently of the live history guard.
+    rename = 'renamed.mp4'
+    entries[-1]['file'] = rename
+    manifest.write_text(json.dumps(entries))
+    (module.MEDIA / NAME).rename(module.MEDIA / rename)
+    renamed = [rename if arg == NAME else arg for arg in NEW_ARGS]
+    assert module.main(renamed) != 0
+    assert 'fingerprint already belongs to new.mp4' in capsys.readouterr().err
+    assert transport.calls.count('send') == 1
+
+
+def test_preexisting_tutorial_missing_ledger_entry_cannot_send(poster, capsys):
+    module, ledger, transport = poster
+    assert module.main(NEW_ARGS) == 0
+    rows = json.loads(ledger.read_bytes())
+    del rows[NAME]
+    ledger.write_text(json.dumps(rows))
+    assert module.main(ARGS) != 0
+    assert 'live tutorial new.mp4 lacks a confirmed ledger entry' in capsys.readouterr().err
+    assert transport.calls.count('send') == 1
+
+
+def test_new_tutorial_refuses_incomplete_live_history(poster, capsys):
+    module, _, transport = poster
+    manifest = module.MEDIA / 'manifest.json'
+    entries = json.loads(manifest.read_bytes())
+    entries.insert(1, {**entries[0], 'file': 'missing.mp4'})
+    manifest.write_text(json.dumps(entries))
+    assert module.main(NEW_ARGS) != 0
+    assert 'live tutorial missing.mp4 lacks a confirmed ledger entry' in capsys.readouterr().err
+    assert not transport.calls
+
+
+def test_new_tutorial_can_send_when_a_later_append_has_no_ledger_row(poster):
+    module, _, transport = poster
+    manifest = module.MEDIA / 'manifest.json'
+    entries = json.loads(manifest.read_bytes())
+    manifest.write_text(json.dumps([*entries, {**entries[0], 'file': 'later.mp4'}]))
+    assert module.main(NEW_ARGS) == 0
+    assert transport.calls.count('send') == 1
+
+
+def test_title_whitespace_fails_before_telegram(poster, capsys):
+    module, _, transport = poster
+    manifest = module.MEDIA / 'manifest.json'
+    entries = json.loads(manifest.read_bytes())
+    entries[-1]['title'] += '\n'
+    manifest.write_text(json.dumps(entries))
+    assert module.main(ARGS) != 0
+    assert 'title has leading or trailing whitespace' in capsys.readouterr().err
+    assert not transport.calls
 
 
 @pytest.mark.parametrize('remove_fails', [False, True])
@@ -227,7 +288,7 @@ def test_animation_is_removed_and_absence_verified_or_left_pending(poster, remov
     module, ledger, transport = poster
     transport.animation = True
     transport.remove_fails = remove_fails
-    assert module.main(ARGS) != 0
+    assert module.main(NEW_ARGS) != 0
     record = json.loads(ledger.read_bytes())[NAME]
     assert record['status'] == ('pending' if remove_fails else 'deleted-animation')
     assert record['message_id'] == 19
@@ -240,7 +301,7 @@ def test_animation_is_removed_and_absence_verified_or_left_pending(poster, remov
 def test_wrong_bold_entity_keeps_acknowledged_send_pending(poster):
     module, ledger, transport = poster
     transport.bad_caption = True
-    assert module.main(ARGS) != 0
+    assert module.main(NEW_ARGS) != 0
     record = json.loads(ledger.read_bytes())[NAME]
     assert record['status'] == 'pending'
     assert record['message_id'] == 19

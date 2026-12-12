@@ -82,15 +82,16 @@ def write_ledger(path, records):
             os.unlink(temporary)
 
 
-def payload(name, sha256):
+def payload(entries, name, sha256):
     path = MEDIA / name
     if path.is_symlink() or not path.is_file():
         raise PublicationError('published video is unavailable')
-    entries = json.loads((MEDIA / 'manifest.json').read_bytes())
     matches = [entry for entry in entries if entry['file'] == name]
     if len(matches) != 1:
         raise PublicationError('tutorial must have one live manifest entry')
     title, description = matches[0]['title'], matches[0]['description']
+    if title.strip() != title or title.strip('\ufeff') != title:
+        raise PublicationError('title has leading or trailing whitespace')
     caption = f'<b>{html.escape(title)}</b>\n\n{html.escape(description)}\n\n{LINK_TEXT}'
     rendered = f'{title}\n\n{description}\n\n{LINK_TEXT}'
     bold_length = len(title.encode('utf-16-le')) // 2
@@ -134,10 +135,6 @@ async def deliver(transport, ledger, records, credentials, material, duration, s
     types = transport.types
     bot_id = int(credentials['TELEGRAM_BOT_TOKEN'].split(':')[0])
     record = records.get(path.name)
-    if record and (record['status'] != 'sent' or record['sha256'] != fingerprint):
-        suffix = f" (message {record['message_id']})" if 'message_id' in record else ''
-        raise PublicationError('existing submission requires reconciliation' + suffix)
-
     client = transport.TelegramClient(str(setup.STATE / 'bot.session'), int(credentials['TELEGRAM_API_ID']),
                                       credentials['TELEGRAM_API_HASH'], request_retries=0,
                                       connection_retries=1, timeout=15, flood_sleep_threshold=0)
@@ -191,6 +188,23 @@ async def deliver(transport, ledger, records, credentials, material, duration, s
         setup.check_runtime_files()
 
 
+def check_submission(entries, records, name, fingerprint, new_entry):
+    for other, row in records.items():
+        if other != name and row['sha256'] == fingerprint:
+            raise PublicationError(f'fingerprint already belongs to {other}; reconcile the tutorials ledger')
+    record = records.get(name)
+    if record and (record['status'] != 'sent' or record['sha256'] != fingerprint):
+        suffix = f" (message {record['message_id']})" if 'message_id' in record else ''
+        raise PublicationError('existing submission requires reconciliation' + suffix)
+    for entry in entries:
+        filename = entry['file']
+        if filename == name and new_entry:
+            # The append-only manifest can gain entries after this run's guarded append.
+            break
+        if records.get(filename, {}).get('status') != 'sent':
+            raise PublicationError(f'live tutorial {filename} lacks a confirmed ledger entry')
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--file', required=True)
@@ -198,6 +212,7 @@ def main(argv=None):
     parser.add_argument('--duration', required=True, type=float)
     parser.add_argument('--expected-lock')
     parser.add_argument('--dry-run', action='store_true')
+    parser.add_argument('--new-entry', action='store_true', help='allow a send for this run’s guarded append')
     args = parser.parse_args(argv)
     previous_umask = os.umask(0o077)
     logging.disable(logging.CRITICAL)
@@ -215,14 +230,17 @@ def main(argv=None):
         bot_id = int(credentials['TELEGRAM_BOT_TOKEN'].split(':')[0])
         if args.dry_run:
             records = read_ledger(ledger, bot_id)
-            _, _, _, _, fingerprint = payload(args.file, args.sha256)
+            entries = json.loads((MEDIA / 'manifest.json').read_bytes())
+            _, _, _, _, fingerprint = payload(entries, args.file, args.sha256)
             if args.file in records and records[args.file]['sha256'] != fingerprint:
                 raise PublicationError('dry-run fingerprint differs from the tutorials ledger')
             print(f'Telegram dry run: {args.file} {fingerprint}')
             return 0
         with setup.locked():
             records = read_ledger(ledger, bot_id)
-            material = payload(args.file, args.sha256)
+            entries = json.loads((MEDIA / 'manifest.json').read_bytes())
+            material = payload(entries, args.file, args.sha256)
+            check_submission(entries, records, args.file, material[-1], args.new_entry)
             message_id = asyncio.run(deliver(telethon, ledger, records, credentials,
                                              material, args.duration, args.sha256))
         print(f'https://t.me/thabit_mushaf/{message_id}')

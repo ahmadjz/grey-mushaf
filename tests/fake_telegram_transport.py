@@ -1,3 +1,4 @@
+"""Offline Telethon substitute, loaded only by test fixtures/worker launchers."""
 import hashlib
 import json
 import os

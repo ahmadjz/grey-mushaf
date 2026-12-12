@@ -1,3 +1,4 @@
+"""Local fault proofs; never authenticate with Telegram or contact the VPS."""
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -215,7 +216,7 @@ def test_ack_loss_then_retry_keeps_request_id_and_confirms_once(poster, payload,
     with pytest.raises(RuntimeError):
         poster.attempt(VERSION)
     state = json.loads(state_path.read_text())
-    assert len(state['messages']) == 1
+    assert len(state['messages']) == 1  # Server accepted before the acknowledgement was lost.
     assert json.loads((folder / 'record.json').read_text())['status'] == 'sending'
     poster.attempt(VERSION)
     poster.attempt(VERSION)
@@ -314,6 +315,7 @@ def load_fake_transport():
 
 
 def publisher_harness(tmp_path, branch, failure, real=False):
+    """Run actual publisher/SSH heredocs with local paths and offline external tools."""
     repo = tmp_path / 'repo'
     (repo / 'scripts').mkdir(parents=True)
     (repo / 'app').mkdir()
@@ -360,6 +362,7 @@ def publisher_harness(tmp_path, branch, failure, real=False):
     binary = tmp_path / 'bin'
     binary.mkdir()
     source = (ROOT / 'scripts/publish_apk.sh').read_text().replace('/opt/pocketbase-mushaf', str(private))
+    # Production requires root; this harness verifies the identical modes/links as the current UID.
     source = source.replace('= 0 ]', '= "$(id -u)" ]')
     source = source.replace('for path in / /opt "$root"; do', 'for path in "$root"; do')
     (repo / 'scripts/publish_apk.sh').write_text(source)
@@ -462,11 +465,11 @@ def test_publisher_runs_real_preparation_worker_and_retained_retry(tmp_path, fai
         assert (recovery / 'mushaf-1.2.3.apk').read_bytes() == b'apk'
         assert json.loads((recovery / 'changelog.json').read_text())[0]['changes'] == ['تحسينات']
         calls = h.log.read_text()
-        h.apk.unlink()
+        h.apk.unlink()  # Retry can only use the durably prepared inputs.
         retry = subprocess.run([sys.executable, str(h.private / 'telegram/post_telegram.py'), '--retry', VERSION],
                                env={**h.env, 'FAKE_FAILURE': 'none'}, capture_output=True, text=True)
         assert retry.returncode == 0, retry.stdout + retry.stderr
-        assert h.log.read_text() == calls
+        assert h.log.read_text() == calls  # No publisher/PATCH/build tools invoked.
         record = json.loads((folder / 'record.json').read_text())
         state = json.loads(h.state.read_text())
         assert state['attempts'] == [str(record['random_id'])] * 2

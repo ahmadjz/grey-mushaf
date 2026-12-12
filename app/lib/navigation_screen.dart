@@ -47,11 +47,18 @@ class NavigationScreen extends StatefulWidget {
 class _NavigationScreenState extends State<NavigationScreen> {
   final _removing = <int>{};
   final _messenger = GlobalKey<ScaffoldMessengerState>();
+  bool _searching = false;
 
   Future<void> _search() async {
-    final target = await widget.onSearch();
-    if (target != null && mounted) {
-      Navigator.pop(context, NavigationPage(target));
+    if (_searching) return;
+    _searching = true;
+    try {
+      final target = await widget.onSearch();
+      if (target != null && mounted) {
+        Navigator.pop(context, NavigationPage(target));
+      }
+    } finally {
+      _searching = false;
     }
   }
 

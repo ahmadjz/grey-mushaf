@@ -171,6 +171,55 @@ void surahListBarTests({Future<void> Function(WidgetTester, String)? capture}) {
     });
   }
 
+  testWidgets('R206 list menu without wird has only available actions', (
+    t,
+  ) async {
+    await t.pumpWidget(
+      MaterialApp(
+        home: NavigationScreen(
+          index: index,
+          hasWird: false,
+          onSearch: () async => null,
+          onSettings: () async {},
+        ),
+      ),
+    );
+    await t.tap(find.byTooltip('القائمة'));
+    await t.pumpAndSettle();
+    expect(
+      t
+          .widgetList<PopupMenuItem<String>>(find.byType(PopupMenuItem<String>))
+          .map((item) => item.value),
+      ['flagged', 'jump', 'settings'],
+    );
+  });
+
+  testWidgets(
+    'R206 double-tap list search opens one route and returns a page',
+    (t) async {
+      await mount(t);
+      await list(t);
+      await t.tap(find.byTooltip('بحث'));
+      await t.pumpAndSettle();
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      final searchButton = t.widget<IconButton>(
+        find.widgetWithIcon(IconButton, Icons.search),
+      );
+      searchButton.onPressed!();
+      searchButton.onPressed!();
+      await t.pumpAndSettle();
+      await t.enterText(find.byKey(const ValueKey('search-field')), 'راعنا');
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('search-ayah-2:104')));
+      await settleFlagged(t);
+      expect(find.byType(NavigationScreen), findsNothing);
+      expect(find.byKey(const ValueKey('search-field')), findsNothing);
+      expect(find.byKey(const ValueKey('page-16')), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
   for (final back in [false, true]) {
     testWidgets('R205 live spread return back=$back ignores pending save', (
       t,

@@ -46,7 +46,8 @@ Write UTF-8 JSON, no markdown wrapper:
 {"entries": [complete schema entries], "coverage": [
  {"page_id": 1, "entry_ids": ["book-item"], "skips": [
   {"locator": "p. 1 item 2", "reason": "Only one Quran place is compared"}]}]}
-Coverage must contain every owned page exactly once. entry_ids point to discussions
+Coverage must contain every owned page exactly once. Each coverage page must
+include both "entry_ids" and "skips"; use [] when one has no items. entry_ids point to discussions
 starting on that page; each entry must be listed exactly once. If no discussion starts
 on a page, include a skip explaining introduction/continuation/no comparisons. Record
 every skipped discussion separately with a locator/reason. Empty entries are valid

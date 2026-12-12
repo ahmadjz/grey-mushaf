@@ -116,8 +116,10 @@ def validate_fragment(value, owned, source, ref, checked=False):
         raise ValueError('Batch coverage must name every owned page exactly once in order')
     cited = []
     for page in coverage:
-        if (not isinstance(page.get('entry_ids'), list) or not isinstance(page.get('skips'), list)
-                or not (page['entry_ids'] or page['skips'])
+        for field in ('entry_ids', 'skips'):
+            if not isinstance(page.get(field), list):
+                raise ValueError(f"Coverage page {page['page_id']}: {field} must be a list")
+        if (not (page['entry_ids'] or page['skips'])
                 or any(not s.get('locator') or not s.get('reason') for s in page['skips'])):
             raise ValueError('Every page needs entries or located/explained skips')
         cited.extend(page['entry_ids'])

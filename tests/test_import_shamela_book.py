@@ -232,6 +232,15 @@ def test_coverage_requires_all_pages_and_complete_citations(runner):
     with pytest.raises(ValueError): runner.validate_fragment(broken, [1], 'book', 'Edition')
 
 
+@pytest.mark.parametrize(('page_id', 'field'), [(1, 'skips'), (2, 'entry_ids')])
+def test_missing_coverage_list_names_page_and_field(runner, page_id, field):
+    value = fragment((1, 2))
+    del value['coverage'][page_id - 1][field]
+
+    with pytest.raises(ValueError, match=rf'Coverage page {page_id}: {field} must be a list'):
+        runner.validate_fragment(value, [1, 2], 'book', 'Edition')
+
+
 def test_gaps_stop_before_any_model_call(runner, job):
     project, _, config, tmp = job
     (tmp / 'gap').touch()

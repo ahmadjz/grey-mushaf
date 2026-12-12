@@ -820,8 +820,6 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
       dismissDirection: dismissDirection,
       persist: retry != null,
       padding: retry == null ? null : _retryPadding,
-      // Keep the action constrained to the space between the arrows, even
-      // when large arrows or scaled text require it to wrap onto another line.
       content: retry == null
           ? content
           : _RetryMessageBody(
@@ -2111,8 +2109,6 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                 final group = groups[index];
                 final request = _requestedJump;
                 _requestedJump = null;
-                // Both orientations contain the flagged page, while a
-                // landscape partner may disappear on rotation to portrait.
                 final fallback = group.firstWhere(
                   (page) => flagged == null || flagged.contains(page['page']),
                 );
@@ -2423,7 +2419,6 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
       math.max(_cutout.top, math.max(padding.top, gestures.top)),
     );
     final maxBottom = math.max(0.0, screen.height - top - PageSlider.height);
-    // At compact heights the Retry message can occupy the entire slider space.
     if (retry != null && 8 + retryClearance > maxBottom) {
       return const SizedBox.shrink();
     }
@@ -3229,7 +3224,6 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   }
 }
 
-// Bundle arrivals rebuild only slots whose parsed page object changed.
 class _ReaderJump {
   const _ReaderJump(this.target, this.range);
 
@@ -3278,6 +3272,7 @@ class _RetryMessageBodyState extends State<_RetryMessageBody> {
       );
 }
 
+// Bundle arrivals rebuild only slots whose parsed page object changed.
 class _LoadedReaderPage extends StatefulWidget {
   const _LoadedReaderPage({
     required this.revision,

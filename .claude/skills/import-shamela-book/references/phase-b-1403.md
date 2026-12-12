@@ -2,7 +2,8 @@
 
 R216 fixes this first real proof to book 1403 through release 9. Execute only when
 Phase B is tasked. Sequential batches; extraction gpt-6-astra/medium and independent
-checking gpt-5.6-sol/medium. Keep the same config/run when resuming.
+checking gpt-5.6-sol/medium, as saved in release 9's own config. Keep the same config/run when resuming.
+New runs initialised from the template use gpt-6.3-astra and gpt-6.2-sol, both medium (2026-12-12).
 
 ## Initialize and scrape
 

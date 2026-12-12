@@ -44,6 +44,7 @@ class Harness {
   Map<String, Object?>? _json;
   int loads = 0;
   final opened = <Uri>[];
+  OpenDownload? launcher;
   final offers = MemoryOffers();
   late final updates = AppUpdates(
     readVersion: () async => '1.0.0',
@@ -56,22 +57,25 @@ class Harness {
 
   void serve(Map<String, Object?>? json) => _json = json;
 
-  Widget app() {
+  Widget app({TextScaler textScaler = TextScaler.noScaling}) {
     final navigator = GlobalKey<NavigatorState>();
     return MaterialApp(
       navigatorKey: navigator,
       locale: const Locale('ar'),
       supportedLocales: const [Locale('ar')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      builder: (context, child) => UpdateGate(
-        updates: updates,
-        offers: offers,
-        navigatorKey: navigator,
-        openDownload: (uri) async {
-          opened.add(uri);
-          return true;
-        },
-        child: child!,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: textScaler),
+        child: UpdateGate(
+          updates: updates,
+          offers: offers,
+          navigatorKey: navigator,
+          openDownload: (uri) async {
+            opened.add(uri);
+            return launcher == null ? true : await launcher!(uri);
+          },
+          child: child!,
+        ),
       ),
       home: const Scaffold(body: Text('المصحف')),
     );
@@ -215,6 +219,242 @@ void main() {
       await older;
       expect(updates.config!.update, UpdateKind.none);
     });
+  });
+
+  group('Telegram update downloads', () {
+    const targets = {
+      'website': ('تحميل التحديث', 'https://mushaf.ahmadjz.tech/app'),
+      'telegram': ('تحميل من تيليجرام', 'https://t.me/thabit_mushaf'),
+    };
+
+    for (final entry in targets.entries) {
+      final (label, url) = entry.value;
+      testWidgets('optional ${entry.key} waits for success before closing', (
+        t,
+      ) async {
+        final answer = Completer<bool>();
+        final harness = Harness(configJson())..launcher = (_) => answer.future;
+        await t.pumpWidget(harness.app());
+        await t.pumpAndSettle();
+        await t.tap(find.text(label));
+        await t.pump();
+        expect(harness.opened, [Uri.parse(url)]);
+        expect(find.byType(AlertDialog), findsOneWidget);
+        for (final target in targets.values) {
+          expect(
+            t
+                .widget<ButtonStyleButton>(
+                  find.ancestor(
+                    of: find.text(target.$1),
+                    matching: find.byWidgetPredicate(
+                      (widget) => widget is ButtonStyleButton,
+                    ),
+                  ),
+                )
+                .onPressed,
+            isNull,
+          );
+        }
+        answer.complete(true);
+        await t.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+      });
+
+      for (final throws in [false, true]) {
+        final result = throws ? 'throw' : 'false';
+        testWidgets(
+          'optional ${entry.key} $result keeps inline feedback and allows either retry',
+          (t) async {
+            final harness = Harness(configJson())
+              ..launcher = (_) async {
+                if (throws) throw StateError('launch failed');
+                return false;
+              };
+            await t.pumpWidget(harness.app());
+            await t.pumpAndSettle();
+            await t.tap(find.text(label));
+            await t.pumpAndSettle();
+            expect(harness.opened, [Uri.parse(url)]);
+            expect(
+              find.descendant(
+                of: find.byType(AlertDialog),
+                matching: find.text('تعذر فتح الرابط'),
+              ),
+              findsOneWidget,
+            );
+            expect(find.byType(SnackBar), findsNothing);
+            for (final target in targets.values) {
+              expect(
+                t
+                    .widget<ButtonStyleButton>(
+                      find.ancestor(
+                        of: find.text(target.$1),
+                        matching: find.byWidgetPredicate(
+                          (widget) => widget is ButtonStyleButton,
+                        ),
+                      ),
+                    )
+                    .onPressed,
+                isNotNull,
+              );
+            }
+            final alternate = targets.values.firstWhere(
+              (target) => target.$1 != label,
+            );
+            await t.tap(find.text(alternate.$1));
+            await t.pumpAndSettle();
+            harness.launcher = (_) async => true;
+            await t.tap(find.text(label));
+            await t.pumpAndSettle();
+            expect(harness.opened, [
+              Uri.parse(url),
+              Uri.parse(alternate.$2),
+              Uri.parse(url),
+            ]);
+            expect(find.byType(AlertDialog), findsNothing);
+          },
+        );
+
+        testWidgets(
+          'required ${entry.key} $result shows feedback and stays blocking',
+          (t) async {
+            final harness = Harness(configJson(update: 'required'))
+              ..launcher = (_) async {
+                if (throws) throw StateError('launch failed');
+                return false;
+              };
+            await t.pumpWidget(harness.app());
+            await t.pumpAndSettle();
+            await t.tap(find.text(label));
+            await t.pump();
+            expect(harness.opened, [Uri.parse(url)]);
+            expect(find.text('تعذر فتح الرابط'), findsOneWidget);
+            await t.binding.handlePopRoute();
+            await t.pumpAndSettle();
+            expect(find.text('يلزم تحديث التطبيق'), findsOneWidget);
+            expect(find.text('المصحف'), findsNothing);
+          },
+        );
+      }
+
+      testWidgets('required ${entry.key} success remains blocking after Back', (
+        t,
+      ) async {
+        final harness = Harness(configJson(update: 'required'));
+        await t.pumpWidget(harness.app());
+        await t.pumpAndSettle();
+        await t.tap(find.text(label));
+        await t.pumpAndSettle();
+        expect(harness.opened, [Uri.parse(url)]);
+        await t.binding.handlePopRoute();
+        await t.pumpAndSettle();
+        expect(find.text('يلزم تحديث التطبيق'), findsOneWidget);
+        expect(find.text('المصحف'), findsNothing);
+      });
+    }
+
+    for (final back in [false, true]) {
+      testWidgets(
+        'late success during ${back ? 'Back' : 'Later'} dismissal preserves the underlying route',
+        (t) async {
+          final navigator = GlobalKey<NavigatorState>();
+          final answer = Completer<bool>();
+          await t.pumpWidget(
+            MaterialApp(
+              navigatorKey: navigator,
+              home: const Scaffold(body: Text('root')),
+            ),
+          );
+          unawaited(
+            navigator.currentState!.push<void>(
+              MaterialPageRoute(
+                builder: (_) => const Scaffold(body: Text('underlying route')),
+              ),
+            ),
+          );
+          await t.pumpAndSettle();
+          final context = t.element(find.text('underlying route'));
+          unawaited(
+            showUpdateDialog(
+              context,
+              AppConfig.fromJson(configJson()),
+              (_) => answer.future,
+            ),
+          );
+          await t.pumpAndSettle();
+          await t.tap(find.text('تحميل التحديث'));
+          await t.pump();
+          expect(find.byType(AlertDialog), findsOneWidget);
+          final dialogContext = t.element(find.byType(AlertDialog));
+          if (back) {
+            await t.binding.handlePopRoute();
+          } else {
+            await t.tap(find.text('لاحقًا'));
+          }
+          await t.pump(const Duration(milliseconds: 10));
+          expect(dialogContext.mounted, isTrue);
+          expect(ModalRoute.of(dialogContext)!.isCurrent, isFalse);
+          answer.complete(true);
+          await t.pump();
+          expect(navigator.currentState!.canPop(), isTrue);
+          await t.pumpAndSettle();
+          expect(find.text('underlying route'), findsOneWidget);
+        },
+      );
+    }
+
+    testWidgets('pending launch gives way to a required update', (t) async {
+      final answer = Completer<bool>();
+      final harness = Harness(configJson())..launcher = (_) => answer.future;
+      await t.pumpWidget(harness.app());
+      await t.pumpAndSettle();
+      await t.tap(find.text('تحميل التحديث'));
+      await t.pump();
+      harness.serve(configJson(update: 'required'));
+      await harness.updates.check();
+      await t.pumpAndSettle();
+      answer.complete(true);
+      await t.pumpAndSettle();
+      expect(find.text('يلزم تحديث التطبيق'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(t.takeException(), isNull);
+    });
+
+    for (final required in [false, true]) {
+      testWidgets(
+        '${required ? 'required' : 'optional'} actions fit narrow RTL with large text',
+        (t) async {
+          t.view.physicalSize = const Size(320, 568);
+          t.view.devicePixelRatio = 1;
+          addTearDown(t.view.resetPhysicalSize);
+          addTearDown(t.view.resetDevicePixelRatio);
+          final harness = Harness(
+            configJson(update: required ? 'required' : 'optional'),
+          )..launcher = (_) async => false;
+          await t.pumpWidget(harness.app(textScaler: TextScaler.linear(2)));
+          await t.pumpAndSettle();
+          expect(
+            Directionality.of(t.element(find.text('تحميل التحديث'))),
+            TextDirection.rtl,
+          );
+          for (final target in targets.values) {
+            final button = find.text(target.$1);
+            await t.ensureVisible(button);
+            await t.tap(button);
+            await t.pump();
+            expect(harness.opened.last, Uri.parse(target.$2));
+            expect(t.takeException(), isNull);
+          }
+          expect(find.text('تعذر فتح الرابط'), findsOneWidget);
+          if (!required) {
+            await t.ensureVisible(find.text('لاحقًا'));
+            await t.tap(find.text('لاحقًا'));
+            await t.pumpAndSettle();
+            expect(find.byType(AlertDialog), findsNothing);
+          }
+        },
+      );
+    }
   });
 
   group('UpdateGate', () {

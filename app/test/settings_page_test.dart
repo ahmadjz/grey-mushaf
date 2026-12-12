@@ -64,6 +64,43 @@ void main() {
       greaterThan(tester.getBottomLeft(find.text('مصحف التثبيت')).dy),
     );
   });
+  testWidgets('signed-out web Settings keeps the Android download reachable', (
+    tester,
+  ) async {
+    final local = FakeLocal();
+    final engine = SyncEngine(
+      local,
+      PocketBaseApi('http://pb'),
+      online: const Stream.empty(),
+      poll: null,
+    );
+    addTearDown(engine.dispose);
+    Uri? opened;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Reader(
+          pages: pages,
+          store: MemoryRevealStore(),
+          web: true,
+          sync: engine,
+          websiteLauncher: (uri, _) async {
+            opened = uri;
+            return true;
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await openMenuItem(tester, 'الإعدادات');
+    final download = find.text('تحميل تطبيق أندرويد');
+    await tester.ensureVisible(download);
+    await tester.pumpAndSettle();
+    await tester.tap(download);
+    await tester.pumpAndSettle();
+    expect(opened.toString(), 'https://mushaf.ahmadjz.tech/app');
+    expect(engine.signedIn, isFalse);
+    expect(local.syncValue('owner'), isNull);
+  });
   for (final throws in [false, true]) {
     testWidgets('Website launch failure shows SnackBar throws=$throws', (
       tester,

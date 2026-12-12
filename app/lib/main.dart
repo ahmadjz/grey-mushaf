@@ -76,7 +76,7 @@ Future<void> main() async {
     }
 
     final home = kIsWeb
-        ? WebShell(engine: sync, openReader: openReader)
+        ? WebShell(openReader: openReader)
         : await openReader();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       debugPrint('READER_FIRST_FRAME ${DateTime.now().millisecondsSinceEpoch}');

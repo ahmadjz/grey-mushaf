@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:greymushaf/account_screen.dart';
 import 'package:greymushaf/sync.dart';
 import 'package:greymushaf/web_shell.dart';
 import 'package:http/testing.dart';
@@ -14,6 +15,7 @@ void main() {
   late SyncEngine engine;
   late int readersOpened;
   late int failReaderLoads;
+  Completer<Widget>? delayedReader;
 
   setUp(() {
     local = FakeLocal();
@@ -26,25 +28,66 @@ void main() {
     );
     readersOpened = 0;
     failReaderLoads = 0;
+    delayedReader = null;
   });
+  tearDown(() => engine.dispose());
+
+  Widget reader() => Scaffold(
+    body: Builder(
+      builder: (context) => Column(
+        children: [
+          const Text('reader'),
+          TextButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => Scaffold(
+                  appBar: AppBar(),
+                  body: SyncSettings(engine: engine, theme: ThemeData()),
+                ),
+              ),
+            ),
+            child: const Text('settings'),
+          ),
+        ],
+      ),
+    ),
+  );
 
   Future<void> show(WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: WebShell(
-          engine: engine,
           openReader: () async {
-            if (failReaderLoads-- > 0) throw StateError('asset 503');
             readersOpened++;
-            return const Scaffold(body: Text('reader'));
+            if (failReaderLoads-- > 0) throw StateError('asset 503');
+            return delayedReader?.future ?? Future.value(reader());
           },
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump();
   }
 
-  Future<void> signIn(WidgetTester tester) async {
+  testWidgets('signed out opens the reader without a web session', (
+    tester,
+  ) async {
+    await show(tester);
+    expect(find.text('reader'), findsOneWidget);
+    expect(find.byKey(const ValueKey('account-email')), findsNothing);
+    expect(readersOpened, 1);
+    expect(server.requests, isEmpty);
+  });
+
+  testWidgets('Settings sign-in and sign-out preserve reader and navigation', (
+    tester,
+  ) async {
+    await show(tester);
+    final original = tester.element(find.text('reader'));
+    await tester.tap(find.text('settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('account-row')));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('account-email')), 'a@x');
     await tester.enterText(
       find.byKey(const ValueKey('account-password')),
@@ -52,245 +95,62 @@ void main() {
     );
     await tester.tap(find.text('تسجيل الدخول'));
     await tester.pumpAndSettle();
-  }
-
-  testWidgets('signed out, the web opens on sign-in and loads no mushaf', (
-    tester,
-  ) async {
-    await show(tester);
-    expect(find.byKey(const ValueKey('account-email')), findsOneWidget);
-    expect(find.text('reader'), findsNothing);
-    expect(readersOpened, 0);
-    expect(server.sessions, ['DELETE null']);
-  });
-
-  testWidgets('signing in opens the cookie session, then the reader', (
-    tester,
-  ) async {
-    await show(tester);
-    await signIn(tester);
-    expect(server.sessions, ['DELETE null', 'POST token-user-a']);
-    expect(find.text('reader'), findsOneWidget);
+    expect(find.text('تسجيل الخروج'), findsOneWidget);
+    await tester.tap(find.text('تسجيل الخروج'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('account-row')), findsOneWidget);
+    expect(local.syncValue('owner'), 'user-a');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(tester.element(find.text('reader')), same(original));
     expect(readersOpened, 1);
+    expect(server.sessions, isEmpty);
   });
 
-  testWidgets('a signed-in browser reopens the session before the reader', (
-    tester,
-  ) async {
-    await local.saveSyncValues({'token': 'old', 'owner': 'user-a'});
-    await show(tester);
-    expect(server.sessions, ['POST old']);
-    expect(find.text('reader'), findsOneWidget);
-  });
-
-  testWidgets('a refused session signs out and shows sign-in again', (
+  testWidgets('session failures never block a saved signed-in browser', (
     tester,
   ) async {
     await local.saveSyncValues({'token': 'expired', 'owner': 'user-a'});
     server.sessionStatus = 401;
     await show(tester);
-    expect(engine.signedIn, isFalse);
-    expect(find.byKey(const ValueKey('account-email')), findsOneWidget);
-    expect(readersOpened, 0);
-  });
-
-  testWidgets('a renewed token renews the cookie', (tester) async {
-    await local.saveSyncValues({'token': 'old', 'owner': 'user-a'});
-    await show(tester);
-    await engine.sync();
-    await tester.pumpAndSettle();
-    expect(server.sessions, ['POST old', 'POST fresh-user-a']);
-    expect(readersOpened, 1);
-  });
-
-  testWidgets('signing out clears the cookie and closes every screen', (
-    tester,
-  ) async {
-    await show(tester);
-    await signIn(tester);
-    final context = tester.element(find.text('reader'));
-    Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => const Text('settings')));
-    await tester.pumpAndSettle();
-    await engine.signOut();
-    await tester.pumpAndSettle();
-    expect(server.sessions, [
-      'DELETE null',
-      'POST token-user-a',
-      'DELETE null',
-    ]);
-    expect(find.text('settings'), findsNothing);
-    expect(find.text('reader'), findsNothing);
-    expect(find.byKey(const ValueKey('account-email')), findsOneWidget);
-  });
-
-  testWidgets('no connection offers a retry instead of the reader', (
-    tester,
-  ) async {
-    await local.saveSyncValues({'token': 'old', 'owner': 'user-a'});
-    server.failNextWith = null;
-    server.sessionStatus = 503;
-    await show(tester);
-    expect(find.text('reader'), findsNothing);
-    expect(find.text('إعادة المحاولة'), findsOneWidget);
-    server.sessionStatus = 204;
-    await tester.tap(find.text('إعادة المحاولة'));
-    await tester.pumpAndSettle();
     expect(find.text('reader'), findsOneWidget);
+    expect(local.syncValue('token'), 'expired');
+    expect(server.sessions, isEmpty);
   });
 
-  testWidgets('a failed mushaf load offers Retry, which loads again', (
-    tester,
-  ) async {
-    await local.saveSyncValues({'token': 'old', 'owner': 'user-a'});
+  testWidgets('a failed anonymous asset load offers retry', (tester) async {
     failReaderLoads = 1;
     await show(tester);
-    expect(find.text('إعادة المحاولة'), findsOneWidget);
+    expect(find.text('تعذر تحميل المصحف'), findsOneWidget);
     expect(find.text('reader'), findsNothing);
     await tester.tap(find.text('إعادة المحاولة'));
     await tester.pumpAndSettle();
     expect(find.text('reader'), findsOneWidget);
+    expect(readersOpened, 2);
+    expect(server.sessions, isEmpty);
   });
 
-  testWidgets('sign-out waits for a slow sign-in cookie, then clears it', (
+  testWidgets('sign-out during loading retains the pending reader', (
     tester,
   ) async {
     await local.saveSyncValues({'token': 'old', 'owner': 'user-a'});
-    final release = Completer<void>();
-    server.pauseSession = (request) async {
-      if (request.method == 'POST') await release.future;
-    };
-    await tester.pumpWidget(
-      MaterialApp(
-        home: WebShell(
-          engine: engine,
-          openReader: () async => const Text('reader'),
-        ),
-      ),
-    );
+    delayedReader = Completer<Widget>();
+    await show(tester);
     await engine.signOut();
-    await tester.pump();
-    expect(server.sessions, ['POST old']);
-    release.complete();
+    delayedReader!.complete(reader());
     await tester.pumpAndSettle();
-    expect(server.sessions, ['POST old', 'DELETE null']);
-    expect(find.text('reader'), findsNothing);
-    expect(find.byKey(const ValueKey('account-email')), findsOneWidget);
-  });
-
-  testWidgets('a sign-in after a slow sign-out sets the cookie last', (
-    tester,
-  ) async {
-    final release = Completer<void>();
-    server.pauseSession = (request) async {
-      if (request.method == 'DELETE') await release.future;
-    };
-    await show(tester);
-    await tester.enterText(find.byKey(const ValueKey('account-email')), 'a@x');
-    await tester.enterText(
-      find.byKey(const ValueKey('account-password')),
-      'right-password',
-    );
-    await tester.tap(find.text('تسجيل الدخول'));
-    await tester.pump();
-    await tester.pump();
-    expect(server.sessions, ['DELETE null']);
-    release.complete();
-    await tester.pumpAndSettle();
-    expect(server.sessions, ['DELETE null', 'POST token-user-a']);
     expect(find.text('reader'), findsOneWidget);
+    expect(readersOpened, 1);
+    expect(server.sessions, isEmpty);
   });
 
-  testWidgets('a failed cookie clear is retried at the next start', (
-    tester,
-  ) async {
-    server.sessionStatus = 503;
+  testWidgets('a reader completed after disposal is ignored', (tester) async {
+    delayedReader = Completer<Widget>();
     await show(tester);
+    await tester.pumpWidget(const MaterialApp(home: Text('replacement')));
+    delayedReader!.complete(reader());
+    await tester.pumpAndSettle();
+    expect(find.text('replacement'), findsOneWidget);
     expect(tester.takeException(), isNull);
-    expect(server.sessions, ['DELETE null']);
-  });
-
-  testWidgets('a failed cookie clear keeps retrying while signed out', (
-    tester,
-  ) async {
-    server.sessionStatus = 503;
-    await show(tester);
-    server.sessionStatus = 204;
-    await tester.pump(const Duration(seconds: 31));
-    await tester.pumpAndSettle();
-    expect(server.sessions, ['DELETE null', 'DELETE null']);
-    await tester.pump(const Duration(minutes: 2));
-    expect(server.sessions, ['DELETE null', 'DELETE null']);
-  });
-
-  testWidgets('a late refusal of an old token keeps a newer sign-in', (
-    tester,
-  ) async {
-    await local.saveSyncValues({'token': 'old', 'owner': 'user-a'});
-    final release = Completer<void>();
-    server.sessionStatusOf = (request) =>
-        request.headers['Authorization'] == 'old' ? 401 : 204;
-    server.pauseSession = (request) async {
-      if (request.headers['Authorization'] == 'old') await release.future;
-    };
-    await tester.pumpWidget(
-      MaterialApp(
-        home: WebShell(
-          engine: engine,
-          openReader: () async => const Text('reader'),
-        ),
-      ),
-    );
-    await local.saveSyncValues({'token': 'newer'});
-    engine.localChanged();
-    release.complete();
-    await tester.pumpAndSettle();
-    expect(engine.signedIn, isTrue);
-    expect(server.sessions, ['POST old', 'POST newer']);
-    expect(find.text('reader'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 4));
-    await tester.pumpAndSettle();
-  });
-
-  testWidgets('a sign-in after a failed one opens the reader, not Retry', (
-    tester,
-  ) async {
-    await local.saveSyncValues({'token': 'old', 'owner': 'user-a'});
-    server.sessionStatus = 503;
-    await show(tester);
-    expect(find.text('إعادة المحاولة'), findsOneWidget);
-    await engine.signOut();
-    await tester.pumpAndSettle();
-    server.sessionStatus = 204;
-    await signIn(tester);
-    expect(find.text('reader'), findsOneWidget);
-  });
-
-  testWidgets('a session answered after a client failure is still cleared', (
-    tester,
-  ) async {
-    await show(tester);
-    server.sessionStatusOf = (request) => request.method == 'POST' ? 503 : 204;
-    await signIn(tester);
-    await engine.signOut();
-    await tester.pumpAndSettle();
-    expect(server.sessions.first, 'DELETE null');
-    expect(server.sessions.last, 'DELETE null');
-    expect(server.sessions.where((s) => s.startsWith('DELETE')), hasLength(2));
-  });
-
-  testWidgets('a failing sign-out does not stop later cookie calls', (
-    tester,
-  ) async {
-    await local.saveSyncValues({'token': 'old', 'owner': 'user-a'});
-    server.sessionStatus = 401;
-    local.failSaves = true;
-    await show(tester);
-    expect(tester.takeException(), isNull);
-    expect(find.text('سجّل الدخول مجددًا'), findsOneWidget);
-    local.failSaves = false;
-    await engine.signOut();
-    await tester.pumpAndSettle();
-    expect(server.sessions.last, 'DELETE null');
   });
 }

@@ -23,6 +23,8 @@ def dataset_server(tmp_path_factory):
     (media / 'releases/1').mkdir(parents=True)
     (web / 'public').mkdir(); (web / 'public/index.html').write_text('Flutter shell')
     (web / 'private').mkdir(); (web / 'private/secret.json').write_text('PRIVATE')
+    (web / 'private/mushaf').mkdir()
+    (web / 'private/mushaf/pages.json').write_bytes(b'PUBLIC-MUSHAF-PAGES')
     (media / '.upload-partial').mkdir(); (media / '.upload-partial/secret.json').write_text('STAGING')
     raw = b'{"schema":1,"version":1,"entries":[]}'
     (media / 'releases/1/mutashabihat.json').write_bytes(raw)
@@ -72,7 +74,9 @@ def test_json_get_head_hash_freshness_and_old_release(dataset_server):
         (media / 'version.json').write_text(json.dumps(updated))
         assert json.loads(get(base, prefix + 'version.json')[2])['version'] == 2
         assert get(base, prefix + manifest['url'])[2] == raw
-        assert get(base, '/assets/assets/mushaf/pages.json')[0] == 401
+        status, headers, body = get(base, '/assets/assets/mushaf/pages.json')
+        assert (status, body) == (200, b'PUBLIC-MUSHAF-PAGES')
+        assert 'private' in headers['Cache-Control'] and 'no-store' in headers['Cache-Control']
     finally: (media / 'version.json').write_text(json.dumps(manifest))
 
 

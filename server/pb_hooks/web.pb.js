@@ -1,5 +1,5 @@
 /// <reference path="../pb_data/types.d.ts" />
-// The mushaf files sit in private/, outside the public dir, so no path spelling can reach them through the shell route.
+// Serve mushaf assets only through their dedicated no-store route, never a stale public copy.
 
 routerAdd("GET", "/{path...}", (e) => {
   const parts = [];
@@ -13,17 +13,14 @@ routerAdd("GET", "/{path...}", (e) => {
     throw new NotFoundError();
   }
   e.response.header().set("Cache-Control", "no-cache");
-  return $apis.static(($os.getenv("MUSHAF_WEB_DIR") || "/pb/web") + "/public", true)(e);
+  const fallback = path !== "assets" && !path.startsWith("assets/");
+  return $apis.static(($os.getenv("MUSHAF_WEB_DIR") || "/pb/web") + "/public", fallback)(e);
 });
 
 routerAdd("GET", "/assets/assets/{path...}", (e) => {
   e.response.header().set("Cache-Control", "private, no-store");
-  let record = null;
-  try {
-    record = $app.findAuthRecordByToken(e.request.cookie("mushaf_session").value, "auth");
-  } catch (_) {}
-  if (!record || record.collection().name !== "users") {
-    throw new UnauthorizedError("Sign in to read the mushaf.");
+  if (e.request.pathValue("path").split("/").some((part) => part === "..")) {
+    throw new NotFoundError();
   }
   return $apis.static(($os.getenv("MUSHAF_WEB_DIR") || "/pb/web") + "/private", false)(e);
 });

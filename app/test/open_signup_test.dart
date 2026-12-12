@@ -42,9 +42,14 @@ void main() {
           MaterialApp(
             home: web
                 ? WebShell(
-                    engine: engine,
-                    openReader: () async =>
-                        const Scaffold(body: Text('reader')),
+                    openReader: () async => Scaffold(
+                      body: Column(
+                        children: [
+                          const Text('reader'),
+                          SyncSettings(engine: engine, theme: ThemeData()),
+                        ],
+                      ),
+                    ),
                   )
                 : Scaffold(
                     body: SyncSettings(engine: engine, theme: ThemeData()),
@@ -52,10 +57,8 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        if (!web) {
-          await tester.tap(find.text('الحساب'));
-          await tester.pumpAndSettle();
-        }
+        await tester.tap(find.text('الحساب'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('إنشاء حساب'));
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('account-invite')), findsNothing);

@@ -56,6 +56,8 @@ def server(tmp_path_factory):
     (web / 'public' / 'assets' / 'assets' / 'mushaf' / '50.json').write_text('{"page": 50, "stale": 1}')
     (web / 'private' / 'mushaf').mkdir(parents=True)
     (web / 'private' / 'mushaf' / '50.json').write_text('{"page": 50}')
+    (web / 'private' / 'mushaf' / 'font.ttf').write_bytes(b'FONT-FIXTURE')
+    (web / 'escape-sentinel.txt').write_bytes(b'OUTSIDE-PRIVATE-SENTINEL')
     with socket.socket() as probe:
         probe.bind(('127.0.0.1', 0))
         port = probe.getsockname()[1]
@@ -249,18 +251,20 @@ def session_cookie(headers):
 MUSHAF_PAGE = '/assets/assets/mushaf/50.json'
 
 
-def test_signed_out_gets_the_shell_but_no_mushaf(server):
+def test_signed_out_gets_the_shell_and_mushaf(server):
     base, _ = server
     status, _, body = fetch(base, 'GET', '/')
     assert (status, body) == (200, b'<html>shell</html>')
     assert fetch(base, 'GET', '/surah/2')[2] == b'<html>shell</html>'
     assert fetch(base, 'GET', '/assets/AssetManifest.bin.json')[0] == 200
     status, headers, body = fetch(base, 'GET', MUSHAF_PAGE)
-    assert status == 401 and b'page' not in body
+    assert (status, body) == (200, b'{"page": 50}')
+    assert 'private' in headers['Cache-Control']
+    assert fetch(base, 'GET', '/assets/assets/mushaf/font.ttf')[2] == b'FONT-FIXTURE'
     assert 'no-store' in headers['Cache-Control']
 
 
-def test_a_signed_in_cookie_opens_the_mushaf_until_sign_out(server):
+def test_legacy_session_endpoints_still_work_but_reading_survives_sign_out(server):
     base, admin = server
     _, token = sign_up(base, admin)
     status, headers, _ = fetch(base, 'POST', '/api/mushaf/session', token=token)
@@ -275,6 +279,7 @@ def test_a_signed_in_cookie_opens_the_mushaf_until_sign_out(server):
     assert status == 204
     assert session_cookie(headers).value == ''
     assert headers['Set-Cookie'].lower().count('max-age=0') == 1
+    assert fetch(base, 'GET', MUSHAF_PAGE)[2] == b'{"page": 50}'
 
 
 def test_only_a_users_token_makes_a_session(server):
@@ -283,7 +288,7 @@ def test_only_a_users_token_makes_a_session(server):
     assert fetch(base, 'POST', '/api/mushaf/session', token='garbage')[0] == 401
     assert fetch(base, 'POST', '/api/mushaf/session', token=admin)[0] in (401, 403)
     for cookie in ('garbage', admin):
-        assert fetch(base, 'GET', MUSHAF_PAGE, cookie=cookie)[0] == 401
+        assert fetch(base, 'GET', MUSHAF_PAGE, cookie=cookie)[2] == b'{"page": 50}'
 
 
 def test_the_cookie_alone_never_reads_or_writes_records(server):
@@ -313,9 +318,12 @@ def test_the_cookie_alone_never_reads_or_writes_records(server):
     '/ASSETS%2Fassets/mushaf/50.json',
     '/assets%2fASSETS%2fmushaf%2f50.json',
 ])
-def test_no_path_spelling_reaches_the_mushaf_signed_out(server, path):
+def test_alternate_paths_never_serve_a_stale_public_copy(server, path):
     base, _ = server
-    assert b'"page": 50' not in fetch(base, 'GET', path)[2]
+    status, headers, body = fetch(base, 'GET', path)
+    assert b'stale' not in body
+    if body == b'{"page": 50}':
+        assert status == 200 and 'no-store' in headers['Cache-Control']
 
 
 def test_a_stale_copy_in_the_public_folder_is_never_served(server):
@@ -330,7 +338,8 @@ def test_a_stale_copy_in_the_public_folder_is_never_served(server):
             if status not in (301, 307, 308):
                 break
             status, headers, body = fetch(base, 'GET', headers['Location'])
-        assert b'stale' not in body and status == 404
+        assert b'stale' not in body
+        assert status == 404 or (status == 200 and body == b'{"page": 50}' and 'no-store' in headers['Cache-Control'])
 
 
 def test_unknown_api_paths_stay_api_errors(server):
@@ -585,7 +594,7 @@ def test_two_unverified_users_own_status_and_all_action_collections(server):
             assert call(base, 'POST', path, {**body, 'uuid': str(uuid.uuid4())}, theirs)[0] >= 400
 
 
-def test_expired_users_token_cannot_open_private_assets(server):
+def test_expired_session_is_refused_but_public_reading_still_works(server):
     base, admin = server
     collection = call(base, 'GET', '/api/collections/users', token=admin)[1]
     options = dict(collection['authToken'])
@@ -594,6 +603,27 @@ def test_expired_users_token_cannot_open_private_assets(server):
         _, token = sign_up(base, admin)
         time.sleep(10.3)
         assert fetch(base, 'POST', '/api/mushaf/session', token=token)[0] in (401, 403)
-        assert fetch(base, 'GET', MUSHAF_PAGE, cookie=token)[0] == 401
+        assert fetch(base, 'GET', MUSHAF_PAGE, cookie=token)[2] == b'{"page": 50}'
     finally:
         assert call(base, 'PATCH', '/api/collections/users', {'authToken': options}, admin)[0] == 200
+
+
+@pytest.mark.parametrize('path', [
+    '/assets/assets/../escape-sentinel.txt',
+    '/assets/assets/./../escape-sentinel.txt',
+    '/assets/assets/mushaf/../../escape-sentinel.txt',
+    '/assets/assets/%2e%2e/escape-sentinel.txt',
+    '/assets/assets/%2e%2e%2fescape-sentinel.txt',
+    '/assets/assets/mushaf/%2e%2e/%2e%2e/escape-sentinel.txt',
+    '/assets/assets/%252e%252e%252fescape-sentinel.txt',
+])
+def test_public_assets_cannot_escape_private_directory(server, path):
+    base, _ = server
+    status, headers, body = fetch(base, 'GET', path)
+    for _ in range(3):
+        assert b'OUTSIDE-PRIVATE-SENTINEL' not in body
+        if status not in (301, 307, 308):
+            break
+        status, headers, body = fetch(base, 'GET', headers['Location'])
+    assert b'OUTSIDE-PRIVATE-SENTINEL' not in body
+    assert status in (400, 404)

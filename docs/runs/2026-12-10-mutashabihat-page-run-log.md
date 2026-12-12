@@ -83,3 +83,6 @@ Next action: none for this feature; next app release (scripts/release_vps.sh) sh
 - Video by Astra video-maker 01a25ef4: ~/Videos/mushaf-mutashabihat.mp4 (56 s, 860×1864), «عرض المتشابهات والانتقال إلى مواضعها»; live /tutorials 4 cards anonymous, video 200/206 video/mp4, sha256 777436e4… matches, old 3 unchanged. Manifest 7aad929.
 - Release 1.0.9 (a771382): dry run ok; APK 1.0.9 (code 2011) signer ok, latest 1.0.9, min 1.0.1 (optional); web deployed main.dart.js d3a05f01eb796f90. VPS inputs preflight passed both.
 - not observed: phone/Boox install of 1.0.9.
+
+## Tutorial video 5 (owner ask, codex-only, 2026-12-12)
+- Astra video-maker 01a25ef4 recorded ~/Videos/mushaf-flagged-pages.mp4 (48.5 s, 860×1864, sha256 792b3746…) from a clean worktree of e67f8d0: «مراجعة صفحات الكلمات المعلّمة فقط». Frames checked by Claude. Live on /tutorials as card 5, old 4 unchanged (checksums matched). Video shows the unreleased clear-marks menu entry.

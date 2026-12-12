@@ -863,3 +863,11 @@ reminders are later parts.
 
 211. **The app invites suggestions and bug reports** through the channel's direct messages,
      `https://t.me/thabit_mushaf?direct`, on Android and web. It sits in Settings, next to the version number.
+
+## R212 (2026-12-12, owner): overlapping mutashabihat entries are merged
+
+212. **When one entry's ayahs sit inside another entry, merge them into the bigger entry**, which then
+     cites every book. Each ayah keeps the longer marked passage and every highlighted word from both.
+     This applies to every new book import and to the existing overlapping entries (184 cases on
+     2026-12-12). Example: Durra's 2:170 / 31:21 pair folds into al-Burhan's 2:170 / 5:104 / 31:21
+     entry, keeping Durra's longer passage from «وَإِذَا قِيلَ لَهُمُ».

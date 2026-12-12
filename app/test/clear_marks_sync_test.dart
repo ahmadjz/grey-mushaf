@@ -70,14 +70,28 @@ void main() {
     store = await SqliteRevealStore.open(databasePath: '${dir.path}/a.db');
     final removals = await store.pendingUploads(SyncKind.word, limit: 2000);
     expect(removals, hasLength(1000));
-    await peer.applyRemote(removals);
-    for (final r in removals) {
-      expect(peer.state(r.fields['word'] as String), (black: false, count: 1));
-    }
     sync = engine();
     await sync.sync();
     expect(await store.pendingCount(), 0);
     expect(server.records['word_actions'], hasLength(1000));
+    final peerSync = SyncEngine(
+      peer,
+      PocketBaseApi(
+        'http://pb',
+        client: MockClient(server.handle),
+        retryDelay: Duration.zero,
+      ),
+      online: const Stream.empty(),
+      poll: null,
+    );
+    await peerSync.signIn('a@x', 'right-password');
+    await peerSync.sync();
+    expect(peer.syncValue('cursor_word'), '1000');
+    for (final r in removals) {
+      expect(peer.state(r.fields['word'] as String), (black: false, count: 1));
+    }
+    peerSync.dispose();
+
     // Older unseen edits stay cleared; a genuinely newer offline edit wins.
     final key = reveals.first.fields['word'] as String;
     final clearAt = removals

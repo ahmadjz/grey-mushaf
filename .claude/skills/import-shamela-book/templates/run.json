@@ -21,7 +21,7 @@
   "profile": {
     "author_start": null,
     "editor_ranges": [],
-    "discussion": "REPLACE: how author discussions start; distinguish editor notes and continuations",
+    "discussion": "REPLACE: how author discussions start; distinguish editor notes and continuations. Quote pages use two inclusive Shamela endpoints [first, last]. For one page, repeat the endpoint as [n, n].",
     "volumes": [
       {
         "from": 1,

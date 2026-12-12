@@ -301,6 +301,10 @@ evidence. Set `pilot_page` to a page in a batch owning pinned citations and run 
 normal launcher with `--stop-after pilot`. The two independent processes must
 produce at least one checked explanation for the pilot to complete.
 
+Quote evidence uses two inclusive Shamela page IDs. Repeat the page for a
+single-page quote, for example `[223, 223]`. Keep that instruction in the reviewed
+profile when adapting the example config.
+
 Ownership is by the citation's earliest Shamela page. Check continuation pages
 even across the batch boundary. Each exact (entry ID, citation ID) appears once
 with checked explanations or a specific located exclusion. One discussion can

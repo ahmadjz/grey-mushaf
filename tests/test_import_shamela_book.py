@@ -1,5 +1,8 @@
 import importlib.util
 import json
+import shutil
+import io
+import tarfile
 from pathlib import Path
 import subprocess
 import sys
@@ -58,8 +61,15 @@ def job(tmp_path):
         git(repo, 'config', 'user.email', 'fixture@example.invalid')
     (project / '.gitignore').write_text('assets-src/\n')
     write(dataset / 'data/002.json', [entry('owner-pair', 2)])
-    (dataset / 'schema.json').write_text('{}')
-    git(dataset, 'add', 'data/002.json', 'schema.json')
+    real = Path.home() / 'Documents/quran-mutashabihat'
+    # Exercise the real frozen v8 implementation/resources in an isolated git repo.
+    raw = subprocess.check_output(['git', '-C', str(real), 'archive', '1e8fa9e',
+        'tools', 'third_party', 'schema.json', 'export/schema.json', 'export/LICENSE-TANZIL.txt'])
+    with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
+        archive.extractall(dataset, filter='data')
+    tracked = [str(p.relative_to(dataset)) for name in ('tools', 'third_party', 'export')
+               for p in (dataset / name).rglob('*') if p.is_file()]
+    git(dataset, 'add', 'data/002.json', 'schema.json', *tracked)
     git(dataset, 'commit', '-qm', 'Fixture')
     fake = tmp_path / 'transport.py'
     fake.write_text('''import json, os, pathlib, sys
@@ -68,7 +78,9 @@ mode = args.pop(0)
 root = pathlib.Path(__file__).parent
 with (root / "calls.jsonl").open("a") as f:
     f.write(json.dumps({"mode": mode, "args": args, "pid": os.getpid()}) + "\\n")
-if mode == "scrape":
+if mode == "preflight":
+    print(json.dumps({"github_account": "fixture", "models": ["gpt-6-astra", "gpt-5.6-sol"]}))
+elif mode == "scrape":
     book, out = int(args[0]), pathlib.Path(args[1])
     out.mkdir(parents=True, exist_ok=True)
     pages = [{"page_id": n, "page_num": str(n), "chapter": "Chapter", "text": "Text " + str(n)} for n in (1, 2)]
@@ -76,7 +88,7 @@ if mode == "scrape":
     (out / "book.txt").write_text("Book text")
     (out / "raw").mkdir(exist_ok=True)
     for p in pages: (out / "raw" / (str(p["page_id"]) + ".html")).write_text("<title>Edition</title>")
-    report = {"book_id": book, "last_page_id": 2, "page_count": 2, "empty_pages": [], "gaps": [], "failures": {}}
+    report = {"book_id": book, "last_page_id": 2, "page_count": 2, "empty_pages": [], "gaps": [], "failures": {}, "terminal_evidence": {"page_id": 2, "last_link": 2, "next_link": None, "next_disabled": True}}
     if (root / "gap").exists(): report["gaps"] = [2]
     (out / "report.json").write_text(json.dumps(report))
 elif mode == "codex":
@@ -86,7 +98,7 @@ elif mode == "codex":
     if stage == "check" and (root / "interrupt").exists(): sys.exit(9)
     if stage == "extract":
         eid = "book-b" + str(context["from"])
-        e = {"id": eid, "kind": "pair", "status": "verified", "sources": [{"id": "book", "type": "book", "ref": "Edition", "locator": "p. 1; Shamela 42 page 1"}], "members": [{"ayah": a, "ranges": [[1, 4]], "source_ids": ["book"]} for a in ("2:170", "31:21")]}
+        e = {"id": eid, "kind": "pair", "status": "verified", "sources": [{"id": "book", "type": "book", "ref": "Edition", "locator": "p. " + str(context["from"]) + "; Shamela 42 page " + str(context["from"])}], "members": [{"ayah": a, "ranges": [[1, 4]], "source_ids": ["book"]} for a in ("2:170", "31:21")]}
         result = {"entries": [e], "coverage": [{"page_id": n, "entry_ids": [eid], "skips": []} for n in range(context["from"], context["to"] + 1)]}
     else:
         result = json.loads(pathlib.Path(context["extracted"]).read_text())
@@ -106,7 +118,12 @@ elif mode == "dataset":
               'ref': 'Edition', 'version': 9, 'batch_size': 1, 'dataset_repo': str(dataset),
               'scrape_command': [sys.executable, str(fake), 'scrape'],
               'codex_command': [sys.executable, str(fake), 'codex'],
-              'dataset_command': [sys.executable, str(fake), 'dataset']}
+              'dataset_command': [sys.executable, str(fake), 'dataset'],
+              'preflight_command': [sys.executable, str(fake), 'preflight'],
+              'expected_base': git(dataset, 'rev-parse', 'HEAD'), 'github_account': 'fixture',
+              'profile': {'author_start': 1, 'editor_ranges': [], 'discussion': 'Heading starts a discussion',
+                          'volumes': [{'from': 1, 'to': 2, 'label': '1', 'printed_pages': '1–2',
+                                       'evidence': [1, 2]}]}}
     config_path = write(tmp_path / 'config.json', config)
     return project, dataset, config_path, tmp_path
 
@@ -126,8 +143,9 @@ def test_full_corroboration_preserves_every_member_and_highlight(runner, tmp_pat
     checked['review'] = [{'entry_id': 'book-pair', 'result': 'Confirmed'}]
     path = write(tmp_path / 'checked.json', checked)
     rows = runner.combine(baseline, [path], 'book', 'Edition')
-    assert [r['id'] for r in rows] == ['owner-pair', 'book-pair']
-    assert rows[1] == checked['entries'][0]
+    assert rows[0]['id'] == 'owner-pair'
+    assert rows[1]['id'].startswith('book-')
+    assert dict(rows[1], id='book-pair') == checked['entries'][0]
     assert (baseline / '002.json').read_bytes() == before
     write(path, {'entries': [{'id': 'owner-pair', 'locator': 'p. 1'}]})
     with pytest.raises(ValueError): runner.combine(baseline, [path], 'book', 'Edition')
@@ -144,6 +162,7 @@ def test_staging_preserves_dataset_bytes_and_appends_imports(runner, job, with_i
             json.dumps(value, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     git(dataset, 'add', *[f'data/{surah:03}.json' for surah in range(1, 99)])
     git(dataset, 'commit', '-qm', 'Canonical baseline')
+    cfg = json.loads(config.read_text()); cfg['expected_base'] = git(dataset, 'rev-parse', 'HEAD'); write(config, cfg)
     if not with_import:
         transport = tmp / 'transport.py'
         transport.write_text(transport.read_text()
@@ -155,7 +174,9 @@ def test_staging_preserves_dataset_bytes_and_appends_imports(runner, job, with_i
         staged = run / 'data' / path.name
         if with_import and path.name == '002.json':
             entries = json.loads(staged.read_text())
-            assert [e['id'] for e in entries] == ['owner-z', 'owner-a', 'book-b1', 'book-b2']
+            assert [e['id'] for e in entries[:2]] == ['owner-z', 'owner-a']
+            assert len(entries) == 4 and len({e['id'] for e in entries}) == 4
+            assert all(e['id'].startswith('book-') for e in entries[2:])
             assert entries[:2] == baseline
             assert staged.read_bytes() == (json.dumps(entries, ensure_ascii=False, indent=2) + '\n').encode()
         else:
@@ -171,8 +192,9 @@ def test_combine_refuses_baseline_edits_and_id_collisions(runner, tmp_path):
     with pytest.raises(ValueError, match='Baseline edit'):
         runner.combine(tmp_path / 'data', [path], 'book', 'Edition')
     write(tmp_path / 'data/002.json', [entry('owner-pair')])
-    with pytest.raises(ValueError, match='duplicate imported id'):
-        runner.combine(tmp_path / 'data', [path, path], 'book', 'Edition')
+    rows = runner.combine(tmp_path / 'data', [path, path], 'book', 'Edition')
+    assert len(rows) == 2  # Repeated identical evidence is idempotent.
+    assert dict(rows[-1], id='book-pair') == value['entries'][0]
 
 
 def test_coverage_requires_all_pages_and_complete_citations(runner):
@@ -328,3 +350,198 @@ def test_resume_refuses_a_different_resolved_book_before_scraping(runner, job):
     assert json.loads(manifest_before)['book_id'] == 42
     cfg['input'] = '42'; write(config, cfg)
     runner.run(config, project, stop_after='scrape')
+
+
+def checked(value):
+    value.update(verdict='checked', review=[{'entry_id': e['id'], 'result': 'Confirmed cells/page'}
+                                           for e in value['entries']])
+    return value
+
+
+@pytest.mark.parametrize('bad', ['json', 'cells', 'candidate', 'schema'])
+def test_invalid_zero_exit_is_bounded_and_keeps_attempt_evidence(runner, job, bad):
+    project, _, config, tmp = job
+    script = tmp / 'transport.py'
+    mutation = {'json': '"not json"', 'cells': 'json.dumps(dict(result, entries=[dict(result["entries"][0], members=[dict(m, ranges=[[1, 999]]) for m in result["entries"][0]["members"]])]))',
+                'candidate': 'json.dumps(dict(result, entries=[dict(result["entries"][0], status="candidate")]))',
+                'schema': 'json.dumps(dict(result, entries=[dict(result["entries"][0], extra=True)]))'}[bad]
+    script.write_text(script.read_text().replace('write_text(json.dumps(result))', f'write_text({mutation})'))
+    for _ in range(2):
+        with pytest.raises((ValueError, RuntimeError)):
+            runner.run(config, project)
+    with pytest.raises(RuntimeError, match='Two attempts'):
+        runner.run(config, project)
+    folder = project / 'assets-src/books/book/import/proof/batches/1'
+    stage = 'check' if bad == 'candidate' else 'extract'
+    for number in (1, 2):
+        assert len(list(folder.glob(f'{stage}.attempt-{number}.*.log'))) == 1
+        assert len(list(folder.glob(f'{stage}.attempt-{number}.*.json'))) == 1
+    calls = [json.loads(x) for x in (tmp / 'calls.jsonl').read_text().splitlines()]
+    assert len([c for c in calls if c['mode'] == 'codex']) == (3 if bad == 'candidate' else 2)
+    manifest = json.loads((folder.parents[1] / 'manifest.json').read_text())
+    assert not manifest['batches']['1'].get(stage)
+
+
+def test_checked_candidates_are_refused(runner):
+    value = checked(fragment())
+    value['entries'][0]['status'] = 'candidate'
+    with pytest.raises(ValueError, match='verified'):
+        runner.validate_fragment(value, [1], 'book', 'Edition', checked=True)
+
+
+@pytest.mark.parametrize('mutation', ['author', 'volume', 'editor', 'discussion', 'base', 'account'])
+def test_profile_and_preflight_refuse_incomplete_inputs(runner, job, mutation):
+    project, _, config, tmp = job
+    cfg = json.loads(config.read_text())
+    if mutation == 'author': cfg['profile']['author_start'] = 3
+    if mutation == 'volume': cfg['profile']['volumes'][0]['to'] = 1
+    if mutation == 'editor': cfg['profile']['editor_ranges'] = [[2, 1]]
+    if mutation == 'discussion': cfg['profile']['discussion'] = ''
+    if mutation == 'base': cfg['expected_base'] = 'v999'
+    if mutation == 'account': cfg['github_account'] = 'wrong'
+    write(config, cfg)
+    with pytest.raises((ValueError, subprocess.CalledProcessError)):
+        runner.run(config, project)
+    calls = [json.loads(x) for x in (tmp / 'calls.jsonl').read_text().splitlines()] if (tmp / 'calls.jsonl').exists() else []
+    assert not any(c['mode'] == 'codex' for c in calls)
+
+
+def test_profile_changes_invalidate_extract_and_check(runner, job):
+    project, _, config, tmp = job
+    runner.run(config, project)
+    before = len((tmp / 'calls.jsonl').read_text().splitlines())
+    cfg = json.loads(config.read_text()); cfg['profile']['discussion'] = 'New reviewed heading structure'
+    write(config, cfg)
+    run = runner.run(config, project)
+    calls = [json.loads(x) for x in (tmp / 'calls.jsonl').read_text().splitlines()[before:]]
+    assert len([c for c in calls if c['mode'] == 'codex']) == 4
+    prompt = (run / 'batches/1/check.prompt.txt').read_text()
+    assert 'New reviewed heading structure' in prompt
+    assert 'evidence_probe' in prompt
+
+
+def test_real_merger_is_deterministic_lossless_and_maps_evidence(runner, job):
+    project, dataset, _, tmp = job
+    baseline = tmp / 'baseline'
+    write(baseline / '002.json', [entry('owner-pair', 2)])
+    before = (baseline / '002.json').read_bytes()
+    a, b = checked(fragment(eid='book-same')), checked(fragment((2,), eid='book-same'))
+    a['entries'][0]['note'] = 'First discussion'
+    b['entries'][0]['note'] = 'Second discussion'
+    b['entries'][0]['sources'][0]['locator'] = 'p. 2; Shamela 42 page 2'
+    for m in b['entries'][0]['members']:
+        m['diff'] = [[3, 3]]; m['diff_evidence'] = 'Word three, p. 2.'
+    separate = [write(tmp / 'a.json', a), write(tmp / 'b.json', b)]
+    # The same discussions in one batch, with different model ids, must consolidate identically.
+    b2 = json.loads(json.dumps(b)); b2['entries'][0]['id'] = 'book-changed-boundary'
+    b2['entries'][0]['members'].reverse()
+    together = {'entries': a['entries'] + b2['entries'], 'coverage': [a['coverage'][0],
+                dict(b['coverage'][0], entry_ids=['book-changed-boundary'])]}
+    together = checked(together)
+    results = []
+    for i, paths in enumerate((separate, list(reversed(separate)), [write(tmp / 'together.json', together)])):
+        id_map = {}
+        rows = runner.combine(baseline, paths, 'book', 'Edition', id_map=id_map)
+        data = tmp / f'merge-{i}/data'; write(data / '002.json', rows)
+        report = tmp / f'merge-{i}/report.json'
+        proc = subprocess.run([sys.executable, str(dataset / 'tools/dataset.py'), 'merge', '--data', str(data),
+                               '--report', str(report)], capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        runner.annotate_merge_report(report, id_map)
+        result = json.loads((data / '002.json').read_text())
+        mapping = json.loads(report.read_text())
+        assert len(result) == 1
+        row = result[0]
+        assert row['id'] == min(e['id'] for e in rows)  # R212 lexical-minimum equal sets.
+        assert row['note'] == 'First discussion\n\nSecond discussion'
+        assert len(row['sources']) == 2
+        assert mapping['source_aliases']
+        for member in row['members']:
+            assert member['ranges'] == [[1, 4]]
+            assert member['diff'] == [[2, 3]]
+            assert 'p. 2' in member['diff_evidence']
+        for path in paths:
+            evidence = runner.load(path)
+            for page in evidence['coverage']:
+                for old_id in page['entry_ids']:
+                    assert mapping['import_evidence'][str(path)][old_id] == [row['id']]
+            for review in evidence['review']:
+                assert mapping['import_evidence'][str(path)][review['entry_id']] == [row['id']]
+        results.append(result)
+    assert results[0] == results[1] == results[2]
+    assert (baseline / '002.json').read_bytes() == before
+
+
+def test_pilot_probe_requires_real_page_and_cell_evidence(runner, job):
+    project, _, config, tmp = job
+    run = runner.run(config, project, stop_after='scrape')
+    cfg = json.loads(config.read_text())
+    cfg['evidence_probe'] = {'pages': [1], 'cells': [{'ayah': '2:170', 'word': 1}]}
+    output = write(tmp / 'checked.json', checked(fragment()))
+    log = tmp / 'probe.log'
+    with pytest.raises(ValueError, match='evidence_probe'):
+        runner.validate_output(output, [1], cfg, run / 'snapshot', log, book=run / 'book')
+    code = ('import sys,json; sys.path.insert(0,sys.argv[1]); import tanzil; '
+            'print(json.dumps(list(tanzil.load().cells["2:170"][1])))')
+    words = json.loads(subprocess.check_output([sys.executable, '-B', '-c', code,
+                                               str(run / 'snapshot/tools')], text=True))
+    value = json.loads(output.read_text())
+    value['evidence_probe'] = {'pages': [{'page_id': 1, 'page_num': '1', 'volume': None,
+        'chapter': 'Chapter', 'raw_sha256': runner.digest((run / 'book/raw/1.html').read_bytes())}],
+        'cells': [{'ayah': '2:170', 'word': 1, 'text': words}]}
+    write(output, value)
+    runner.validate_output(output, [1], cfg, run / 'snapshot', log, book=run / 'book')
+
+
+def test_real_dataset_pipeline_builds_exports_without_touching_base(runner, job):
+    project, dataset, config, _ = job
+    cfg = json.loads(config.read_text()); cfg.pop('dataset_command'); write(config, cfg)
+    before = runner.hashes(dataset / 'data')
+    run = runner.run(config, project)
+    assert runner.hashes(dataset / 'data') == before
+    assert git(dataset, 'status', '--porcelain') == ''
+    report = json.loads((run / 'merge-report.json').read_text())
+    assert report['removed_to_final'] and report['import_evidence']
+    assert len(json.loads((run / 'data/002.json').read_text())) == 1
+    assert json.loads((run / 'dist/version.json').read_text())['version'] == 9
+    assert sorted(p.name for p in (run / 'export').iterdir() if p.is_file()) == [
+        'LICENSE-TANZIL.txt', 'mutashabihat.csv', 'mutashabihat.json', 'schema.json']
+    assert list((run / 'export/csv').glob('*.csv'))
+    manifest = json.loads((run / 'manifest.json').read_text())
+    assert manifest['artifacts']['export'] == runner.hashes(run / 'export')
+
+
+@pytest.mark.parametrize('failure', ['account', 'model', None])
+def test_real_preflight_checks_account_and_both_cli_answers(runner, tmp_path, monkeypatch, failure):
+    from types import SimpleNamespace
+    calls = []
+    def fake_run(command, **kwargs):
+        assert command == ['gh', 'api', 'user', '--jq', '.login']
+        return SimpleNamespace(stdout='wrong' if failure == 'account' else 'fixture')
+    def fake_execute(command, cwd, log, prompt=None):
+        calls.append(command[command.index('-m') + 1])
+        assert '--sandbox' in command and 'read-only' in command
+        assert prompt == 'Reply with exactly PREFLIGHT_OK. Do not use tools.'
+        Path(command[command.index('-o') + 1]).write_text('NO' if failure == 'model' else 'PREFLIGHT_OK')
+        return 123
+    monkeypatch.setattr(runner.subprocess, 'run', fake_run)
+    monkeypatch.setattr(runner, 'execute', fake_execute)
+    cfg = {'github_account': 'fixture'}
+    if failure:
+        with pytest.raises(ValueError): runner.preflight(cfg, tmp_path, tmp_path, ['codex'])
+    else:
+        proof = runner.preflight(cfg, tmp_path, tmp_path, ['codex'])
+        assert proof['models'] == calls == ['gpt-6-astra', 'gpt-5.6-sol']
+    if failure == 'account': assert calls == []
+
+
+def test_model_cannot_modify_book_evidence_and_pass_attempt(runner, job):
+    project, _, config, tmp = job
+    script = tmp / 'transport.py'
+    script.write_text(script.read_text().replace('stage = context["stage"]',
+        'stage = context["stage"]\n    pathlib.Path(context["book"], "raw/1.html").write_text("changed evidence")'))
+    with pytest.raises(ValueError, match='[Bb]ook.*changed'):
+        runner.run(config, project)
+    manifest = json.loads((project / 'assets-src/books/book/import/proof/manifest.json').read_text())
+    assert 'extract' not in manifest['batches']['1']
+    assert any(k.startswith('1-extract:') and v == 1 for k, v in manifest['attempts'].items())

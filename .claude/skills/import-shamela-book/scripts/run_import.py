@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import copy
 import fcntl
 import hashlib
 import json
@@ -73,9 +74,13 @@ def read_book(directory, expected):
     report = load(directory / 'report.json')
     pages = [json.loads(line) for line in (directory / 'pages.jsonl').read_text().splitlines() if line.strip()]
     last = report.get('last_page_id')
+    terminal = report.get('terminal_evidence') or {}
     if (type(last) is not int or last < 1 or report.get('book_id') != expected
             or report.get('failures') != {} or report.get('gaps') != []
             or report.get('empty_pages') != [] or report.get('page_count') != last
+            or terminal.get('page_id') != last
+            or terminal.get('last_link') != last
+            or terminal.get('next_link') is not None or terminal.get('next_disabled') is not True
             or [p.get('page_id') for p in pages] != list(range(1, last + 1))
             or any(not isinstance(p.get('text'), str) or not p['text'].strip()
                    or not p.get('page_num') or not p.get('chapter') for p in pages)
@@ -118,6 +123,8 @@ def validate_fragment(value, owned, source, ref, checked=False):
         cited.extend(page['entry_ids'])
     if len(set(ids)) != len(ids) or sorted(cited) != sorted(ids):
         raise ValueError('Coverage must account for each unique entry exactly once')
+    if checked and any(e.get('status') != 'verified' for e in value['entries']):
+        raise ValueError('R215: every surviving checked entry must be verified; skip uncertain claims')
     if checked:
         reviews = value.get('review', [])
         if (value.get('verdict') != 'checked' or not isinstance(reviews, list)
@@ -126,19 +133,129 @@ def validate_fragment(value, owned, source, ref, checked=False):
             raise ValueError('Independent check must review every surviving entry')
 
 
-def combine(baseline, fragments, source, ref):
+def combine(baseline, fragments, source, ref, id_map=None):
     rows = [e for path in sorted(baseline.glob('*.json')) for e in load(path)]
-    seen = {e['id'] for e in rows}
-    for path in fragments:
+    baseline_ids = {e['id'] for e in rows}
+    imported = {}
+    for path in sorted(fragments):
         value = load(path)
         owned = [p['page_id'] for p in value.get('coverage', [])]
         validate_fragment(value, owned, source, ref, checked=True)
+        mapping = {}
         for entry in value['entries']:
-            if entry['id'] in seen:
-                raise ValueError(f'Baseline edit or duplicate imported id refused: {entry["id"]}')
-            seen.add(entry['id'])
-            rows.append(entry)
-    return rows
+            if entry['id'] in baseline_ids:
+                raise ValueError(f'Baseline edit or id collision refused: {entry["id"]}')
+            # Identity excludes model/batch naming. Every distinct contribution survives to
+            # the real R212 merger, which resolves equal sets and source aliases.
+            payload = copy.deepcopy({k: v for k, v in entry.items() if k != 'id'})
+            payload['members'].sort(key=lambda m: tuple(map(int, m['ayah'].split(':'))))
+            payload['sources'].sort(key=lambda source: (source['id'], source['ref'], source['locator']))
+            identity = source + '-' + digest(encoded(payload))[:32]
+            if identity in baseline_ids:
+                raise ValueError(f'Baseline edit or id collision refused: {identity}')
+            contribution = dict(payload, id=identity)
+            if identity in imported and imported[identity] != contribution:
+                raise ValueError('Imported identity hash collision')
+            imported[identity] = contribution
+            mapping[entry['id']] = identity
+        if id_map is not None:
+            id_map[str(path)] = mapping
+    return rows + [imported[k] for k in sorted(imported)]
+
+
+def annotate_merge_report(path, id_map):
+    report = load(path)
+    retired = report.get('removed_to_final', {})
+    report['import_evidence'] = {
+        fragment: {old: retired.get(new, [new]) for old, new in mapping.items()}
+        for fragment, mapping in id_map.items()}
+    save(path, report)
+
+
+def validate_profile(profile, pages):
+    last = len(pages)
+    if (not isinstance(profile, dict) or type(profile.get('author_start')) is not int
+            or not 1 <= profile['author_start'] <= last
+            or not isinstance(profile.get('discussion'), str) or not profile['discussion'].strip()
+            or not isinstance(profile.get('editor_ranges'), list)
+            or not isinstance(profile.get('volumes'), list) or not profile['volumes']):
+        raise ValueError('Reviewed book profile requires author_start, editor_ranges, volumes and discussion structure')
+    for span in profile['editor_ranges']:
+        if (not isinstance(span, list) or len(span) != 2 or any(type(n) is not int for n in span)
+                or not 1 <= span[0] <= span[1] <= last):
+            raise ValueError('Invalid profile editor range')
+    expected = 1
+    for volume in profile['volumes']:
+        if (type(volume.get('from')) is not int or type(volume.get('to')) is not int
+                or volume['from'] != expected or not expected <= volume['to'] <= last
+                or not isinstance(volume.get('label'), str) or not volume['label'].strip()
+                or not isinstance(volume.get('printed_pages'), str) or not volume['printed_pages'].strip()
+                or volume.get('evidence') != sorted({expected, volume['to']})):
+            raise ValueError('Profile volumes must cover all pages with printed pagination and first/last evidence')
+        for page in pages[expected - 1:volume['to']]:
+            if page.get('volume') is not None and str(page['volume']) != str(volume['label']):
+                raise ValueError('Profile disagrees with raw volume metadata')
+        expected = volume['to'] + 1
+    if expected != last + 1:
+        raise ValueError('Profile volumes do not cover the complete book')
+
+
+def validate_output(path, owned, cfg, snapshot, log, *, book=None):
+    value = load(path)
+    validate_fragment(value, owned, cfg['slug'], cfg['ref'], checked=path.name == 'checked.json')
+    # Use the pinned real validator/corpus. Relationship merging belongs to consolidation.
+    code = ('import json,sys; sys.path.insert(0,sys.argv[1]); import dataset; '
+            'v=json.load(open(sys.argv[2])); '
+            'corpus=dataset.tanzil.load(); cells=dataset.validation_cells(corpus,sys.argv[3] or None); '
+            'dataset._validate_entries(v["entries"],cells,relationships=False); '
+            'probe=json.loads(sys.argv[4]); '
+            'print(json.dumps([dict(c,text=list(corpus.cells[c["ayah"]][c["word"]])) '
+            'for c in probe.get("cells",[])]))')
+    result = subprocess.run([sys.executable, '-B', '-c', code, str(snapshot / 'tools'),
+                             str(path), cfg.get('words', ''), json.dumps(cfg.get('evidence_probe') or {})], capture_output=True, text=True,
+                            env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1'))
+    with log.open('a') as stream:
+        stream.write(result.stdout + result.stderr)
+    if result.returncode:
+        raise ValueError(f'Fragment schema/cell validation failed; evidence: {log}')
+    probe = cfg.get('evidence_probe')
+    if probe:
+        evidence = value.get('evidence_probe', {})
+        pages = [json.loads(line) for line in (book / 'pages.jsonl').read_text().splitlines() if line.strip()]
+        expected = {'pages': [dict({k: pages[n - 1].get(k) for k in ('page_id', 'page_num', 'volume', 'chapter')},
+                         raw_sha256=digest((book / 'raw' / f'{n}.html').read_bytes())) for n in probe['pages']],
+                    'cells': json.loads(result.stdout)}
+        if evidence != expected:
+            raise ValueError('Pilot evidence_probe must report exact raw-page metadata, raw hashes and cell words')
+
+
+def preflight(cfg, repo, directory, codex, log=None):
+    expected = cfg.get('github_account')
+    if not isinstance(expected, str) or not expected.strip():
+        raise ValueError('Set the expected github_account before preflight')
+    prefix = log.stem if log else 'preflight'
+    models = [cfg.get('extract_model', 'gpt-6-astra'), cfg.get('check_model', 'gpt-5.6-sol')]
+    override = cfg.get('preflight_command')
+    if override:
+        result = subprocess.run(override, cwd=repo, check=True, capture_output=True, text=True)
+        evidence = json.loads(result.stdout)
+    else:
+        login = subprocess.run(['gh', 'api', 'user', '--jq', '.login'], check=True,
+                               capture_output=True, text=True).stdout.strip()
+        if login != expected:
+            raise ValueError(f'GitHub account mismatch: expected {expected}, active {login}')
+        for i, model in enumerate(models):
+            out = directory / f'{prefix}-model-{i}.out'
+            out.unlink(missing_ok=True)
+            execute([*codex, 'exec', '-C', str(directory), '--skip-git-repo-check', '--sandbox', 'read-only',
+                     '-m', model, '-o', str(out), '-'], directory,
+                    directory / f'{prefix}-model-{i}.log', 'Reply with exactly PREFLIGHT_OK. Do not use tools.')
+            if out.read_text().strip() != 'PREFLIGHT_OK':
+                raise ValueError(f'CLI model did not answer preflight: {model}')
+        evidence = {'github_account': login, 'models': models}
+    if evidence.get('github_account') != expected or evidence.get('models') != models:
+        raise ValueError('Preflight GitHub account or CLI model availability mismatch')
+    return evidence
 
 
 def command_identity(command):
@@ -166,7 +283,7 @@ def run(config_path, project=PROJECT, stop_after='build'):
     cfg = load(Path(config_path))
     project = Path(project).resolve()
     for key in ('slug', 'run'):
-        if not re.fullmatch(r'[a-z][a-z0-9-]*', cfg[key]):
+        if not re.fullmatch(r'[a-z][a-z0-9-]{0,59}', cfg[key]):
             raise ValueError(f'Invalid {key}')
     directory = project / 'assets-src/books' / cfg['slug'] / 'import' / cfg['run']
     if directory.resolve() != directory or subprocess.run(
@@ -186,6 +303,11 @@ def pipeline(cfg, project, directory, stop_after):
     base = git(repo, 'rev-parse', 'HEAD')
     if git(repo, 'status', '--porcelain'):
         raise ValueError('Dataset repository must be clean; use an isolated clean checkout')
+    expected_base = cfg.get('expected_base', '')
+    if not re.fullmatch(r'(?:[0-9a-f]{40}|v[1-9][0-9]*)', expected_base):
+        raise ValueError('Pin expected_base to the previous vN tag or full commit SHA')
+    if git(repo, 'rev-parse', expected_base + '^{commit}') != base:
+        raise ValueError('Dataset base is not the expected tag/SHA')
     if not cfg.get('ref', '').strip() or type(cfg.get('version')) is not int or not 1 <= cfg['version'] <= 2147483647:
         raise ValueError('Explicit edition reference and positive release version required')
     size = cfg.get('batch_size', 40)
@@ -231,36 +353,79 @@ def pipeline(cfg, project, directory, stop_after):
     intact()
     scraper = cfg.get('scrape_command', [sys.executable, str(project / 'scripts/scrape_shamela_book.py')])
     codex = cfg.get('codex_command', ['codex'])
-    dataset = cfg.get('dataset_command', [sys.executable, str(repo / 'tools/dataset.py')])
-    for command in (scraper, codex, dataset):
+    dataset = cfg.get('dataset_command', [sys.executable, str(snapshot / 'tools/dataset.py')])
+    for command in (scraper, codex, dataset, *([cfg['preflight_command']] if 'preflight_command' in cfg else [])):
         if not isinstance(command, list) or not command or any(not isinstance(a, str) or not a for a in command):
             raise ValueError('Commands must be nonempty argv arrays')
-    def attempt(key, fingerprint, command, cwd, log, prompt=None):
+    def attempt(key, fingerprint, command, cwd, log, prompt=None, validate=None, output=None):
         token = key + ':' + fingerprint
         count = manifest['attempts'].get(token, 0)
         if count >= 2:
             raise RuntimeError(f'Two attempts exhausted for {key}; inspect {log}, resolve cause in a new run')
         manifest['attempts'][token] = count + 1
         save(manifest_path, manifest)
-        pid = execute(command, cwd, log, prompt)
-        manifest['attempts'].pop(token, None)
-        return pid
+        serials = manifest.setdefault('attempt_serials', {})
+        serials[token] = serials.get(token, 0) + 1
+        save(manifest_path, manifest)
+        attempt_log = log.with_name(f'{log.stem}.attempt-{serials[token]}.{fingerprint[:16]}.log')
+        try:
+            pid = execute(command, cwd, attempt_log, prompt)
+            if validate:
+                validate(attempt_log)
+        except BaseException as error:
+            with attempt_log.open('a') as stream:
+                stream.write(f'\nAttempt failed: {error}\n')
+            raise
+        else:
+            manifest['attempts'].pop(token, None)
+            return pid
+        finally:
+            if output is not None and output.is_file():
+                shutil.copyfile(output, attempt_log.with_suffix('.json'))
+            if attempt_log.is_file():
+                shutil.copyfile(attempt_log, log)
+            save(manifest_path, manifest)
     scrape_cmd = [*scraper, str(book), str(directory / 'book')]
     manifest['scrape_command'] = command_identity(scraper)
-    attempt('scrape', digest(encoded(manifest['scrape_command'])), scrape_cmd, project, directory / 'scrape.log')
+    attempt('scrape', digest(encoded(manifest['scrape_command'])), scrape_cmd, project, directory / 'scrape.log',
+            validate=lambda log: read_book(directory / 'book', book))
     pages = read_book(directory / 'book', book)
     manifest['book_hashes'] = hashes(directory / 'book')
     manifest['completed_stages'] = ['scrape']
     save(manifest_path, manifest)
     if stop_after == 'scrape':
         return directory
-    common = {'book': str(directory / 'book'), 'book_id': book, 'snapshot': str(snapshot),
+    validate_profile(cfg.get('profile'), pages)
+    if stop_after == 'pilot' and not cfg.get('evidence_probe'):
+        raise ValueError('Pilot requires evidence_probe page ids and exact cell locations')
+    probe = cfg.get('evidence_probe')
+    if probe and (not isinstance(probe, dict) or not isinstance(probe.get('pages'), list)
+                  or not probe['pages'] or any(type(n) is not int or not 1 <= n <= len(pages) for n in probe['pages'])
+                  or not isinstance(probe.get('cells'), list) or not probe['cells']):
+        raise ValueError('Invalid evidence_probe page/cell requests')
+    preflight_fp = digest(encoded({'base': base, 'models': [cfg.get('extract_model', 'gpt-6-astra'),
+        cfg.get('check_model', 'gpt-5.6-sol')], 'account': cfg.get('github_account'),
+        'command': command_identity(codex), 'override': command_identity(cfg.get('preflight_command', []))}))
+    if manifest.get('preflight', {}).get('fingerprint') != preflight_fp:
+        evidence = {}
+        attempt('preflight', preflight_fp, [sys.executable, '-c', 'pass'], project, directory / 'preflight.log',
+                validate=lambda log: evidence.update(preflight(cfg, repo, directory, codex, log)))
+        manifest['preflight'] = dict(evidence, fingerprint=preflight_fp)
+        save(manifest_path, manifest)
+    common = {'profile': cfg['profile'], 'evidence_probe': cfg.get('evidence_probe'), 'book': str(directory / 'book'), 'book_id': book, 'snapshot': str(snapshot),
               'slug': cfg['slug'], 'ref': cfg['ref'], 'words': cfg.get('words')}
     dependencies = {'book': manifest['book_hashes'], 'snapshot': manifest['snapshot_hashes'],
-                    'runner': manifest['runner_sha256'], 'codex': command_identity(codex)}
+                    'profile': cfg['profile'], 'runner': manifest['runner_sha256'], 'codex': command_identity(codex)}
     if cfg.get('words'):
         dependencies['words'] = digest(Path(cfg['words']).expanduser().read_bytes())
         common['words'] = str(Path(cfg['words']).expanduser().resolve())
+    def validate_batch(output, owned, log):
+        validate_output(output, owned, cfg, snapshot, log, book=directory / 'book')
+        intact()
+        if hashes(directory / 'book') != manifest['book_hashes']:
+            raise ValueError('Book evidence changed during model attempt')
+        if common['words'] and digest(Path(common['words']).read_bytes()) != dependencies['words']:
+            raise ValueError('Word evidence changed during model attempt')
     fragments = []
     active = {}
     for start in range(1, len(pages) + 1, size):
@@ -287,7 +452,7 @@ def pipeline(cfg, project, directory, stop_after):
                     and previous.get('output_sha256') == digest(output.read_bytes())
                     and prompt_path.is_file()
                     and previous.get('prompt_sha256') == digest(prompt_path.read_bytes())):
-                validate_fragment(load(output), range(start, end + 1), cfg['slug'], cfg['ref'], stage == 'check')
+                validate_batch(output, range(start, end + 1), folder / f'{stage}.log')
                 continue
             state.pop(stage, None)
             if stage == 'extract':
@@ -296,23 +461,31 @@ def pipeline(cfg, project, directory, stop_after):
             output.unlink(missing_ok=True)
             prompt_path.write_text(prompt)
             command = [*codex, 'exec', '-C', str(snapshot), '--skip-git-repo-check', '--sandbox', 'workspace-write',
-                       '--add-dir', str(folder), '-m', model, '-c', f'model_reasoning_effort={json.dumps(effort)}',
+                       '--add-dir', str(folder), '--add-dir', common['book'],
+                       *(['--add-dir', str(Path(common['words']).parent)] if common['words'] else []), '-m', model, '-c', f'model_reasoning_effort={json.dumps(effort)}',
                        '-o', str(folder / f'{stage}.out'), '-']
-            pid = attempt(number + '-' + stage, fingerprint, command, snapshot, folder / f'{stage}.log', prompt)
+            pid = attempt(number + '-' + stage, fingerprint, command, snapshot, folder / f'{stage}.log', prompt,
+                          validate=lambda log: validate_batch(output, range(start, end + 1), log),
+                          output=output)
             intact()
-            validate_fragment(load(output), range(start, end + 1), cfg['slug'], cfg['ref'], stage == 'check')
             state[stage] = {'fingerprint': fingerprint, 'model': model, 'effort': effort, 'pid': pid,
                             'coverage': [start, end], 'prompt_sha256': digest(prompt.encode()),
                             'output_sha256': digest(output.read_bytes())}
             save(manifest_path, manifest)
         fragments.append(folder / 'checked.json')
+        if stop_after == 'pilot':
+            manifest['completed_stages'].append('pilot')
+            save(manifest_path, manifest)
+            return directory
     manifest['batches'] = active
     manifest['completed_stages'].append('batches')
     save(manifest_path, manifest)
     if stop_after == 'batches':
         return directory
     intact()
-    rows = combine(snapshot / 'data', fragments, cfg['slug'], cfg['ref'])
+    id_map = {}
+    rows = combine(snapshot / 'data', fragments, cfg['slug'], cfg['ref'], id_map=id_map)
+    save(directory / 'import-id-map.json', id_map)
     save(directory / 'combined.json', rows)
     staging = directory / 'data'
     if staging.exists():
@@ -336,6 +509,8 @@ def pipeline(cfg, project, directory, stop_after):
         command = [*dataset, stage, '--data', str(staging), *words, *extra]
         fingerprint = digest(encoded({'command': command_identity(command), 'data': hashes(staging)}))
         attempt(stage, fingerprint, command, repo, directory / f'{stage}.log')
+        if stage == 'merge':
+            annotate_merge_report(directory / 'merge-report.json', id_map)
         manifest['completed_stages'].append(stage)
         save(manifest_path, manifest)
     intact()
@@ -348,7 +523,7 @@ def pipeline(cfg, project, directory, stop_after):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('config', type=Path)
-    parser.add_argument('--stop-after', choices=['scrape', 'batches', 'build'], default='build')
+    parser.add_argument('--stop-after', choices=['scrape', 'pilot', 'batches', 'build'], default='build')
     args = parser.parse_args()
     try:
         directory = run(args.config, stop_after=args.stop_after)

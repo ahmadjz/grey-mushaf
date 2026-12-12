@@ -11,26 +11,70 @@ checked-output hashes, and completed stages. Snapshots remain under the run, nev
 are the authoritative app-cell mapping. Python must supply the dataset's jsonschema
 dependency; Codex CLI must already be installed/authenticated.
 
-To resume after interruption, rerun the identical config. A valid extraction is reused
+Start all long work with `launch_import.py CONFIG --stop-after scrape|pilot|batches`
+(or omit `--stop-after` for build). It creates a new session with a durable supervisor,
+`pid`, append-only `stdout.log`, and atomic `status.json` (`starting`, `running`,
+`completed`, `failed`, `interrupted`, with child exit code). Duplicate launches are
+refused by an inherited lock. A successful launcher exit means only that it started.
+Inspect status without replaying the full log; read at most 50 new log lines per poll.
+To stop deliberately, SIGTERM the supervisor PID; it terminates the child process
+group and writes interrupted status. SIGKILL/power loss cannot write a terminal status:
+inspect recorded supervisor/child PIDs and locks before resuming; never delete a lock
+file to bypass an active process. Prior session statuses are archived on relaunch.
+
+To resume after interruption, relaunch the identical config. A valid extraction is reused
 when only its checker was interrupted. The checker always starts a new conversation.
-Changing book bytes, prompts, runner, model/effort, external word table or extraction
+Changing the reviewed profile, book bytes, prompts, runner, model/effort, external word table or extraction
 bytes invalidates dependent checks. Altered checked bytes trigger a fresh check.
 Changing the resolved book id requires a new run, before scraping or reusing raw pages.
 Completed downstream stages are cleared before work starts; combine/merge/validate/
 build run again only after every current batch is checked. A changed dataset HEAD
 requires a **new run**, never transplant old checked files or edit manifest hashes.
+Zero-exit malformed JSON, invalid schema/cells, incomplete coverage and candidate
+checked rows count as failures too. Each fingerprint retains numbered attempt logs
+and model JSON, including invalid bytes; `extract.log`/`check.log` point to the latest
+copy. The pinned real validator checks cells/schema before marking each attempt
+successful; overlap relationships are deferred to R212 consolidation.
 Two failures of the same command/input stop retries: inspect the saved log and resolve
 the cause before a new run. Do not launch concurrent writers into the same run.
 
-Optional argv arrays `scrape_command`, `codex_command`, `dataset_command` support local
+Optional argv arrays `scrape_command`, `codex_command`, `dataset_command`, `preflight_command` support local
 test transports; defaults use the real scraper, `codex`, and dataset CLI. They receive
 arguments as arrays, never through a shell. Production configs should omit overrides.
-`--stop-after scrape` and `--stop-after batches` allow intermediate inspection. A
+`--stop-after scrape`, `--stop-after pilot` (first batch) and `--stop-after batches` allow intermediate inspection. A
 model fragment uses `entries` plus per-page `coverage`; the checker adds `verdict` and
 one `review` per surviving entry. A skipped item has its own locator and reason.
 Owned discussions start inside the batch; read past its end to finish them. Generic
 page counts alone do not prove semantic completeness: reviewers inspect coverage,
 skips, citations, cross-boundary discussions and cell-word evidence.
+
+## Preflight and book profile
+
+Before a real run, use `gh auth status` interactively (do not save token-bearing
+output), `gh api user --jq .login`, and `git -C "$DATASET" remote -v` to confirm the
+intended account/repository; inspect the Git transport's identity too if it differs
+from gh. Do not fetch/print a token for preflight. Configure `github_account` and
+`expected_base` (previous tag such as v8, or full SHA). The runner refuses a dirty
+checkout or a different HEAD. It saves a fingerprinted receipt only after the actual
+GitHub login matches and both configured CLI models answer `PREFLIGHT_OK` in fresh
+read-only CLI processes. Transport overrides are for fixtures only. Two failed
+preflights stop; never edit manifest counters to bypass this.
+
+Scrape first, then fill `profile` in config. `author_start` is the first author-text
+page id; `editor_ranges` are inclusive page-id pairs (empty means none).
+`discussion` explains start markers, editor notes and continuations. `volumes` must
+cover every page id exactly once in order, with `from`, `to`, `label`, `printed_pages`
+(including resets), and `evidence` equal to the sorted unique first/last ids. A null
+raw volume is unknown: resolve it using front matter/printed pages in this mapping,
+not by changing old caches or defaulting to volume 1. Check the first and last page
+of the whole book and each volume. Profile changes invalidate extraction and checks.
+
+Set `evidence_probe.pages` to selected real raw page ids and `evidence_probe.cells`
+to `{ayah, word}` requests. Launch `--stop-after pilot`; inspect both processes'
+reported parsed metadata, SHA-256 of raw HTML and exact Tanzil cell token lists.
+The runner computes expected answers independently; a missing/wrong report fails the
+attempt. This is the Phase B sandbox-access proof, not fulfilled by fixture tests.
+Relaunch without `--stop-after` only after inspecting the pilot coverage/probe.
 
 ## Inspect and install locally
 
@@ -51,11 +95,19 @@ The runner already performed these. Do not rerun them manually to hide a failed 
 Append `--words /absolute/path/to/imlaei-simple.db` to all three when configured.
 The strict validator has no `--strict` flag: its default enforces all relationships.
 Verify current dataset HEAD equals `dataset_base_sha` and its worktree is still clean.
-Check staged data/dist/export hashes against the manifest before installing. Copy
-only staged `data/NNN.json`, portable `export/` files, and `merge-report.json` to
+Check staged data/dist/export hashes against the manifest before installing. Inspect
+**every** changed authoring file, including existing baseline files and emptied files:
+R212 can retire baseline ids and move their evidence into another surviving entry.
+`import-id-map.json` maps fragment ids to stable contribution ids;
+`merge-report.json.import_evidence` maps original coverage/review ids to final ids
+(including multiple targets for contained sets). Inspect `removed_to_final` and
+`source_aliases`, longer ranges, unioned highlights, distinct notes and citations.
+Install the **full** staged `data/` result (including empty files and any removals),
+the full portable `export/` result, and `merge-report.json` to
 `reports/merge-release-N.json`. Build normal local `dist/` from this installed data
 with `python3 tools/dataset.py build --version "$N"`; require its bytes to match
-`$RUN/dist/`. Run the dataset repository's tests with saved logs and real exit codes.
+`$RUN/dist/` and its rebuilt `export/` to match `$RUN/export/`. Rehash installed data
+and exports against manifest.artifacts, including filenames; a partial copy fails. Run the dataset repository's tests with saved logs and real exit codes.
 Update README's entry/member counts, per-book source table and download version,
 and CITATION.cff's release version (and counts if present) to match the staged release.
 Keep MAINTAINING.md's build/release commands and descriptions generic; historical
@@ -79,7 +131,9 @@ remote publication stays pending when that prevents the tag/release workflow.
 
 After the closing gate and within the caller's publication authorization, operate in
 `$DATASET`. Verify clean HEAD is the reviewed SHA and release bytes still match the
-manifest. Confirm version N-1 is the current live release before publishing. Use:
+manifest. Inspect the live version/bytes and remote tag/release before any mutation. Apply the
+recovery matrix below; version N-1 is the normal starting point, not the only safe
+restart state. For a fresh publication use:
 
 ```bash
 python3 tools/publish.py dist --after-gate
@@ -94,6 +148,29 @@ If the release/tag already exists, inspect it and its assets first. Never move a
 or create a duplicate release. A failed live check stops subsequent release steps.
 The export files retain the pinned Tanzil notices; `export/schema.json` is the
 portable schema, not the authoring schema at repository root.
+
+### Publication recovery matrix
+
+| Observed state | Required action |
+| --- | --- |
+| Live N−1, no vN | After gate/authorization, publish N; check live bytes and old N−1 still downloadable before tag/release. |
+| Live N with matching manifest/reviewed bytes | Skip publish; run check_live against local dist with `--old-version N−1`, then continue missing tag/assets. |
+| Live N with differing bytes, or another version | Stop; preserve evidence and obtain a ruling. Never overwrite or roll back automatically. |
+| vN exists at reviewed SHA | Reuse it; verify remote peeled commit SHA. Never move/recreate the tag. |
+| vN exists at a different SHA | Stop; no tag movement or force. |
+| Release exists, some assets missing | Download/hash every existing named asset. If all match, upload **only missing** files; use the CSV fallback below for CSV. |
+| Existing asset differs or duplicate names exist | Stop; do not clobber, delete or hide the mismatch. |
+| All four assets and live N match | Save proofs and record completion; do not republish or create another release. |
+
+Use `git ls-remote --tags origin "refs/tags/v$N" "refs/tags/v$N^{}"` for the remote
+tag commit (peeled SHA for annotated tags), and `gh api
+repos/ahmadjz/quran-mutashabihat/releases/tags/v$N` for release inventory. Save bounded
+non-secret metadata; download existing assets to the ignored run and compare SHA-256
+with all four committed `export/` files. For an existing release use `gh release upload
+"v$N" <explicit-missing-non-CSV-file>` only after that comparison; no `--clobber`.
+The branch/tag must be authorized and present remotely before `gh release create
+--verify-tag`. A local commit/gate never supplies push permission. If no push is
+allowed, stop with publication pending; do not attempt a workaround.
 
 Upload **export/mutashabihat.csv** with `curl` to `uploads.github.com`: `gh` times out
 for CSV over this connection. The following Python snippet obtains the token without

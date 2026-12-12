@@ -11,7 +11,10 @@ guess cell numbers. Check the special basmalah/37:130 mapping in tools/tanzil.py
 
 Read book/pages.jsonl, the original raw/<page_id>.html for edition/volume metadata,
 and book/book.txt as needed. Own every discussion that STARTS at page_id from..to;
-read outside the range to finish it or disambiguate its beginning. Do not split a
+read outside the range to finish it or disambiguate its beginning. Use context.profile
+for author_start, editor_ranges, volume transitions and printed pagination; verify
+the listed first/last evidence pages against raw HTML. Missing raw volume metadata
+is unknown, never silently volume 1: use the reviewed profile mapping. Do not split a
 discussion at the boundary. Inspect every owned page, including introductory pages.
 Identify the author's compared Quran places, excluding passing illustrations and
 editorial footnotes. If a location is ambiguous, record a skip with its locator and
@@ -19,8 +22,12 @@ reason. Use the actual book's headings/numbering; do not assume surah chapters o
 numbered items. Bibliographic metadata must match context.ref.
 
 Emit one complete entry per comparison, with a unique id starting context.slug +
-"-", kind pair/family (record continuation comparisons as skips), status verified
-only after all places/cells are checked. Candidate claims stay candidate. Every
+"-", based on its discussion start page/item (never batch number), kind pair/family
+(record continuation comparisons as skips). Keep distinct discussions/citations as
+complete separate contributions even when ayah sets agree. The runner replaces
+model ids with content identities, preserving coverage/review mappings, before R212.
+Use status verified for defensible checked groups (R215); uncertain claims become
+located skips in the independent check, never surviving candidate rows. Every
 source is {id: context.slug, type: "book", ref: context.ref, locator: edition-specific
 volume/page/item plus "Shamela <book_id> page <page_id>"}. Every member has the full
 similar phrase's ranges and source_ids naming that source. diff is allowed only for
@@ -45,3 +52,11 @@ on a page, include a skip explaining introduction/continuation/no comparisons. R
 every skipped discussion separately with a locator/reason. Empty entries are valid
 only with complete explained coverage. Your final response summarizes counts and
 judgment calls; the JSON file is the handoff, not your final response.
+
+When context.evidence_probe is set, read the requested pages and cells from the real
+configured paths and include "evidence_probe": {"pages": [{"page_id": 1,
+"page_num": "printed number", "volume": null, "chapter": "parsed chapter",
+"raw_sha256": "sha256 of raw/1.html bytes"}], "cells": [{"ayah": "2:170",
+"word": 1, "text": ["exact Tanzil cell token"]}]}. Follow request order. Read
+page metadata from pages.jsonl (retain null volume); cell text is the token list in
+pinned tools.tanzil.load().cells. Both processes must compute this evidence themselves.

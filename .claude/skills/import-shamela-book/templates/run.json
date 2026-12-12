@@ -1,0 +1,13 @@
+{
+  "input": "https://shamela.ws/book/42",
+  "slug": "book-slug",
+  "run": "first-import",
+  "ref": "Author, full title, editor, publisher and edition",
+  "dataset_repo": "/home/ahmadjz/Documents/quran-mutashabihat",
+  "version": 9,
+  "batch_size": 40,
+  "extract_model": "gpt-6-astra",
+  "extract_effort": "medium",
+  "check_model": "gpt-6.1-sol",
+  "check_effort": "medium"
+}

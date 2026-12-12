@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:greymushaf/reveal_store.dart';
+import 'package:greymushaf/bookmarks.dart';
 import 'package:greymushaf/sync_local.dart';
 import 'package:greymushaf/word_marks.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -58,6 +59,17 @@ void clearMarksStoreProof({bool native = false}) {
           );
         }
       }
+      await store.saveBookmarks([BookmarkAction(1, true)]);
+      await store.saveWird(SyncKind.plan, 'review', {
+        'ranges': [
+          [1, 10],
+        ],
+        'amount': 2,
+        'days': 5,
+      });
+      await store.saveWird(SyncKind.dayLog, 'recent', {
+        'done': true,
+      }, date: '2026-12-12');
       final history = await db.query('reveal_events');
       final untouched = {
         for (final t in ['bookmarks', 'plans', 'day_logs'])

@@ -185,10 +185,7 @@ void main() {
   }
 
   Future<void> menu(WidgetTester t, String label) async {
-    await t.tap(find.byTooltip('القائمة'));
-    await t.pumpAndSettle();
-    await t.tap(find.text(label).last);
-    await t.pumpAndSettle();
+    await openMenuItem(t, label);
   }
 
   Future<void> fresh(WidgetTester t) async {

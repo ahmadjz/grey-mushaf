@@ -44,9 +44,14 @@ void main() {
         MaterialLocalizations.of(tester.element(menu)).cancelButtonLabel,
         'الإلغاء',
       );
+      expect(find.byTooltip('بحث'), findsOneWidget);
       await tester.tap(menu);
       await tester.pumpAndSettle();
-      for (final label in ['بحث', 'الوضع الليلي', 'انتقال سريع', 'الإعدادات']) {
+      for (final label in [
+        'مسح تعليمات الصفحة ١',
+        'انتقال سريع',
+        'الإعدادات',
+      ]) {
         expect(find.text(label), findsOneWidget);
       }
       expect(

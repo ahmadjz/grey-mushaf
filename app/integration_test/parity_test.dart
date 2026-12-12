@@ -1,3 +1,5 @@
+import '../test/word_target.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -126,9 +128,7 @@ void main() {
                 ),
               );
               await tester.pumpAndSettle();
-              await tester.tap(find.byTooltip('القائمة'));
-              await tester.pumpAndSettle();
-              await tester.tap(find.text('الوضع الليلي'));
+              await openMenuItem(tester, 'الوضع الليلي');
               await tester.pumpAndSettle();
               await tester.tapAt(
                 Offset(

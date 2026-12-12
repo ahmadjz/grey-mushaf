@@ -164,12 +164,38 @@ Future<void> waitForCachedInk(WidgetTester tester, WordTarget target) async {
 }
 
 Future<void> openMenuItem(WidgetTester tester, String label) async {
+  const moved = [
+    'الوضع الليلي',
+    'شروحات',
+    'النسخة على المتصفح',
+    'تحميل تطبيق أندرويد',
+  ];
+  if (label == 'الإعدادات' && find.byType(BackButton).evaluate().isNotEmpty) {
+    return;
+  }
+  if (moved.contains(label)) {
+    if (find.byType(BackButton).evaluate().isEmpty) {
+      await openMenuItem(tester, 'الإعدادات');
+    }
+    await tester.ensureVisible(find.text(label));
+    await tester.tap(find.text(label));
+    await tester.pumpAndSettle();
+    if (label == 'الوضع الليلي') {
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+    }
+    return;
+  }
   if (find.byKey(const ValueKey('top-bar')).evaluate().isEmpty) {
     await tester.tapAt(const Offset(3, 450));
     await tester.pumpAndSettle();
   }
-  await tester.tap(find.byTooltip('القائمة'));
-  await tester.pumpAndSettle();
-  await tester.tap(find.text(label).last);
+  if (label == 'بحث') {
+    await tester.tap(find.byTooltip('بحث'));
+  } else {
+    await tester.tap(find.byTooltip('القائمة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(label).last);
+  }
   await tester.pumpAndSettle();
 }

@@ -116,10 +116,7 @@ void main() {
 
   Future<void> menu(WidgetTester tester, String label) async {
     await showBars(tester);
-    await tester.tap(find.byTooltip('القائمة'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(label).last);
-    await tester.pumpAndSettle();
+    await openMenuItem(tester, label);
   }
 
   bool shown(int page) =>

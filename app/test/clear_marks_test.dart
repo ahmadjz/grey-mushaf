@@ -10,6 +10,7 @@ import 'package:greymushaf/reveal_store.dart';
 import 'package:greymushaf/word_marks.dart';
 
 import 'memory_reveal_store.dart';
+import 'top_bar_test.dart' show ArrowSettings;
 import 'word_target.dart';
 
 class ClearStore extends MemoryRevealStore {
@@ -41,7 +42,11 @@ void main() {
           as List,
     );
   });
-  Future<ClearStore> open(WidgetTester t, {bool landscape = false}) async {
+  Future<ClearStore> open(
+    WidgetTester t, {
+    bool landscape = false,
+    bool edges = false,
+  }) async {
     t.view.physicalSize = landscape
         ? const Size(1000, 600)
         : const Size(600, 1000);
@@ -60,7 +65,27 @@ void main() {
     }
     await t.pumpWidget(
       MaterialApp(
-        home: Reader(pages: pages, store: store, loadWird: () async => quran),
+        home: Reader(
+          pages: [
+            for (final p in pages)
+              {
+                ...p,
+                'lines': [
+                  for (final l in p['lines'] as List)
+                    {
+                      ...l as Map<String, dynamic>,
+                      'words': [
+                        for (final w in l['words'] as List)
+                          if (w['location'] != '1:2:1') w,
+                      ],
+                    },
+                ],
+              },
+          ],
+          store: store,
+          settings: ArrowSettings()..pageEdges = edges,
+          loadWird: () async => quran,
+        ),
       ),
     );
     await t.pumpAndSettle();
@@ -220,4 +245,14 @@ void main() {
     expect(find.byKey(const ValueKey('page-1')), findsOneWidget);
     expect(find.byKey(const ValueKey('exit-flagged')), findsOneWidget);
   });
+  testWidgets(
+    'bulk clears stored pinned edge reveal while edge display stays black',
+    (t) async {
+      final store = await open(t, edges: true);
+      await begin(t, 'مسح تعليمات الصفحة ١');
+      await confirm(t);
+      expect(store.state(wordKey('1:1:1')), (black: false, count: 1));
+      expect(testSemantics(t, target('1:1:1')).label, contains('; ظاهر;'));
+    },
+  );
 }

@@ -186,7 +186,14 @@ void main() {
       Colors.black,
     );
     await openMenuItem(tester, 'الإعدادات');
-    expect(find.text('الوضع الليلي'), findsNothing);
+    expect(
+      tester
+          .widget<SwitchListTile>(
+            find.widgetWithText(SwitchListTile, 'الوضع الليلي'),
+          )
+          .value,
+      isTrue,
+    );
     final arrows = find.widgetWithText(SwitchListTile, 'أسهم تقليب الصفحات');
     expect(tester.widget<SwitchListTile>(arrows).value, isTrue);
     await tapTarget(tester, arrows);

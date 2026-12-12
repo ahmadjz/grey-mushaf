@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:sqflite/sqflite.dart' show databaseFactory;
 import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import 'account_screen.dart';
 import 'bookmarks.dart';
@@ -1093,10 +1094,22 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     }
   }
 
+  Future<String?>? _buildVersion;
+  Future<String?> _readBuildVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      return '${info.version}+${info.buildNumber}';
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _openSettings() async {
+    _buildVersion ??= _readBuildVersion();
     _settingsOpen = true;
+    late final MaterialPageRoute<void> route;
     await Navigator.of(context).push<void>(
-      MaterialPageRoute(
+      route = MaterialPageRoute<void>(
         builder: (context) => StatefulBuilder(
           builder: (context, updateSheet) {
             final sample = widget.pages.firstWhere(
@@ -1118,6 +1131,14 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          SwitchListTile(
+                            title: const Text('الوضع الليلي'),
+                            value: _darkMode,
+                            onChanged: (value) {
+                              _setDarkMode(value);
+                              updateSheet(() {});
+                            },
+                          ),
                           SwitchListTile(
                             title: const Text('أسهم تقليب الصفحات'),
                             value: _arrowsShown,
@@ -1270,6 +1291,28 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                                 widget.websiteLauncher ??
                                 defaultWebsiteLauncher,
                           ),
+                          ListTile(
+                            title: const Text('شروحات'),
+                            onTap: () => unawaited(_openTutorials()),
+                          ),
+                          ListTile(
+                            title: Text(
+                              widget.web
+                                  ? 'تحميل تطبيق أندرويد'
+                                  : 'النسخة على المتصفح',
+                            ),
+                            onTap: () => unawaited(_openOtherVersion()),
+                          ),
+                          FutureBuilder<String?>(
+                            future: _buildVersion,
+                            builder: (context, version) => Text(
+                              version.data == null
+                                  ? 'الإصدار غير متاح'
+                                  : 'الإصدار ${version.data}',
+                              key: const ValueKey('app-version'),
+                              textDirection: TextDirection.ltr,
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -1282,6 +1325,12 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
       ),
     );
     _settingsOpen = false;
+    await route.completed;
+    if (!mounted) return;
+    // Recapture page ink after the route transition has settled at its final position.
+    for (final ink in _pageInk.values) {
+      ink.changed();
+    }
   }
 
   final _wordKeys = <int, String>{};
@@ -1754,9 +1803,12 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                       onChanged: _clearing || epoch != _markEpoch
                           ? null
                           : (on) {
-                              if (_clearing || epoch != _markEpoch) return;
-                              if (on == null || on == row.on(_projected(key)))
+                              if (_clearing || epoch != _markEpoch) {
                                 return;
+                              }
+                              if (on == null || on == row.on(_projected(key))) {
+                                return;
+                              }
                               _enqueue(row.act(on));
                             },
                     ),
@@ -1765,7 +1817,9 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
               actions: [
                 TextButton(
                   onPressed: () {
-                    if (_clearing || epoch != _markEpoch) return;
+                    if (_clearing || epoch != _markEpoch) {
+                      return;
+                    }
                     final now = _projected(key);
                     if (now.black && !_pinned(key)) {
                       _enqueue(WordAction(key, false));
@@ -2187,17 +2241,6 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                   tooltip: 'القائمة',
                   icon: const Icon(Icons.more_vert),
                   onSelected: (item) {
-                    // Launch within the click's user activation on the web.
-                    if (item == 'tutorials') {
-                      unawaited(_openTutorials());
-                      _restartBarsCountdown();
-                      return;
-                    }
-                    if (item == 'browser' || item == 'download') {
-                      unawaited(_openOtherVersion());
-                      _restartBarsCountdown();
-                      return;
-                    }
                     _restartBarsCountdown();
                     if (item == 'clear') {
                       unawaited(_confirmClear(_shownPages));
@@ -2205,12 +2248,8 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                       unawaited(_openFlagged());
                     } else if (item == 'wird') {
                       unawaited(_openWird());
-                    } else if (item == 'search') {
-                      unawaited(_openSearch());
                     } else if (item == 'jump') {
                       unawaited(_openQuickJump());
-                    } else if (item == 'dark') {
-                      _setDarkMode(!_darkMode);
                     } else if (item == 'toolbar') {
                       unawaited(_saveToolbar(_toolbar.copyWith(hidden: false)));
                     } else {
@@ -2231,19 +2270,6 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                         widget.store is SqliteRevealStore)
                       const PopupMenuItem(value: 'wird', child: Text('الورد')),
                     if (widget.index != null)
-                      const PopupMenuItem(value: 'search', child: Text('بحث')),
-                    PopupMenuItem(
-                      value: 'dark',
-                      child: Row(
-                        children: [
-                          const Expanded(child: Text('الوضع الليلي')),
-                          IgnorePointer(
-                            child: Switch(value: _darkMode, onChanged: (_) {}),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (widget.index != null)
                       const PopupMenuItem(
                         value: 'jump',
                         child: Text('انتقال سريع'),
@@ -2253,19 +2279,6 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                         value: 'toolbar',
                         child: Text('إظهار شريط الأدوات'),
                       ),
-                    const PopupMenuItem(
-                      value: 'tutorials',
-                      child: Text('شروحات'),
-                    ),
-                    widget.web
-                        ? const PopupMenuItem(
-                            value: 'download',
-                            child: Text('تحميل تطبيق أندرويد'),
-                          )
-                        : const PopupMenuItem(
-                            value: 'browser',
-                            child: Text('النسخة على المتصفح'),
-                          ),
                     const PopupMenuItem(
                       value: 'settings',
                       child: Text('الإعدادات'),
@@ -2301,6 +2314,8 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                           if (place != null)
                             Text(
                               surahNames[place.surah - 1],
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               textDirection: TextDirection.rtl,
                               style: const TextStyle(
                                 fontSize: 18,
@@ -2311,6 +2326,8 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                             place == null
                                 ? 'صفحة $number'
                                 : 'صفحة $number، جزء ${place.juz}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             textDirection: TextDirection.rtl,
                             style: const TextStyle(fontSize: 13),
                           ),
@@ -2319,6 +2336,15 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                     },
                   ),
                 ),
+                if (widget.index != null)
+                  IconButton(
+                    tooltip: 'بحث',
+                    icon: const Icon(Icons.search),
+                    onPressed: () {
+                      _restartBarsCountdown();
+                      unawaited(_openSearch());
+                    },
+                  ),
                 if (widget.navigation != null)
                   ValueListenableBuilder<int>(
                     valueListenable: _shownPage,

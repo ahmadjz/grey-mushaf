@@ -14,19 +14,17 @@ void main() {
   late List<Map<String, dynamic>> pages;
   setUpAll(() async => pages = (await loadPages()).take(2).toList());
 
-  for (final (web, label, other, value, url) in [
+  for (final (web, label, other, url) in [
     (
       false,
       'النسخة على المتصفح',
       'تحميل تطبيق أندرويد',
-      'browser',
       'https://mushaf.ahmadjz.tech',
     ),
     (
       true,
       'تحميل تطبيق أندرويد',
       'النسخة على المتصفح',
-      'download',
       'https://mushaf.ahmadjz.tech/app',
     ),
   ]) {
@@ -54,13 +52,10 @@ void main() {
         await tester.tapAt(const Offset(3, 450));
         await tester.pumpAndSettle();
       }
-      await tester.tap(find.byTooltip('القائمة'));
-      await tester.pumpAndSettle();
+      await openMenuItem(tester, 'الإعدادات');
       expect(find.text(label), findsOneWidget);
       expect(find.text(other), findsNothing);
-      tester
-          .widget<PopupMenuButton<String>>(find.byType(PopupMenuButton<String>))
-          .onSelected!(value);
+      tester.widget<ListTile>(find.widgetWithText(ListTile, label)).onTap!();
       expect(opened.toString(), url);
       expect(mode, LaunchMode.externalApplication);
     });

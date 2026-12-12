@@ -47,9 +47,7 @@ void main() {
     final size = tester.getSize(find.byType(Reader));
     await tester.tapAt(Offset(3, size.height / 2));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('القائمة'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('بحث'));
+    await tester.tap(find.byTooltip('بحث'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('search-field')),

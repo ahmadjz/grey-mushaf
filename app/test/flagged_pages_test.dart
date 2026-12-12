@@ -49,10 +49,7 @@ Future<void> readerMenu(WidgetTester t, String label) async {
     await t.tapAt(const Offset(3, 350));
     await t.pumpAndSettle();
   }
-  await t.tap(find.byTooltip('القائمة'));
-  await t.pumpAndSettle();
-  expect(find.text(label), findsWidgets);
-  await t.tap(find.text(label).last);
+  await openMenuItem(t, label);
   await settleFlagged(t);
 }
 

@@ -18,12 +18,15 @@ Future<void> openSettings(WidgetTester tester) =>
 
 Future<void> toggleDark(WidgetTester tester) async {
   final open = find.byType(BackButton).evaluate().isNotEmpty;
-  if (open) {
+  if (!open) {
+    await openSettings(tester);
+  }
+  await tester.tap(find.widgetWithText(SwitchListTile, 'الوضع الليلي'));
+  await tester.pumpAndSettle();
+  if (!open) {
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
   }
-  await openMenuItem(tester, 'الوضع الليلي');
-  if (open) await openSettings(tester);
 }
 
 void main() {
@@ -246,6 +249,7 @@ void main() {
       testSemantics(tester, marker).label,
       contains('; ظاهر; مرات الإظهار 1'),
     );
+    await waitForCachedInk(tester, marker);
     final light = await wordPixels(tester, marker);
     await openSettings(tester);
     await toggleDark(tester);
@@ -256,6 +260,7 @@ void main() {
         await tapTarget(tester, marker);
         await tester.pumpAndSettle();
       }
+      await waitForCachedInk(tester, marker);
       final dark = await wordPixels(tester, marker);
       expect(dark.ink, light.ink);
       expect(dark.width, light.width);

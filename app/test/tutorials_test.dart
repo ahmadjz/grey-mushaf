@@ -33,13 +33,9 @@ void main() {
       await tester.tapAt(const Offset(3, 450));
       await tester.pumpAndSettle();
     }
-    await tester.tap(find.byTooltip('القائمة'));
-    await tester.pumpAndSettle();
-    final menu = tester.widget<PopupMenuButton<String>>(
-      find.byType(PopupMenuButton<String>),
-    );
+    await openMenuItem(tester, 'الإعدادات');
     expect(find.text('شروحات'), findsOneWidget);
-    menu.onSelected!('tutorials');
+    tester.widget<ListTile>(find.widgetWithText(ListTile, 'شروحات')).onTap!();
     expect(opened.toString(), 'https://mushaf.ahmadjz.tech/tutorials');
     expect(mode, LaunchMode.externalApplication);
   });

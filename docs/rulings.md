@@ -884,3 +884,13 @@ reminders are later parts.
      Claude's defaults: the web still does not keep the mushaf files between visits (R86 stands); the
      old web session endpoints stay for one release so open older pages keep working; the APK download
      link stays in the web ⋮ menu (R192) now that the sign-in screen is no longer the landing page.
+
+## R215–R216 (2026-12-12, owner): Shamela book imports
+
+215. **Every new book's groups go live right after the independent check** (status `verified`), citing
+     the book's edition and page, with no owner review first. This extends R186 from Durra to every
+     book imported with /import-shamela-book.
+216. **The first real /import-shamela-book run is «كشف المعاني في المتشابه من المثاني»**
+     (https://shamela.ws/book/1403), as the end-to-end proof of the skill through dataset release 9.
+     Claude's defaults: batches run one after another (parallel only if a real book proves too slow);
+     Astra extracts and Sol (`gpt-5.6-sol` on the CLI) checks, as the skill already sets.

@@ -894,3 +894,12 @@ reminders are later parts.
      (https://shamela.ws/book/1403), as the end-to-end proof of the skill through dataset release 9.
      Claude's defaults: batches run one after another (parallel only if a real book proves too slow);
      Astra extracts and Sol (`gpt-5.6-sol` on the CLI) checks, as the skill already sets.
+
+## R217 (2026-12-12, owner): Telegram download in the update prompts
+
+217. **The update dialog and the required-update screen both offer «تحميل من تيليجرام»,** opening the
+     channel `https://t.me/thabit_mushaf`, next to the existing website download (which still opens
+     `/app`). This extends R128/R129 and R210's updater default.
+     Claude's defaults: the channel URL is fixed in the app (no server/config change); the optional
+     dialog closes only after a link opens, and on failure stays open with «تعذر فتح الرابط»; the
+     required screen stays blocking after either link; web is unchanged (no update prompts there).

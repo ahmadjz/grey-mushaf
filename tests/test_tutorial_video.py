@@ -1,3 +1,4 @@
+import hashlib
 import importlib.util
 import io
 import json
@@ -51,14 +52,18 @@ def test_candidate_preserves_all_existing_entries_and_resume_is_idempotent(runne
 
 def test_website_is_verified_before_staging_telegram_on_fresh_run_and_resume(runner, tmp_path, monkeypatch):
     calls = []
-    monkeypatch.setattr(runner, 'website', lambda *args: calls.append('website') or True)
+    entries = [OLD]
+    monkeypatch.setattr(runner, 'ssh', lambda *args, **kwargs: SimpleNamespace(stdout=json.dumps(entries).encode()))
+    monkeypatch.setattr(runner, 'preflight_poster', lambda *args: calls.append('preflight'))
+    monkeypatch.setattr(runner, 'website', lambda *args: calls.append('website'))
     monkeypatch.setattr(runner, 'start_poster', lambda *args, **kwargs: calls.append('start') or 'ticket')
     monkeypatch.setattr(runner, 'collect_poster', lambda *args: calls.append('collect'))
     monkeypatch.setattr(runner, 'read_record', lambda *args: (ENTRY, 'a' * 64, 3.2, RELEASE))
     serve_release(runner, monkeypatch)
     runner.publish(tmp_path, 'b' * 40)
-    assert calls == ['website', 'start', 'collect']
+    assert calls == ['preflight', 'website', 'start', 'collect']
     calls.clear()
+    entries.append(ENTRY)
     (tmp_path / 'poster-ticket').write_text('ticket')
     runner.publish(tmp_path, 'b' * 40)
     assert calls == ['website', 'collect']
@@ -83,6 +88,8 @@ def serve_release(runner, monkeypatch, **changes):
 
 def test_publish_refuses_stale_release_before_website(runner, tmp_path, monkeypatch):
     monkeypatch.setattr(runner, 'read_record', lambda *args: (ENTRY, 'a' * 64, 3.2, RELEASE))
+    monkeypatch.setattr(runner, 'ssh', lambda *args, **kwargs: SimpleNamespace(stdout=b'[]'))
+    monkeypatch.setattr(runner, 'preflight_poster', lambda *args: pytest.fail('must not preflight a stale release'))
     monkeypatch.setattr(runner, 'website', lambda *args: pytest.fail('must not change the website'))
     serve_release(runner, monkeypatch, build_number='16')
     with pytest.raises(ValueError, match='released app changed'):
@@ -148,7 +155,8 @@ def test_media_probe_rejects_wrong_profile(runner, monkeypatch, tmp_path, bad):
 
 
 @pytest.mark.skipif(not PB_BIN, reason='set PB_BIN to PocketBase 0.40.4')
-def test_real_publish_retry_cannot_send_after_a_ledger_row_is_lost(runner, tutorials, tmp_path, monkeypatch):
+@pytest.mark.parametrize('fault', ['readback', 'staging', 'duplicate', 'missing-history'])
+def test_real_publish_checks_ledger_and_recovers_its_append(runner, tutorials, tmp_path, monkeypatch, capfd, fault):
     base, media = tutorials
     version = media.parent / 'public/version.json'
     runner.write_json(version, RELEASE)
@@ -256,6 +264,40 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         'capture': {'source': base + '/', 'signedOut': True, 'release': RELEASE},
     })
     try:
+        if fault in ('duplicate', 'missing-history'):
+            if fault == 'duplicate':
+                caption = (f"<b>{ENTRY['title']}</b>\n\n{ENTRY['description']}\n\n"
+                           "كل الشروحات: https://mushaf.ahmadjz.tech/tutorials")
+                fingerprint = hashlib.sha256(recording.read_bytes() + caption.encode()).hexdigest()
+                runner.write_json(ledger, {**old_ledger, 'other-name.mp4': {**old_row, 'sha256': fingerprint}})
+                expected = 'fingerprint already belongs to other-name.mp4'
+            else:
+                runner.write_json(live, [*historical, {**OLD, 'file': 'missing.mp4'}])
+                expected = 'live tutorial missing.mp4 lacks a confirmed ledger entry'
+            before = live.read_bytes(), ledger.read_bytes()
+            with pytest.raises(ValueError, match='preflight'):
+                runner.publish(output, 'b' * 40)
+            assert expected in capfd.readouterr().err
+            assert (live.read_bytes(), ledger.read_bytes()) == before
+            assert not (media / ENTRY['file']).exists()
+            assert not sends.exists()
+            assert not list(Path(runner.VPS_RUNS).iterdir())
+            return
+
+        with monkeypatch.context() as interrupted:
+            def stop(*args, **kwargs):
+                raise ValueError(f'{fault} interrupted')
+
+            target = 'download' if fault == 'readback' else 'start_poster'
+            interrupted.setattr(runner, target, stop)
+            with pytest.raises(ValueError, match=f'{fault} interrupted'):
+                runner.publish(output, 'b' * 40)
+        assert json.loads(live.read_bytes()) == [*historical, ENTRY]
+        assert not (output / 'poster-ticket').exists()
+        assert not sends.exists()
+
+        # A release change after the website append does not strand its Telegram delivery.
+        runner.write_json(version, {**RELEASE, 'build_number': '16'})
         with pytest.raises(ValueError, match='Telegram worker exited 1'):
             runner.publish(output, 'b' * 40)
         assert json.loads(live.read_bytes()) == [*historical, ENTRY]

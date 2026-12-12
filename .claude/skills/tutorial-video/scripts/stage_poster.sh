@@ -18,10 +18,14 @@ for script in post_tutorial_telegram.py post_telegram.py; do
   chmod 600 "$script"
 done
 printf '%s  %s\n' "$poster_sha" post_tutorial_telegram.py "$helper_sha" post_telegram.py | sha256sum --strict -c -
+worker=(/opt/pocketbase-mushaf/telegram-venv/bin/python -I -B -u "$stage/post_tutorial_telegram.py"
+  --expected-lock "$lock_sha" --file "$file" --sha256 "$video_sha" --duration "$duration")
 flags=()
 case $mode in
+  preflight) timeout 45 "${worker[@]}" --preflight "$9"; exit ;;
   dry) flags=(--dry-run) ;;
   new) flags=(--new-entry) ;;
+  retry) flags=(--retry-entry) ;;
   post) ;;
   *) exit 2 ;;
 esac
@@ -37,7 +41,6 @@ nohup bash -c '
   timeout --signal=TERM --kill-after=5s 900 "$@" > "$stage/worker.log" 2>&1 || status=$?
   printf "%s\n" "$status" > "$stage/exit.tmp"
   mv -f "$stage/exit.tmp" "$stage/exit"
-' -- "$stage" /opt/pocketbase-mushaf/telegram-venv/bin/python -I -B -u "$stage/post_tutorial_telegram.py" \
-  --expected-lock "$lock_sha" --file "$file" --sha256 "$video_sha" --duration "$duration" "${flags[@]}" \
+' -- "$stage" "${worker[@]}" "${flags[@]}" \
   </dev/null >/dev/null 2>&1 &
 trap - EXIT

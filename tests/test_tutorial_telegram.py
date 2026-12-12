@@ -97,6 +97,7 @@ class FakeTelegram:
         assert kwargs['mime_type'] == 'video/mp4'
         if self.send_fails:
             raise TimeoutError('no acknowledgement')
+        self.removed = False
         self.message = self.make_message(kwargs['attributes'])
         return self.message
 
@@ -199,10 +200,28 @@ def test_bad_ledger_refuses_to_send(poster, bad_state):
 
 def test_dry_run_does_not_authenticate_send_or_write_state(poster):
     module, ledger, transport = poster
+    assert module.main(NEW_ARGS) == 0
+    transport.calls.clear()
     before = {p.name: p.read_bytes() for p in ledger.parent.iterdir()}
     assert module.main([*ARGS, '--dry-run']) == 0
     assert not transport.calls
     assert {p.name: p.read_bytes() for p in ledger.parent.iterdir()} == before
+
+
+@pytest.mark.parametrize('missing', ['old.mp4', NAME])
+def test_dry_run_refuses_incomplete_live_history(poster, capsys, missing):
+    module, ledger, transport = poster
+    if missing != NAME:
+        assert module.main(NEW_ARGS) == 0
+        rows = json.loads(ledger.read_bytes())
+        del rows[missing]
+        ledger.write_text(json.dumps(rows))
+        transport.calls.clear()
+    before = ledger.read_bytes()
+    assert module.main([*ARGS, '--dry-run']) != 0
+    assert f'live tutorial {missing} lacks a confirmed ledger entry' in capsys.readouterr().err
+    assert ledger.read_bytes() == before
+    assert not transport.calls
 
 
 def test_authentication_errors_and_logs_hide_credentials(poster, caplog, capsys):
@@ -296,6 +315,25 @@ def test_animation_is_removed_and_absence_verified_or_left_pending(poster, remov
     assert transport.removed is not remove_fails
     assert module.main(ARGS) != 0
     assert transport.calls.count('send') == 1
+
+
+def test_only_own_entry_can_resend_a_verified_deleted_animation(poster, capsys):
+    module, ledger, transport = poster
+    transport.animation = True
+    assert module.main(NEW_ARGS) != 0
+    manifest = module.MEDIA / 'manifest.json'
+    entries = json.loads(manifest.read_bytes())
+    later = 'later.mp4'
+    manifest.write_text(json.dumps([*entries, {**entries[-1], 'file': later, 'title': 'شرح آخر'}]))
+    (module.MEDIA / later).write_bytes(DATA)
+    later_args = [later if arg == NAME else arg for arg in NEW_ARGS]
+    assert module.main(later_args) != 0
+    assert 'live tutorial new.mp4 lacks a confirmed ledger entry' in capsys.readouterr().err
+    assert transport.calls.count('send') == 1
+    transport.animation = False
+    assert module.main([*ARGS, '--retry-entry']) == 0
+    assert json.loads(ledger.read_bytes())[NAME]['status'] == 'sent'
+    assert transport.calls.count('send') == 2
 
 
 def test_wrong_bold_entity_keeps_acknowledged_send_pending(poster):

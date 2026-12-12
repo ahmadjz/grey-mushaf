@@ -3,6 +3,7 @@
 
 import argparse
 import asyncio
+from contextlib import nullcontext
 import hashlib
 import html
 import importlib.util
@@ -89,7 +90,11 @@ def payload(entries, name, sha256):
     matches = [entry for entry in entries if entry['file'] == name]
     if len(matches) != 1:
         raise PublicationError('tutorial must have one live manifest entry')
-    title, description = matches[0]['title'], matches[0]['description']
+    return recording_material(path, matches[0], sha256)
+
+
+def recording_material(path, entry, sha256):
+    title, description = entry['title'], entry['description']
     if title.strip() != title or title.strip('\ufeff') != title:
         raise PublicationError('title has leading or trailing whitespace')
     caption = f'<b>{html.escape(title)}</b>\n\n{html.escape(description)}\n\n{LINK_TEXT}'
@@ -149,7 +154,7 @@ async def deliver(transport, ledger, records, credentials, material, duration, s
         if {row['channel_id'] for row in records.values()} != {peer.channel_id}:
             raise PublicationError('Telegram channel differs from the tutorials ledger')
 
-        new = record is None
+        new = record is None or record['status'] == 'deleted-animation'
         sent = None
         if new:
             record = {'sha256': fingerprint, 'channel_id': peer.channel_id, 'bot_id': bot_id,
@@ -188,21 +193,24 @@ async def deliver(transport, ledger, records, credentials, material, duration, s
         setup.check_runtime_files()
 
 
-def check_submission(entries, records, name, fingerprint, new_entry):
+def check_submission(entries, records, name, fingerprint, mode):
     for other, row in records.items():
         if other != name and row['sha256'] == fingerprint:
             raise PublicationError(f'fingerprint already belongs to {other}; reconcile the tutorials ledger')
     record = records.get(name)
-    if record and (record['status'] != 'sent' or record['sha256'] != fingerprint):
+    owned = mode in ('new', 'retry')
+    allowed = ('sent', 'deleted-animation') if owned else ('sent',)
+    if record and (record['status'] not in allowed or record['sha256'] != fingerprint):
         suffix = f" (message {record['message_id']})" if 'message_id' in record else ''
         raise PublicationError('existing submission requires reconciliation' + suffix)
     for entry in entries:
         filename = entry['file']
-        if filename == name and new_entry:
+        if filename == name and (mode in ('new', 'preflight') or (mode == 'retry' and record)):
             # The append-only manifest can gain entries after this run's guarded append.
             break
         if records.get(filename, {}).get('status') != 'sent':
-            raise PublicationError(f'live tutorial {filename} lacks a confirmed ledger entry')
+            raise PublicationError(f'live tutorial {filename} lacks a confirmed ledger entry; '
+                                   'reconcile the tutorials ledger')
 
 
 def main(argv=None):
@@ -211,8 +219,14 @@ def main(argv=None):
     parser.add_argument('--sha256', required=True)
     parser.add_argument('--duration', required=True, type=float)
     parser.add_argument('--expected-lock')
-    parser.add_argument('--dry-run', action='store_true')
-    parser.add_argument('--new-entry', action='store_true', help='allow a send for this run’s guarded append')
+    operations = parser.add_mutually_exclusive_group()
+    operations.add_argument('--dry-run', action='store_true')
+    operations.add_argument('--preflight', type=json.loads, metavar='CANDIDATE')
+    operations.add_argument('--new-entry', dest='mode', action='store_const', const='new',
+                            help='allow a first send for this run’s guarded append')
+    operations.add_argument('--retry-entry', dest='mode', action='store_const', const='retry',
+                            help='allow a resend after this run’s verified animation deletion')
+    parser.set_defaults(mode='post')
     args = parser.parse_args(argv)
     previous_umask = os.umask(0o077)
     logging.disable(logging.CRITICAL)
@@ -228,19 +242,27 @@ def main(argv=None):
         ledger = setup.STATE / 'tutorials.json'
         credentials = setup.load_credentials()
         bot_id = int(credentials['TELEGRAM_BOT_TOKEN'].split(':')[0])
-        if args.dry_run:
+        preflight = args.preflight
+        no_send = args.dry_run or preflight is not None
+        with nullcontext() if no_send else setup.locked():
             records = read_ledger(ledger, bot_id)
-            entries = json.loads((MEDIA / 'manifest.json').read_bytes())
-            _, _, _, _, fingerprint = payload(entries, args.file, args.sha256)
-            if args.file in records and records[args.file]['sha256'] != fingerprint:
-                raise PublicationError('dry-run fingerprint differs from the tutorials ledger')
-            print(f'Telegram dry run: {args.file} {fingerprint}')
-            return 0
-        with setup.locked():
-            records = read_ledger(ledger, bot_id)
-            entries = json.loads((MEDIA / 'manifest.json').read_bytes())
+            raw = (MEDIA / 'manifest.json').read_bytes()
+            entries = json.loads(raw)
+            if preflight is not None:
+                entry, fingerprint = preflight['entry'], preflight['fingerprint']
+                if (entry['file'] != args.file or not SHA256.fullmatch(fingerprint)
+                        or any(existing['file'] == args.file for existing in entries)):
+                    raise PublicationError('invalid poster preflight candidate')
+                if hashlib.sha256(raw).hexdigest() != preflight['manifest_sha256']:
+                    raise PublicationError('live manifest changed before poster preflight; retry the same run')
+                check_submission([*entries, entry], records, args.file, fingerprint, 'preflight')
+                print(f'Telegram preflight passed: {args.file}')
+                return 0
             material = payload(entries, args.file, args.sha256)
-            check_submission(entries, records, args.file, material[-1], args.new_entry)
+            check_submission(entries, records, args.file, material[-1], args.mode)
+            if args.dry_run:
+                print(f'Telegram dry run: {args.file} {material[-1]}')
+                return 0
             message_id = asyncio.run(deliver(telethon, ledger, records, credentials,
                                              material, args.duration, args.sha256))
         print(f'https://t.me/thabit_mushaf/{message_id}')

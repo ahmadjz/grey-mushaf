@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Record and, after the closing gate, publish a released-app tutorial."""
+"""Record and publish a released-app tutorial."""
 
 import argparse
 import hashlib
+import importlib.util
 import io
 import json
 import math
+import os
 from pathlib import Path
 import re
 import secrets
@@ -15,6 +17,7 @@ import struct
 import subprocess
 import sys
 import tarfile
+from tempfile import NamedTemporaryFile
 import time
 from urllib.request import Request, urlopen
 
@@ -34,6 +37,22 @@ PROFILE = {'codec_type': 'video', 'codec_name': 'h264', 'pix_fmt': 'yuv420p',
 
 def write_json(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+
+
+def write_durable(path, data):
+    with NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
+        try:
+            temporary.write(data)
+            temporary.flush()
+            os.fsync(temporary.fileno())
+            os.replace(temporary.name, path)
+            directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+        finally:
+            Path(temporary.name).unlink(missing_ok=True)
 
 
 def digest(path):
@@ -172,9 +191,7 @@ def verify_release(recorded):
         raise ValueError('released app changed since recording; capture the current release')
 
 
-def website(output, entry, sha256):
-    raw = ssh('cat', MANIFEST, check=True).stdout
-    intended = candidate(raw, entry)
+def website(output, entry, sha256, intended, manifest_sha256):
     if intended is not None:
         plan = output / 'manifest.json'
         write_json(plan, intended)
@@ -186,8 +203,10 @@ def website(output, entry, sha256):
             shutil.copyfile(output / entry['file'], media)
         if digest(media) != sha256:
             raise ValueError('upload copy differs from the recording')
+        # Survive an interruption after the manifest switch and before Telegram staging.
+        write_durable(output / 'website-append.json', json.dumps({'entry': entry, 'sha256': sha256}).encode())
         subprocess.run(['bash', str(REPO / 'scripts/publish_tutorials.sh'), str(plan), str(upload),
-                        '--expected-live-sha256', hashlib.sha256(raw).hexdigest()], check=True)
+                        '--expected-live-sha256', manifest_sha256], check=True)
     url = f"{SITE}/tutorials/videos/{entry['file']}"
     with urlopen(f'{SITE}/tutorials', timeout=45) as response:
         if (response.geturl() != f'{SITE}/tutorials' or response.status != 200
@@ -196,7 +215,6 @@ def website(output, entry, sha256):
     if download(url) != sha256:
         raise ValueError('public video hash differs from the recording')
     print(f'Website verified {url}', flush=True)
-    return intended is not None
 
 
 def git(*args):
@@ -205,14 +223,14 @@ def git(*args):
 
 def reviewed(sha):
     if not re.fullmatch(r'[a-f0-9]{40}', sha) or git('rev-parse', 'HEAD').decode().strip() != sha:
-        raise ValueError('pass the full closing-gate commit checked out at HEAD')
+        raise ValueError('pass the full commit SHA checked out at HEAD')
     paths = ['.claude/skills/tutorial-video', 'scripts/publish_tutorials.sh', 'scripts/telegram-requirements.txt',
              *(f'scripts/{name}' for name in POSTER_FILES)]
     if subprocess.run(['git', 'diff', '--quiet', sha, '--', *paths], cwd=REPO).returncode:
-        raise ValueError('tutorial code differs from the closing-gate commit')
+        raise ValueError('tutorial code differs from the commit at HEAD')
 
 
-def start_poster(output, sha, entry, sha256, duration, *, mode):
+def stage_poster(ticket, sha, entry, sha256, duration, mode, *extra, check):
     sources = {name: git('show', f'{sha}:scripts/{name}') for name in POSTER_FILES}
     lock = hashlib.sha256(git('show', f'{sha}:scripts/telegram-requirements.txt')).hexdigest()
     archive = io.BytesIO()
@@ -222,13 +240,29 @@ def start_poster(output, sha, entry, sha256, duration, *, mode):
             member.size = len(data)
             member.mode = 0o600
             bundle.addfile(member, io.BytesIO(data))
+    return ssh('sudo', '-n', 'bash', '-c', (TOOLS / 'stage_poster.sh').read_text(), 'stage-poster',
+               f'{VPS_RUNS}/{ticket}', *(hashlib.sha256(data).hexdigest() for data in sources.values()),
+               lock, mode, entry['file'], sha256, str(duration), *extra,
+               input=archive.getvalue(), check=check)
+
+
+def preflight_poster(output, sha, entry, sha256, duration, manifest_sha256):
+    spec = importlib.util.spec_from_file_location('tutorial_poster', REPO / 'scripts' / POSTER_FILES[0])
+    poster = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(poster)
+    fingerprint = poster.recording_material(output / entry['file'], entry, sha256)[-1]
+    request = json.dumps({'entry': entry, 'fingerprint': fingerprint, 'manifest_sha256': manifest_sha256})
+    result = stage_poster(secrets.token_hex(12), sha, entry, sha256, duration, 'preflight', request, check=False)
+    if result.returncode:
+        raise ValueError('Telegram poster preflight refused; see VPS diagnostic above')
+    print(result.stdout.decode(), end='', flush=True)
+
+
+def start_poster(output, sha, entry, sha256, duration, *, mode):
     ticket = secrets.token_hex(12)
-    (output / 'poster-ticket').write_text(ticket + '\n')
+    write_durable(output / 'poster-ticket', (ticket + '\n').encode())
     print(f'Telegram worker ticket {ticket}', flush=True)
-    ssh('sudo', '-n', 'bash', '-c', (TOOLS / 'stage_poster.sh').read_text(), 'stage-poster',
-        f'{VPS_RUNS}/{ticket}', *(hashlib.sha256(data).hexdigest() for data in sources.values()),
-        lock, mode, entry['file'], sha256, str(duration),
-        input=archive.getvalue(), check=True)
+    stage_poster(ticket, sha, entry, sha256, duration, mode, check=True)
     return ticket
 
 
@@ -268,7 +302,7 @@ def collect_poster(output, ticket):
         if time.monotonic() >= deadline:
             raise ValueError('worker deadline elapsed; collect the same ticket later')
         time.sleep(5)
-    (output / 'poster-result.log').write_bytes(result.stdout)
+    write_durable(output / 'poster-result.log', result.stdout)
     code, _, details = result.stdout.decode().partition('\n')
     print(details, end='')
     ssh('sudo', '-n', 'rm', '-rf', '--', stage, check=True)
@@ -279,11 +313,25 @@ def collect_poster(output, ticket):
 
 def publish(output, sha):
     entry, sha256, duration, release = read_record(output)
-    verify_release(release)
-    appended = website(output, entry, sha256)
+    raw = ssh('cat', MANIFEST, check=True).stdout
+    intended = candidate(raw, entry)
+    manifest_sha256 = hashlib.sha256(raw).hexdigest()
+    intent = output / 'website-append.json'
+    owned = (intended is None and intent.exists()
+             and json.loads(intent.read_bytes()) == {'entry': entry, 'sha256': sha256})
+    if not owned:
+        verify_release(release)
+    if intended is not None:
+        preflight_poster(output, sha, entry, sha256, duration, manifest_sha256)
+        owned = True
+    website(output, entry, sha256, intended, manifest_sha256)
     saved = output / 'poster-ticket'
+    mode = 'post'
+    if owned:
+        # Once a worker result is collected, a missing ledger row cannot authorize a resend.
+        mode = 'retry' if (output / 'poster-result.log').exists() else 'new'
     ticket = (saved.read_text().strip() if saved.exists()
-              else start_poster(output, sha, entry, sha256, duration, mode='new' if appended else 'post'))
+              else start_poster(output, sha, entry, sha256, duration, mode=mode))
     collect_poster(output, ticket)
 
 

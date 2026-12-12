@@ -168,7 +168,6 @@ def prepare(version, apk, changelog):
         record = existing_release(folder, expected)
         if record is not None:
             return record, folder
-        # A partial copy never becomes a prepared record. Original publisher input survives failure.
         fd, temporary = tempfile.mkstemp(prefix='.apk-', dir=folder)
         try:
             with os.fdopen(fd, 'wb') as output, open(apk, 'rb') as source:
@@ -217,7 +216,6 @@ def load_credentials():
 
 
 async def send_media(client, peer, record, apk):
-    """Re-upload expired handles, but always reuse the durable message random_id."""
     from telethon import functions, types
     uploaded = await client.upload_file(str(apk))
     media = types.InputMediaUploadedDocument(
@@ -316,7 +314,6 @@ def main(argv=None):
             prepare(version, args.apk, args.changelog)
         check_dependencies(args.expected_lock)
         if not args.worker:
-            # Always execute this fixed deployed file in the isolated venv, never an uploaded script.
             secure(STATE / 'post_telegram.py')
             os.execve(PYTHON, [str(PYTHON), '-I', str(STATE / 'post_telegram.py'), '--worker', '--retry', version,
                               '--expected-lock', digest(STATE / 'requirements.txt')],

@@ -11,6 +11,7 @@ import 'package:greymushaf/word_marks.dart';
 
 import 'memory_reveal_store.dart';
 import 'top_bar_test.dart' show ArrowSettings;
+import 'marks_test.dart' show MemoryToolbar;
 import 'word_target.dart';
 
 class ClearStore extends MemoryRevealStore {
@@ -29,12 +30,17 @@ class ClearStore extends MemoryRevealStore {
     await super.save(action);
   }
 
+  Future<void> receive(WordAction action) => super.save(action);
+
   @override
-  Future<void> clearMarks(Set<String>? keys, {int? through}) async {
-    pressBoundary = through;
+  Future<void> clearMarks(
+    Set<String>? keys, {
+    ClearMarksSnapshot? snapshot,
+  }) async {
+    pressBoundary = snapshot?.at;
     clears++;
     if (failClear) throw StateError('injected clear');
-    await super.clearMarks(keys, through: through);
+    await super.clearMarks(keys, snapshot: snapshot);
   }
 }
 
@@ -52,6 +58,7 @@ void main() {
     WidgetTester t, {
     bool landscape = false,
     bool edges = false,
+    ToolbarPrefs? tools,
     Future<QuranWords> Function()? loadWird,
   }) async {
     t.view.physicalSize = landscape
@@ -90,6 +97,7 @@ void main() {
               },
           ],
           store: store,
+          toolbarSettings: tools == null ? null : MemoryToolbar(tools),
           settings: ArrowSettings()..pageEdges = edges,
           loadWird: loadWird ?? () async => quran,
         ),
@@ -333,5 +341,100 @@ void main() {
     expect(store.state(key), (black: true, count: 1));
     expect(store.marks(key).line?.color, MarkColor.green);
     expect(store.state(wordKey('1:2:1')), (black: false, count: 1));
+  });
+  testWidgets(
+    'pre-press word and both marks received during held drain survive',
+    (t) async {
+      final store = await open(t);
+      store.states.clear();
+      store.wordMarks.clear();
+      store.hold = Completer<void>();
+      store.saveStarted = Completer<void>();
+      await longPressTarget(t, target('1:1:1'));
+      await store.saveStarted!.future;
+      await begin(t, 'مسح تعليمات الصفحة ١');
+      await confirm(t);
+      final key = wordKey('1:2:1');
+      final old = DateTime.now().millisecondsSinceEpoch - 1000;
+      await store.receive(WordAction(key, true, createdAt: old));
+      for (final kind in MarkKind.values) {
+        await store.saveMark(
+          MarkAction(key, kind, (
+            style: kind == MarkKind.line
+                ? MarkStyle.doubleLine
+                : MarkStyle.circle,
+            color: MarkColor.blue,
+          ), createdAt: old),
+        );
+      }
+      store.hold!.complete();
+      await t.pumpAndSettle();
+      expect(store.pressBoundary, greaterThan(old));
+      expect(store.state(key), (black: true, count: 1));
+      expect(store.marks(key).line?.color, MarkColor.blue);
+      expect(store.marks(key).shape?.color, MarkColor.blue);
+      expect(store.state(wordKey('1:1:1')), (black: false, count: 1));
+    },
+  );
+
+  testWidgets(
+    'pre-press word and both marks received during index wait survive',
+    (t) async {
+      final entered = Completer<void>(), release = Completer<QuranWords>();
+      final store = await open(
+        t,
+        loadWird: () {
+          entered.complete();
+          return release.future;
+        },
+      );
+      await begin(t, 'مسح تعليمات الصفحة ١');
+      await confirm(t);
+      await entered.future;
+      final key = wordKey('1:3:1');
+      final old = DateTime.now().millisecondsSinceEpoch - 1000;
+      await store.receive(WordAction(key, true, createdAt: old));
+      for (final kind in MarkKind.values) {
+        await store.saveMark(
+          MarkAction(key, kind, (
+            style: kind == MarkKind.line
+                ? MarkStyle.doubleLine
+                : MarkStyle.circle,
+            color: MarkColor.green,
+          ), createdAt: old),
+        );
+      }
+      release.complete(quran);
+      await t.pumpAndSettle();
+      expect(store.pressBoundary, greaterThan(old));
+      expect(store.state(key), (black: true, count: 1));
+      expect(store.marks(key).line?.color, MarkColor.green);
+      expect(store.marks(key).shape?.color, MarkColor.green);
+      expect(store.state(wordKey('1:1:1')), (black: false, count: 1));
+    },
+  );
+  testWidgets('snapshot includes all three pending toolbar actions at press', (
+    t,
+  ) async {
+    final store = await open(
+      t,
+      tools: const ToolbarPrefs(
+        tools: [MarkTool.visible, MarkTool.doubleLine, MarkTool.circle],
+      ),
+    );
+    store.states.clear();
+    store.wordMarks.clear();
+    store.hold = Completer<void>();
+    store.saveStarted = Completer<void>();
+    await longPressTarget(t, target('1:1:1'));
+    await store.saveStarted!.future;
+    await begin(t, 'مسح تعليمات الصفحة ١');
+    await confirm(t);
+    expect(store.clears, 0);
+    store.hold!.complete();
+    await t.pumpAndSettle();
+    expect(store.clears, 1);
+    expect(store.state(wordKey('1:1:1')), (black: false, count: 1));
+    expect(store.marks(wordKey('1:1:1')), noMarks);
   });
 }

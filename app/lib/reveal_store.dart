@@ -14,6 +14,17 @@ import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
 typedef WordState = ({bool black, int count});
+typedef _WordProjection = ({bool black, int count, String uuid});
+typedef _MarkProjection = ({WordMarks marks, Map<MarkKind, String> winners});
+
+/// The exact held winners and queued actions at one button press.
+class ClearMarksSnapshot {
+  ClearMarksSnapshot(this.at, Iterable<String> ids)
+    : ids = Set.unmodifiable(ids);
+  final int at;
+  final Set<String> ids;
+}
+
 const greyWord = (black: false, count: 0);
 String wordKey(String location) => 'qul-v4-hafs:$location';
 
@@ -35,9 +46,15 @@ abstract class RevealStore {
   WordMarks marks(String key);
   Future<void> saveMark(MarkAction action);
 
-  /// Clear winning components made at or before [through] (UTC milliseconds).
-  /// Null keys include all words; an omitted cutoff captures the API call time.
-  Future<void> clearMarks(Set<String>? keys, {int? through});
+  /// Capture held winning action IDs synchronously, plus queued action IDs.
+  ClearMarksSnapshot captureMarks({
+    Iterable<String> pending = const [],
+    int? at,
+  });
+
+  /// Remove only components whose current winning ID belongs to [snapshot].
+  /// Null keys include all words. An omitted snapshot captures this API call.
+  Future<void> clearMarks(Set<String>? keys, {ClearMarksSnapshot? snapshot});
 }
 
 const _styles = "'singleLine','doubleLine','rectangle','circle'";
@@ -379,7 +396,7 @@ class SqliteRevealStore
 
   bool _arrowsShown;
   final Map<String, Offset> _arrowSpots;
-  final Map<String, WordMarks> _marks;
+  final Map<String, _MarkProjection> _marks;
   ToolbarPrefs _toolbar;
   @override
   ToolbarPrefs get toolbar => _toolbar;
@@ -454,7 +471,7 @@ class SqliteRevealStore
   final Database _db;
   @override
   final String deviceId;
-  final Map<String, WordState> _states;
+  final Map<String, _WordProjection> _states;
 
   static Future<SqliteRevealStore> open({String? databasePath}) async {
     final db = await openDatabase(
@@ -523,7 +540,7 @@ class SqliteRevealStore
                 whereArgs: ['device_id'],
               )).single['value']
               as String;
-      final states = <String, WordState>{};
+      final states = <String, _WordProjection>{};
       for (final row in await db.query('word_state')) {
         states[row['word_key'] as String] = _decode(row);
       }
@@ -571,14 +588,23 @@ class SqliteRevealStore
         spots[(row['key'] as String).substring(_arrowSpotPrefix.length)] =
             Offset(x, y);
       }
-      final marks = <String, WordMarks>{};
+      final marks = <String, _MarkProjection>{};
       for (final row in await db.query(
         'word_marks',
         where: 'style IS NOT NULL',
       )) {
         final key = row['word_key'] as String;
         final kind = MarkKind.values.byName(row['kind'] as String);
-        marks[key] = (marks[key] ?? noMarks).withMark(kind, _decodeMark(row));
+        marks[key] = (
+          marks: (marks[key]?.marks ?? noMarks).withMark(
+            kind,
+            _decodeMark(row),
+          ),
+          winners: {
+            ...?marks[key]?.winners,
+            kind: row['last_action_uuid'] as String,
+          },
+        );
       }
       final toolbar = ToolbarPrefs.decode(
         (await db.query(
@@ -650,8 +676,11 @@ class SqliteRevealStore
     }
   }
 
-  static WordState _decode(Map<String, Object?> row) =>
-      (black: row['is_black'] == 1, count: row['reveal_count'] as int);
+  static _WordProjection _decode(Map<String, Object?> row) => (
+    black: row['is_black'] == 1,
+    count: row['reveal_count'] as int,
+    uuid: row['last_action_uuid'] as String,
+  );
 
   static Mark? _decodeMark(Map<String, Object?> row) => row['style'] == null
       ? null
@@ -661,10 +690,13 @@ class SqliteRevealStore
         );
 
   @override
-  WordState state(String key) => _states[key] ?? greyWord;
+  WordState state(String key) {
+    final value = _states[key];
+    return value == null ? greyWord : (black: value.black, count: value.count);
+  }
 
   @override
-  WordMarks marks(String key) => _marks[key] ?? noMarks;
+  WordMarks marks(String key) => _marks[key]?.marks ?? noMarks;
 
   // A removal keeps its row (null style) so sync knows the latest action.
   @override
@@ -696,27 +728,31 @@ class SqliteRevealStore
     _localChanges.add(null);
   }
 
-  void _applyMarks(String key, WordMarks marks) {
-    if (marks.isEmpty) {
+  void _applyMarks(String key, _MarkProjection projection) {
+    if (projection.marks.isEmpty) {
       _marks.remove(key);
     } else {
-      _marks[key] = marks;
+      _marks[key] = projection;
     }
   }
 
-  static Future<WordMarks> _readMarks(DatabaseExecutor txn, String key) async {
+  static Future<_MarkProjection> _readMarks(
+    DatabaseExecutor txn,
+    String key,
+  ) async {
     var marks = noMarks;
+    final winners = <MarkKind, String>{};
     for (final row in await txn.query(
       'word_marks',
       where: 'word_key = ?',
       whereArgs: [key],
     )) {
-      marks = marks.withMark(
-        MarkKind.values.byName(row['kind'] as String),
-        _decodeMark(row),
-      );
+      final kind = MarkKind.values.byName(row['kind'] as String);
+      final mark = _decodeMark(row);
+      marks = marks.withMark(kind, mark);
+      if (mark != null) winners[kind] = row['last_action_uuid'] as String;
     }
-    return marks;
+    return (marks: marks, winners: winners);
   }
 
   static Future<void> _settleMark(
@@ -776,10 +812,25 @@ class SqliteRevealStore
   }
 
   @override
-  Future<void> clearMarks(Set<String>? keys, {int? through}) async {
-    final at = through ?? DateTime.now().toUtc().millisecondsSinceEpoch;
-    final states = <String, WordState>{};
-    final marks = <String, WordMarks>{};
+  ClearMarksSnapshot captureMarks({
+    Iterable<String> pending = const [],
+    int? at,
+  }) =>
+      ClearMarksSnapshot(at ?? DateTime.now().toUtc().millisecondsSinceEpoch, [
+        for (final value in _states.values)
+          if (value.black) value.uuid,
+        for (final value in _marks.values) ...value.winners.values,
+        ...pending,
+      ]);
+
+  @override
+  Future<void> clearMarks(
+    Set<String>? keys, {
+    ClearMarksSnapshot? snapshot,
+  }) async {
+    final selected = snapshot ?? captureMarks();
+    final states = <String, _WordProjection>{};
+    final marks = <String, _MarkProjection>{};
     await _db.transaction((txn) async {
       final revealed = await txn.query('word_state', where: 'is_black = 1');
       for (final row in revealed) {
@@ -790,8 +841,9 @@ class SqliteRevealStore
           'WHERE w.word_key = ? ORDER BY $_wordTime DESC, w.action_uuid DESC LIMIT 1',
           [key],
         )).single;
-        if ((winner['created_at'] as int) > at) continue;
-        final uuid = await _clearUuid(txn, winner, at);
+        if (!selected.ids.contains(winner['action_uuid'])) continue;
+        final at = _after(winner['created_at'] as int, selected.at);
+        final uuid = const Uuid().v4();
         await txn.insert('word_actions', {
           'action_uuid': uuid,
           'device_id': deviceId,
@@ -814,8 +866,9 @@ class SqliteRevealStore
           where: 'action_uuid = ?',
           whereArgs: [row['last_action_uuid']],
         )).single;
-        if ((winner['created_at'] as int) > at) continue;
-        final uuid = await _clearUuid(txn, winner, at);
+        if (!selected.ids.contains(winner['action_uuid'])) continue;
+        final at = _after(winner['created_at'] as int, selected.at);
+        final uuid = const Uuid().v4();
         await txn.insert('mark_actions', {
           'action_uuid': uuid,
           'device_id': deviceId,
@@ -836,38 +889,10 @@ class SqliteRevealStore
     if (states.isNotEmpty || marks.isNotEmpty) _localChanges.add(null);
   }
 
-  // Keep the existing UUID tie-break while never advancing a clear past its press time.
-  static Future<String> _clearUuid(
+  static Future<_WordProjection?> _readWord(
     DatabaseExecutor txn,
-    Map<String, Object?> winner,
-    int at,
+    String key,
   ) async {
-    final previous = winner['action_uuid'] as String;
-    final tied = winner['created_at'] == at;
-    while (true) {
-      var uuid = const Uuid().v4();
-      if (tied && uuid.compareTo(previous) <= 0) {
-        final lower =
-            BigInt.parse(previous.replaceAll('-', ''), radix: 16) + BigInt.one;
-        final upper = (BigInt.one << 128) - BigInt.one;
-        if (lower > upper) {
-          throw StateError('No UUID remains after the tied action');
-        }
-        final seed = BigInt.parse(uuid.replaceAll('-', ''), radix: 16);
-        final hex = (lower + seed % (upper - lower + BigInt.one))
-            .toRadixString(16)
-            .padLeft(32, '0');
-        uuid =
-            '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
-      }
-      if (!await _known(txn, 'word_actions', uuid) &&
-          !await _known(txn, 'mark_actions', uuid)) {
-        return uuid;
-      }
-    }
-  }
-
-  static Future<WordState?> _readWord(DatabaseExecutor txn, String key) async {
     final rows = await txn.query(
       'word_state',
       where: 'word_key = ?',
@@ -885,7 +910,7 @@ class SqliteRevealStore
     [key],
   )).single;
 
-  static Future<WordState> _settleWord(
+  static Future<_WordProjection> _settleWord(
     DatabaseExecutor txn,
     String key, {
     required bool exists,
@@ -1160,8 +1185,8 @@ class SqliteRevealStore
       await txn.insert('uploaded_actions', {
         'action_uuid': record.uuid,
       }, conflictAlgorithm: ConflictAlgorithm.ignore);
-      final states = <String, WordState>{};
-      final marks = <String, WordMarks>{};
+      final states = <String, _WordProjection>{};
+      final marks = <String, _MarkProjection>{};
       final bookmarks = <int, int?>{};
       if (!adopt) return (states, marks, bookmarks);
       final uuid = [record.uuid];
@@ -1235,11 +1260,11 @@ class SqliteRevealStore
           'action_uuid': record.uuid,
         }, conflictAlgorithm: ConflictAlgorithm.ignore);
       }
-      final states = <String, WordState>{
+      final states = <String, _WordProjection>{
         for (final MapEntry(:key, :value) in words.entries)
           key: await _settleWord(txn, key, exists: value),
       };
-      final settledMarks = <String, WordMarks>{};
+      final settledMarks = <String, _MarkProjection>{};
       for (final MapEntry(:key, :value) in marks.entries) {
         for (final kind in value) {
           await _settleMark(txn, key, kind);

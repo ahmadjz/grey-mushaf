@@ -170,11 +170,12 @@ void clearMarksStoreProof({bool native = false}) {
           );
         }
       }
+      final snapshot = store.captureMarks(at: 1000);
       final entered = Completer<void>(), release = Completer<void>();
       Future<void> delayedClear() async {
         entered.complete();
         await release.future;
-        await store.clearMarks(null, through: 1000);
+        await store.clearMarks(null, snapshot: snapshot);
       }
 
       final clearing = delayedClear();
@@ -228,7 +229,7 @@ void clearMarksStoreProof({bool native = false}) {
   );
 
   proof(
-    'an action exactly at the cutoff clears without advancing time',
+    'a held action tied with press time clears using monotonic time',
     () async {
       final key = wordKey('1:1:1');
       await store.applyRemote([
@@ -247,12 +248,214 @@ void clearMarksStoreProof({bool native = false}) {
           {'word': key, 'kind': 'line', 'style': 'singleLine', 'color': 'red'},
         ),
       ]);
-      await store.clearMarks(null, through: 1000);
+      await store.clearMarks(null, snapshot: store.captureMarks(at: 1000));
       expect(store.state(key), (black: false, count: 1));
       expect(store.marks(key), noMarks);
       for (final kind in [SyncKind.word, SyncKind.mark]) {
-        expect((await store.pendingUploads(kind)).single.createdAt, 1000);
+        expect((await store.pendingUploads(kind)).single.createdAt, 1001);
       }
+    },
+  );
+  proof(
+    'unseen pre-press pulls and replaced winners survive membership clear',
+    () async {
+      final held = wordKey('1:1:1'),
+          unseen = wordKey('1:2:1'),
+          unchanged = wordKey('1:3:1');
+      for (final key in [held, unchanged]) {
+        await store.save(WordAction(key, true, createdAt: 900));
+        for (final kind in MarkKind.values) {
+          await store.saveMark(
+            MarkAction(key, kind, (
+              style: kind == MarkKind.line
+                  ? MarkStyle.singleLine
+                  : MarkStyle.circle,
+              color: MarkColor.red,
+            ), createdAt: 900),
+          );
+        }
+      }
+      final snapshot = store.captureMarks(at: 1000);
+      final entered = Completer<void>(), release = Completer<void>();
+      Future<void> delayedClear() async {
+        entered.complete();
+        await release.future;
+        await store.clearMarks(null, snapshot: snapshot);
+      }
+
+      final clearing = delayedClear();
+      await entered.future;
+      await store.applyRemote([
+        for (final key in [held, unseen]) ...[
+          SyncRecord(SyncKind.word, 'pulled-word-$key', 'remote', 950, {
+            'word': key,
+            'black': true,
+            'counted': true,
+          }),
+          for (final kind in MarkKind.values)
+            SyncRecord(
+              SyncKind.mark,
+              'pulled-${kind.name}-$key',
+              'remote',
+              950,
+              {
+                'word': key,
+                'kind': kind.name,
+                'style': kind == MarkKind.line ? 'doubleLine' : 'rectangle',
+                'color': 'blue',
+              },
+            ),
+        ],
+      ]);
+      release.complete();
+      await clearing;
+      for (final key in [held, unseen]) {
+        expect(store.state(key), (black: true, count: key == held ? 2 : 1));
+        expect(store.marks(key).line?.color, MarkColor.blue);
+        expect(store.marks(key).shape?.color, MarkColor.blue);
+      }
+      expect(store.state(unchanged), (black: false, count: 1));
+      expect(store.marks(unchanged), noMarks);
+      await expectLater(
+        Future<void>(() => snapshot.ids.add('later')),
+        throwsUnsupportedError,
+      );
+      await store.clearMarks(null, snapshot: store.captureMarks(at: 1100));
+      for (final key in [held, unseen]) {
+        expect(store.state(key), (black: false, count: key == held ? 2 : 1));
+        expect(store.marks(key), noMarks);
+      }
+    },
+  );
+
+  proof(
+    'clock rollback clears held components and queued pre-press actions',
+    () async {
+      final held = wordKey('1:1:1'), queued = wordKey('1:2:1');
+      await store.save(WordAction(held, true, createdAt: 5000));
+      for (final kind in MarkKind.values) {
+        await store.saveMark(
+          MarkAction(held, kind, (
+            style: kind == MarkKind.line
+                ? MarkStyle.singleLine
+                : MarkStyle.circle,
+            color: MarkColor.red,
+          ), createdAt: 5000),
+        );
+      }
+      final word = WordAction(queued, true, createdAt: 5000);
+      final line = MarkAction(queued, MarkKind.line, (
+        style: MarkStyle.doubleLine,
+        color: MarkColor.green,
+      ), createdAt: 5000);
+      final shape = MarkAction(queued, MarkKind.shape, (
+        style: MarkStyle.rectangle,
+        color: MarkColor.blue,
+      ), createdAt: 5000);
+      final snapshot = store.captureMarks(
+        at: 4000,
+        pending: [word.uuid, line.uuid, shape.uuid],
+      );
+      await store.save(word);
+      await store.saveMark(line);
+      await store.saveMark(shape);
+      await store.clearMarks(null, snapshot: snapshot);
+      for (final key in [held, queued]) {
+        expect(store.state(key), (black: false, count: 1));
+        expect(store.marks(key), noMarks);
+      }
+      for (final kind in [SyncKind.word, SyncKind.mark]) {
+        final removals = (await store.pendingUploads(kind)).where(
+          (r) => kind == SyncKind.word
+              ? r.fields['black'] == false
+              : r.fields['style'] == '',
+        );
+        expect(removals, hasLength(kind == SyncKind.word ? 2 : 4));
+        expect(removals.every((r) => r.createdAt == 5001), isTrue);
+      }
+    },
+  );
+  proof(
+    'membership tracks acknowledgement winners and restores them on reopen',
+    () async {
+      final key = wordKey('1:1:1');
+      await store.applyRemote([
+        SyncRecord(SyncKind.word, 'held-word', 'remote', 900, {
+          'word': key,
+          'black': true,
+          'counted': true,
+        }),
+        for (final kind in MarkKind.values)
+          SyncRecord(SyncKind.mark, 'held-${kind.name}', 'remote', 900, {
+            'word': key,
+            'kind': kind.name,
+            'style': kind == MarkKind.line ? 'singleLine' : 'circle',
+            'color': 'red',
+          }),
+      ]);
+      await store.save(WordAction(key, false, createdAt: 1000));
+      for (final kind in MarkKind.values) {
+        await store.saveMark(
+          MarkAction(key, kind, (
+            style: kind == MarkKind.line
+                ? MarkStyle.doubleLine
+                : MarkStyle.rectangle,
+            color: MarkColor.green,
+          ), createdAt: 1000),
+        );
+      }
+      final beforeAck = store.captureMarks(at: 1100);
+      for (final kind in [SyncKind.word, SyncKind.mark]) {
+        for (final action in await store.pendingUploads(kind)) {
+          await store.markUploaded(action, serverTime: 800);
+        }
+      }
+      expect(store.state(key), (black: true, count: 1));
+      expect(store.marks(key).line?.color, MarkColor.red);
+      await store.clearMarks(null, snapshot: beforeAck);
+      expect(store.state(key).black, isTrue);
+      expect(store.marks(key).shape?.color, MarkColor.red);
+      final afterAck = store.captureMarks(at: 1100);
+      expect(afterAck.ids, {'held-word', 'held-line', 'held-shape'});
+      await store.close();
+      store = await SqliteRevealStore.open(
+        databasePath: '${dir.path}/proof.db',
+      );
+      expect(store.captureMarks(at: 1100).ids, afterAck.ids);
+      await store.clearMarks(null, snapshot: store.captureMarks(at: 1100));
+      expect(store.state(key), (black: false, count: 1));
+      expect(store.marks(key), noMarks);
+    },
+  );
+  proof(
+    'a new winning UUID survives even when every displayed value is unchanged',
+    () async {
+      final key = wordKey('1:1:1');
+      Future<void> edit(int at) async {
+        await store.save(WordAction(key, true, createdAt: at));
+        for (final kind in MarkKind.values) {
+          await store.saveMark(
+            MarkAction(key, kind, (
+              style: kind == MarkKind.line
+                  ? MarkStyle.singleLine
+                  : MarkStyle.circle,
+              color: MarkColor.red,
+            ), createdAt: at),
+          );
+        }
+      }
+
+      await edit(900);
+      final snapshot = store.captureMarks(at: 1000);
+      await edit(950);
+      expect(
+        store.captureMarks(at: 1000).ids.intersection(snapshot.ids),
+        isEmpty,
+      );
+      await store.clearMarks(null, snapshot: snapshot);
+      expect(store.state(key), (black: true, count: 1));
+      expect(store.marks(key).line?.color, MarkColor.red);
+      expect(store.marks(key).shape?.color, MarkColor.red);
     },
   );
 }

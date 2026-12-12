@@ -1037,7 +1037,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     // Capture page scope before opening the dialog; rotation cannot change it.
     final scope = pages == null ? null : List<int>.of(pages);
     try {
-      final pressedAt = await showDialog<int>(
+      final snapshot = await showDialog<ClearMarksSnapshot>(
         context: context,
         builder: (context) => Theme(
           data: _theme,
@@ -1054,7 +1054,13 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
               TextButton(
                 onPressed: () => Navigator.pop(
                   context,
-                  DateTime.now().toUtc().millisecondsSinceEpoch,
+                  widget.store.captureMarks(
+                    pending: _pending.map(
+                      (action) => action is WordAction
+                          ? action.uuid
+                          : (action as MarkAction).uuid,
+                    ),
+                  ),
                 ),
                 child: const Text('مسح'),
               ),
@@ -1062,7 +1068,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
           ),
         ),
       );
-      if (pressedAt == null || !mounted) return;
+      if (snapshot == null || !mounted) return;
       _clearing = true;
       _wordRevision.value++;
       // A failed preceding edit must remain retryable and retain its count.
@@ -1087,7 +1093,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
         };
       }
       if (!mounted) return;
-      await widget.store.clearMarks(keys, through: pressedAt);
+      await widget.store.clearMarks(keys, snapshot: snapshot);
       _markEpoch++;
       if (!mounted) return;
       for (final ink in _pageInk.values) {

@@ -104,13 +104,17 @@ class PageSliderState extends State<PageSlider> {
 
   void cancelDrag() => _finish();
 
+  void clearPendingJump() {
+    if (_pendingJump != null) setState(() => _pendingJump = null);
+  }
+
   void _jump(int page) {
     final done = widget.onJump(page);
     setState(() => _pendingJump = (page: page, done: done));
     unawaited(
       done.whenComplete(() {
         if (!mounted || !identical(_pendingJump?.done, done)) return;
-        setState(() => _pendingJump = null);
+        clearPendingJump();
       }),
     );
   }

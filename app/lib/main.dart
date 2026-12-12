@@ -404,7 +404,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   };
   bool _bookmarkSaving = false;
   Future<SearchIndex?>? _search;
-  NavTarget? _requestedTarget;
+  _ReaderJump? _requestedJump;
   ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _saveMessage;
   int? _savedLastPage;
   Set<int>? _flaggedPages;
@@ -497,7 +497,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
         _normalPage = entry;
         _flaggedPages = flagged;
         _selected = widget.pages.indexWhere((p) => p['page'] == target);
-        _requestedTarget = null;
+        _requestedJump = null;
         _spread = null;
         _pagingRevision++;
         _highlight.value = null;
@@ -567,21 +567,34 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _goTo(NavTarget? target) async {
+  Future<void> _goTo(
+    NavTarget? target, {
+    AyahRange? range,
+    bool fromSlider = false,
+  }) async {
     if (target == null || !mounted || _groups.isEmpty) return;
     final selected = widget.pages.indexWhere((p) => p['page'] == target.page);
 
     if (selected < 0) return;
+    if (!fromSlider) _pageSlider.currentState?.clearPendingJump();
+    final request = _ReaderJump(target, range);
     if (_flaggedPages != null) {
+      _requestedJump = request;
       final bundle = widget.bundle;
       if (bundle != null) {
         try {
           final loaded = await bundle.loadNear(target.page);
-          if (!mounted || !loaded) return;
+          if (!mounted || !identical(_requestedJump, request)) return;
+          if (!loaded) {
+            _requestedJump = null;
+            return;
+          }
           _measureBundle();
           _bundleRevision.value++;
         } catch (_) {
-          _showLoadError(() => unawaited(_goTo(target)));
+          if (!mounted || !identical(_requestedJump, request)) return;
+          _requestedJump = null;
+          _showLoadError(() => unawaited(_goTo(target, range: range)));
           return;
         }
       }
@@ -589,12 +602,12 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
         _flaggedPages = null;
         _normalPage = null;
         _selected = selected;
-        _requestedTarget = null;
+        _requestedJump = null;
         _spread = null;
         _pagingRevision++;
         _arrowTarget = null;
       });
-      _rangeHighlight.value = null;
+      _rangeHighlight.value = range;
       _highlight.value = target.ayah == null
           ? null
           : (page: target.page, surah: target.surah!, ayah: target.ayah!);
@@ -615,12 +628,13 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
         widget.bundle?.cancelPendingLoads();
         unawaited(_prefetch(target.page));
       }
-      _requestedTarget = null;
+      _requestedJump = null;
       _selected = selected;
+      _rangeHighlight.value = range;
       _saveLastPage(target.page);
       return;
     }
-    _requestedTarget = target;
+    _requestedJump = request;
     final controller = _controller;
     controller.jumpToPage(group);
     if (controller is LoadedPageController) await controller.pending;
@@ -759,9 +773,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
           ),
         );
     if (target == null || !mounted) return;
-    await _goTo(pageTarget(target.page));
-    if (!mounted) return;
-    _rangeHighlight.value = target.range;
+    await _goTo(pageTarget(target.page), range: target.range);
   }
 
   Future<void> _openQuickJump() async {
@@ -928,6 +940,18 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     return KeyEventResult.handled;
   }
 
+  void _cancelReaderJump({bool cancelPrefetch = false}) {
+    final controller = _controller;
+    if (controller is LoadedPageController) {
+      controller.cancelPendingNavigation();
+    }
+    if (cancelPrefetch || _requestedJump != null || _arrowTarget != null) {
+      widget.bundle?.cancelPendingLoads();
+    }
+    _requestedJump = null;
+    _pageSlider.currentState?.clearPendingJump();
+  }
+
   void _turn(int delta) {
     final controller = _controller;
     if (!controller.hasClients) return;
@@ -936,7 +960,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
         (controller.page ?? controller.initialPage.toDouble()).round();
     final target = base + delta;
     if (target < 0 || target >= _groupCount) return;
-    _requestedTarget = null;
+    _cancelReaderJump();
     _arrowTarget = target;
     final turn = ++_arrowTurns;
     controller.jumpToPage(target);
@@ -2070,7 +2094,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
       _selected = widget.pages.indexWhere((p) => p['page'] == partner);
     }
     if (_spread != spread) {
-      widget.bundle?.cancelPendingLoads();
+      _cancelReaderJump(cancelPrefetch: true);
       final selectedPage = widget.pages.isEmpty
           ? 1
           : widget.pages[_selected]['page'];
@@ -2079,31 +2103,33 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
       );
       final flagged = _flaggedPages;
       final old = _controller;
-      if (old is LoadedPageController) old.cancelPendingNavigation();
-      _requestedTarget = null;
       _controller = widget.bundle == null
           ? PageController(initialPage: math.max(0, index))
           : LoadedPageController(
               initialPage: math.max(0, index),
               onLoadError: (index, error) {
                 final group = groups[index];
-                final request = _requestedTarget;
-                _requestedTarget = null;
+                final request = _requestedJump;
+                _requestedJump = null;
                 // Both orientations contain the flagged page, while a
                 // landscape partner may disappear on rotation to portrait.
                 final fallback = group.firstWhere(
                   (page) => flagged == null || flagged.contains(page['page']),
                 );
-                final target =
+                final exact =
                     request != null &&
-                        group.any((page) => page['page'] == request.page)
-                    ? request
+                    group.any((page) => page['page'] == request.target.page);
+                final target = exact
+                    ? request.target
                     : pageTarget(fallback['page'] as int);
                 _showLoadError(() {
                   if (flagged != null && identical(flagged, _flaggedPages)) {
+                    _cancelReaderJump();
                     _controller.jumpToPage(_groupOf(target.page));
                   } else {
-                    unawaited(_goTo(target));
+                    unawaited(
+                      _goTo(target, range: exact ? request.range : null),
+                    );
                   }
                 });
               },
@@ -2211,6 +2237,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                             if (notification is ScrollStartNotification) {
                               _warmGeneration++;
                               if (notification.dragDetails != null) {
+                                _cancelReaderJump();
                                 _arrowTarget = null;
                                 _arrowTurns++;
                               }
@@ -2259,10 +2286,10 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                                 if (controller is LoadedPageController) {
                                   controller.cancelPendingNavigation();
                                 }
-                                final requested = _requestedTarget;
-                                _requestedTarget = null;
+                                final requested = _requestedJump;
+                                _requestedJump = null;
                                 final keep =
-                                    requested?.page ??
+                                    requested?.target.page ??
                                     widget.pages[_selected]['page'];
                                 final kept =
                                     groups[index].any((p) => p['page'] == keep)
@@ -2277,6 +2304,10 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                                             p['page'] ==
                                             groups[index].first['page'],
                                       );
+                                final range = requested?.range;
+                                if (kept >= 0 && range != null) {
+                                  _rangeHighlight.value = range;
+                                }
                                 final highlight = _highlight.value;
                                 if (highlight != null &&
                                     !groups[index].any(
@@ -2391,13 +2422,17 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
       headerBottom + (_flaggedPages == null ? 0 : 32),
       math.max(_cutout.top, math.max(padding.top, gestures.top)),
     );
-    // Keep the band above the Retry message wherever there is room.
+    final maxBottom = math.max(0.0, screen.height - top - PageSlider.height);
+    // At compact heights the Retry message can occupy the entire slider space.
+    if (retry != null && 8 + retryClearance > maxBottom) {
+      return const SizedBox.shrink();
+    }
     return Positioned(
       left: math.max(_cutout.left, math.max(padding.left, gestures.left)),
       right: math.max(_cutout.right, math.max(padding.right, gestures.right)),
       bottom: math.min(
         8 + math.max(safeBottom, math.max(arrowClearance, retryClearance)),
-        math.max(0, screen.height - top - PageSlider.height),
+        maxBottom,
       ),
       height: PageSlider.height,
       child: ValueListenableBuilder<int>(
@@ -2413,7 +2448,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
           onPointerReleased: _releaseReaderPointer,
           onUse: _restartBarsCountdown,
           onJump: (page) async {
-            if (_barsCanHide) await _goTo(pageTarget(page));
+            if (_barsCanHide) await _goTo(pageTarget(page), fromSlider: true);
           },
         ),
       ),
@@ -3195,6 +3230,13 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
 }
 
 // Bundle arrivals rebuild only slots whose parsed page object changed.
+class _ReaderJump {
+  const _ReaderJump(this.target, this.range);
+
+  final NavTarget target;
+  final AyahRange? range;
+}
+
 class _RetryMessageBody extends StatefulWidget {
   const _RetryMessageBody({required this.onHeight, required this.child});
 

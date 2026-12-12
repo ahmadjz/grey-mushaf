@@ -98,11 +98,42 @@ Each checked file audits every previous highlight cell and skip before the runne
 will combine, merge, validate and build. Inspect `status.json` and the manifest's
 `recheck` receipt. Resume with the identical recheck config after interruption.
 
-Install on top of the original unpublished candidate after checking that its parent
-is the pinned dataset base and its data, exports and report still match the original
-run's hashes. Replace the full authoring, export and report result with the recheck
-artifacts, update release metadata and repeat the normal installed-build and test
-proofs below. Make a new local commit and review that exact SHA before publication.
+Replace the unpublished candidate with one commit whose parent is the pinned
+dataset base. First verify the local candidate's lineage and check that its data,
+exports and report match the run that produced it. Install and stage the full
+corrected authoring, export and report results and update the release metadata.
+For a branch containing only the unpublished candidate commits after the pinned
+base, record the staged tree with `git write-tree`, then use `git reset --soft <base>`
+and commit the staged tree. Verify the new commit has that tree, its parent is the
+pinned base, and the base-to-candidate log contains one commit. Scan that diff for
+local paths and have the closing reviewer cover the replacement SHA.
+
+### Replay specific review corrections locally
+
+For findings already independently checked against the book, keep a corrections
+JSON alongside the completed recheck in the ignored import directory. Pin
+`source_manifest_sha256`. Record the finding, printed and Shamela pages, and
+quoted evidence in the JSON, and update the affected entry, review and audit
+rows through its `replacements` list. Each replacement names a string `batch`,
+a `path` of JSON field names and zero-based array indexes, and the exact
+`before` and `after` values. Record partial restorations with a distinct locator
+for the remaining skip.
+
+```bash
+python3 -B .claude/skills/import-shamela-book/scripts/replay_review.py \
+  "$SOURCE_RECHECK" "$CORRECTIONS" "$NEW_RUN_NAME"
+```
+
+The replay verifies the source manifest, checked batches, book inputs and
+pinned dataset snapshot, then writes corrected checked files and the corrections
+receipt into a new ignored sibling run. Legacy skip receipts get an explicit
+restoration flag from their audited entry links. The current schema, cell and
+recheck validators run before the usual combine, merge, validate and build.
+Combine removes repeated Shamela page citations from imported locators before
+assigning contribution IDs. The replay manifest pins the corrections, source
+batches, corrected batches and output hashes. Keep the source run and the
+replay together for inspection. Install the replay artifacts using the same
+byte comparison and test proofs as any other recheck.
 
 ## Preflight and book profile
 

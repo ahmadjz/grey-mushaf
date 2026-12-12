@@ -113,7 +113,7 @@ elif mode == "codex":
                      "removed": [], "reason": "Kept the named words"}
                     for e in previous["entries"] for m in e["members"] if "diff" in m],
                 "skips": [
-                    {"page_id": p["page_id"], "index": i, "entry_ids": [],
+                    {"page_id": p["page_id"], "index": i, "restored": False, "entry_ids": [],
                      "reason": "Confirmed skip against the raw page"}
                     for p in previous["coverage"] for i, _ in enumerate(p["skips"], 1)],
             }
@@ -237,6 +237,25 @@ def test_combine_refuses_baseline_edits_and_id_collisions(runner, tmp_path):
     assert dict(rows[-1], id='book-pair') == value['entries'][0]
 
 
+def test_combine_deduplicates_shamela_pages_before_assigning_ids(runner, tmp_path):
+    baseline = tmp_path / 'data'
+    baseline.mkdir()
+    value = checked(fragment())
+    source = value['entries'][0]['sources'][0]
+    source['locator'] = ('p. 1; Shamela 42 page 1؛ continuation p. 2 (Shamela 42 page 2)؛ '
+                         'comparison on p. 2 (Shamela 42 page 2؛ Shamela 42 page 3); '
+                         'Shamela 99 page 2; Shamela 42 page 1')
+    repeated = write(tmp_path / 'repeated.json', value)
+    source['locator'] = ('p. 1; Shamela 42 page 1؛ continuation p. 2 (Shamela 42 page 2)؛ '
+                         'comparison on p. 2 (Shamela 42 page 3); Shamela 99 page 2')
+    clean = write(tmp_path / 'clean.json', value)
+
+    rows = runner.combine(baseline, [repeated, clean], 'book', 'Edition')
+
+    assert len(rows) == 1
+    assert rows[0]['sources'][0]['locator'] == source['locator']
+
+
 def test_coverage_requires_all_pages_and_complete_citations(runner):
     runner.validate_fragment(fragment((1, 2)), [1, 2], 'book', 'Edition')
     with pytest.raises(ValueError): runner.validate_fragment(fragment(), [1, 2], 'book', 'Edition')
@@ -316,6 +335,40 @@ def test_recheck_refuses_changed_source_evidence_before_model_calls(runner, job,
     assert not calls.read_text()
 
 
+def test_review_replay_rebuilds_pinned_checks_with_recorded_corrections(runner, job):
+    project, _, config, tmp = job
+    runner.run(config, project)
+    cfg = runner.load(config)
+    cfg.update(run='review', recheck_from='proof',
+               preflight_command=[*cfg['preflight_command'], 'gpt-6.2-sol'])
+    source = runner.run(write(config, cfg), project)
+    write(source / 'status.json', {'state': 'completed', 'exit_code': 0})
+    checked_path = source / 'batches/1/checked.json'
+    original = checked_path.read_bytes()
+    before = runner.load(checked_path)['review'][0]['result']
+    corrections = write(tmp / 'corrections.json', {
+        'source_manifest_sha256': runner.digest((source / 'manifest.json').read_bytes()),
+        'replacements': [{'batch': '1', 'path': ['review', 0, 'result'], 'before': before,
+                          'after': 'Corrected from p. 1'}],
+    })
+    calls = tmp / 'calls.jsonl'
+    calls.write_text('')
+    script = SKILL / 'scripts/replay_review.py'
+    command = [sys.executable, '-B', str(script), str(source), str(corrections), 'corrected']
+
+    subprocess.run(command, check=True, capture_output=True, text=True)
+
+    output = source.parent / 'corrected'
+    manifest = runner.load(output / 'manifest.json')
+    assert manifest['dataset_base_sha'] == cfg['expected_base']
+    assert manifest['completed_stages'] == ['reviewed-checks', 'combine', 'merge', 'validate', 'build']
+    assert runner.load(output / 'batches/1/checked.json')['review'][0]['result'] == 'Corrected from p. 1'
+    assert checked_path.read_bytes() == original
+    assert not calls.read_text()
+    assert set(runner.load(output / 'merge-report.json')['import_evidence']) == {
+        'batches/1/checked.json', 'batches/2/checked.json'}
+
+
 @pytest.mark.parametrize('omission', ['cell', 'member', 'skip'])
 def test_recheck_rejects_missing_highlight_cells_members_or_skips(runner, omission):
     previous = checked(fragment((1, 2)))
@@ -328,7 +381,8 @@ def test_recheck_rejects_missing_highlight_cells_members_or_skips(runner, omissi
             {'entry_id': 'book-pair', 'ayah': '31:21', 'kept': [2],
              'removed': [], 'reason': 'Word two is named on p. 1'},
         ],
-        'skips': [{'page_id': 2, 'index': 1, 'entry_ids': [], 'reason': 'Page 2 continues the answer'}],
+        'skips': [{'page_id': 2, 'index': 1, 'restored': False, 'entry_ids': [],
+                   'reason': 'Page 2 continues the answer'}],
     }
     runner.validate_recheck(revised, previous)
     if omission == 'cell':
@@ -338,6 +392,36 @@ def test_recheck_rejects_missing_highlight_cells_members_or_skips(runner, omissi
     else:
         revised['recheck']['skips'].clear()
     with pytest.raises(ValueError, match='Recheck must account for every previous'):
+        runner.validate_recheck(revised, previous)
+
+
+@pytest.mark.parametrize(('ids', 'keep_skip', 'message'), [
+    ([], False, 'restored skip requires at least one entry'),
+    (['book-restored'], True, 'restored skip is still in final coverage'),
+])
+def test_recheck_rejects_inconsistent_skip_restoration(runner, ids, keep_skip, message):
+    previous = checked(fragment((1, 2)))
+    revised = checked(fragment((1, 2)))
+    restored = entry('book-restored')
+    revised['entries'].append(restored)
+    revised['review'].append({'entry_id': restored['id'], 'result': 'Confirmed'})
+    page = revised['coverage'][1]
+    page['entry_ids'].append(restored['id'])
+    if not keep_skip:
+        page['skips'].clear()
+    else:
+        page['skips'][0]['reason'] = 'Reworded account of the same skip'
+    revised['recheck'] = {
+        'highlights': [
+            {'entry_id': 'book-pair', 'ayah': ayah, 'kept': [2], 'removed': [],
+             'reason': 'Word two is named on p. 1'}
+            for ayah in ('2:170', '31:21')
+        ],
+        'skips': [{'page_id': 2, 'index': 1, 'restored': True, 'entry_ids': ids,
+                   'reason': 'The book identifies the comparison on p. 2'}],
+    }
+
+    with pytest.raises(ValueError, match=message):
         runner.validate_recheck(revised, previous)
 
 

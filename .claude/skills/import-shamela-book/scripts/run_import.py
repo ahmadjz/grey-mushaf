@@ -137,6 +137,36 @@ def validate_fragment(value, owned, source, ref, checked=False):
             raise ValueError('Independent check must review every surviving entry')
 
 
+SHAMELA_CITATION = r'Shamela\s+(\d+)\s+pages?\s+(\d+)(?:\s*[-–—]\s*(\d+))?'
+SHAMELA_LOCATOR = re.compile(
+    rf'\(\s*{SHAMELA_CITATION}(?:\s*[;؛,]\s*{SHAMELA_CITATION})*\s*\)|{SHAMELA_CITATION}',
+    re.IGNORECASE)
+
+
+def deduplicate_locator(locator):
+    seen = set()
+
+    def remove_repeated(match):
+        found = list(re.finditer(SHAMELA_CITATION, match[0], re.IGNORECASE))
+        citations = []
+        for citation in found:
+            key = citation.groups()
+            if key not in seen:
+                seen.add(key)
+                citations.append(citation[0])
+        if not citations:
+            return ''
+        if len(citations) != len(found):
+            return f"({'؛ '.join(citations)})"
+        return match[0]
+
+    cleaned = SHAMELA_LOCATOR.sub(remove_repeated, locator)
+    if cleaned == locator:
+        return locator
+    cleaned = re.sub(r'\s+([;؛])', r'\1', cleaned)
+    return re.sub(r'\s*[;؛]\s*(?=[;؛]|$)', '', cleaned).strip()
+
+
 def combine(baseline, fragments, source, ref, id_map=None, *, run_directory=None):
     rows = [e for path in sorted(baseline.glob('*.json')) for e in load(path)]
     baseline_ids = {e['id'] for e in rows}
@@ -152,6 +182,8 @@ def combine(baseline, fragments, source, ref, id_map=None, *, run_directory=None
             # Identity excludes model/batch naming. Every distinct contribution survives to
             # the real R212 merger, which resolves equal sets and source aliases.
             payload = copy.deepcopy({k: v for k, v in entry.items() if k != 'id'})
+            for citation in payload['sources']:
+                citation['locator'] = deduplicate_locator(citation['locator'])
             payload['members'].sort(key=lambda m: tuple(map(int, m['ayah'].split(':'))))
             payload['sources'].sort(key=lambda source: (source['id'], source['ref'], source['locator']))
             identity = source + '-' + digest(encoded(payload))[:32]
@@ -174,6 +206,24 @@ def annotate_merge_report(path, id_map):
         fragment: {old: retired.get(new, [new]) for old, new in mapping.items()}
         for fragment, mapping in id_map.items()}
     save(path, report)
+
+
+def stage_authoring(directory, snapshot, fragments, cfg):
+    id_map = {}
+    rows = combine(snapshot / 'data', fragments, cfg['slug'], cfg['ref'], id_map=id_map, run_directory=directory)
+    save(directory / 'import-id-map.json', id_map)
+    save(directory / 'combined.json', rows)
+    staging = directory / 'data'
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir()
+    by_file = {p.name: [] for p in (snapshot / 'data').glob('*.json')}
+    for row in rows:
+        owner = min(int(m['ayah'].split(':')[0]) for m in row['members'])
+        by_file.setdefault(f'{owner:03}.json', []).append(row)
+    for name, entries in by_file.items():
+        save(staging / name, entries, sort_keys=False)
+    return staging, id_map
 
 
 def validate_profile(profile, pages):
@@ -261,18 +311,30 @@ def validate_recheck(value, previous):
         if audited[key].get('kept') != sorted(kept) or audited[key].get('removed') != sorted(cells - kept):
             raise ValueError(f'Recheck must account for every previous highlight cell on {key}')
 
-    previous_skips = {(p['page_id'], index) for p in previous['coverage']
-                      for index in range(1, len(p['skips']) + 1)}
+    previous_skips = {(p['page_id'], index): skip for p in previous['coverage']
+                      for index, skip in enumerate(p['skips'], 1)}
     skipped = audit_rows(audit, 'skips', ('page_id', 'index'))
-    if skipped.keys() != previous_skips:
+    if skipped.keys() != previous_skips.keys():
         raise ValueError('Recheck must account for every previous skip')
     original_ids = {e['id'] for e in previous['entries']}
     restored_by_page = {p['page_id']: set(p['entry_ids']) - original_ids for p in value['coverage']}
+    final_skip_locators = {p['page_id']: {s['locator'].strip() for s in p['skips']}
+                           for p in value['coverage']}
     for (page, index), row in skipped.items():
+        label = f'Recheck page {page} skip {index}'
         ids = row.get('entry_ids')
         if (not isinstance(ids, list) or any(not isinstance(eid, str) for eid in ids)
                 or len(ids) != len(set(ids)) or not set(ids) <= restored_by_page[page]):
-            raise ValueError(f'Recheck page {page} skip {index} must link to newly restored entries on that page')
+            raise ValueError(f'{label} must link to newly restored entries on that page')
+        restored = row.get('restored')
+        if type(restored) is not bool:
+            raise ValueError(f'{label} must declare whether it was restored')
+        if restored and not ids:
+            raise ValueError(f'{label}: restored skip requires at least one entry')
+        if not restored and ids:
+            raise ValueError(f'{label}: entry links require a restored skip')
+        if restored and previous_skips[page, index]['locator'].strip() in final_skip_locators[page]:
+            raise ValueError(f'{label}: restored skip is still in final coverage')
 
 
 def verify_recheck_inputs(directory, expected):
@@ -634,20 +696,7 @@ def pipeline(cfg, project, directory, stop_after):
     if stop_after == 'batches':
         return directory
     intact()
-    id_map = {}
-    rows = combine(snapshot / 'data', fragments, cfg['slug'], cfg['ref'], id_map=id_map, run_directory=directory)
-    save(directory / 'import-id-map.json', id_map)
-    save(directory / 'combined.json', rows)
-    staging = directory / 'data'
-    if staging.exists():
-        shutil.rmtree(staging)
-    staging.mkdir()
-    by_file = {p.name: [] for p in (snapshot / 'data').glob('*.json')}
-    for row in rows:
-        owner = min(int(m['ayah'].split(':')[0]) for m in row['members'])
-        by_file.setdefault(f'{owner:03}.json', []).append(row)
-    for name, entries in by_file.items():
-        save(staging / name, entries, sort_keys=False)
+    staging, id_map = stage_authoring(directory, snapshot, fragments, cfg)
     manifest['completed_stages'].append('combine')
     save(manifest_path, manifest)
     words = ['--words', common['words']] if common['words'] else []

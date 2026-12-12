@@ -199,6 +199,34 @@ void surahListBarTests({Future<void> Function(WidgetTester, String)? capture}) {
     });
   }
 
+  for (final entry in [
+    (pages: [2, 50, 300], target: 50),
+    (pages: [2, 20], target: 2),
+  ]) {
+    testWidgets('R148 fresh list flagged entry opens ${entry.target}', (
+      t,
+    ) async {
+      await mount(t);
+      for (final page in entry.pages) {
+        flag(page);
+      }
+      expect(find.byKey(const ValueKey('page-22')), findsOneWidget);
+      expect(find.byKey(const ValueKey('exit-flagged')), findsNothing);
+      await list(t);
+      await menu(t, 'صفحات الكلمات المعلّمة');
+      expect(find.byType(NavigationScreen), findsNothing);
+      expect(find.byKey(ValueKey('page-${entry.target}')), findsOneWidget);
+      expect(find.byKey(const ValueKey('exit-flagged')), findsOneWidget);
+      expect(
+        t
+            .widget<PageView>(find.byType(PageView))
+            .childrenDelegate
+            .estimatedChildCount,
+        entry.pages.length,
+      );
+    });
+  }
+
   testWidgets('R206 active flagged entry resumes page and fixed membership', (
     t,
   ) async {
@@ -288,13 +316,21 @@ void surahListBarTests({Future<void> Function(WidgetTester, String)? capture}) {
         final shade = find.byKey(const ValueKey('ayah-shade-2'));
         final before =
             (t.widget<CustomPaint>(shade).painter! as AyahShadePainter).runs();
-        await list(t);
-        await t.tap(find.byTooltip('الصفحة الأخيرة'));
-        await settleFlagged(t);
-        expect(
-          (t.widget<CustomPaint>(shade).painter! as AyahShadePainter).runs(),
-          before,
-        );
+        for (final back in [false, true]) {
+          await list(t);
+          if (back) {
+            await t.binding.handlePopRoute();
+          } else {
+            await t.tap(find.byTooltip('الصفحة الأخيرة'));
+          }
+          await settleFlagged(t);
+          expect(find.byType(NavigationScreen), findsNothing);
+          expect(
+            (t.widget<CustomPaint>(shade).painter! as AyahShadePainter).runs(),
+            before,
+            reason: 'wird shading survives return back=$back',
+          );
+        }
       }
     });
   }

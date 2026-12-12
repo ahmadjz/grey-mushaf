@@ -34,10 +34,22 @@ REMOTE
 }
 trap cleanup EXIT
 python3 - "$manifest" "$source_dir" "$work" <<'PY'
-import hashlib, json, pathlib, re, sys
+import hashlib, json, math, pathlib, re, sys
 
 manifest, source, work = map(pathlib.Path, sys.argv[1:])
-entries = json.loads(manifest.read_bytes())
+
+def finite_number(text, convert):
+    if not math.isfinite(float(text)):
+        raise ValueError('non-finite number')
+    return convert(text)
+
+try:
+    entries = json.loads(manifest.read_bytes(),
+                         parse_constant=lambda text: finite_number(text, float),
+                         parse_float=lambda text: finite_number(text, float),
+                         parse_int=lambda text: finite_number(text, int))
+except ValueError:
+    sys.exit('invalid manifest JSON')
 if not isinstance(entries, list):
     sys.exit('manifest must be a list')
 seen = set()
@@ -61,7 +73,11 @@ for entry in entries:
     if path.is_file():
         with path.open('rb') as video:
             checksums[name] = hashlib.file_digest(video, 'sha256').hexdigest()
-(work / 'manifest.json').write_text(json.dumps(entries, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+try:
+    (work / 'manifest.json').write_text(json.dumps(entries, ensure_ascii=False, allow_nan=False, indent=2) + '\n',
+                                        encoding='utf-8')
+except ValueError:
+    sys.exit('invalid manifest JSON')
 (work / 'files.list').write_text(''.join(f'{name}\n' for name in sorted(checksums)))
 (work / 'checksums.json').write_text(json.dumps(checksums))
 PY

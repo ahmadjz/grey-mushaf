@@ -18,6 +18,7 @@ import 'account_screen.dart';
 import 'bookmarks.dart';
 import 'flat_ink.dart';
 import 'page_ink.dart';
+import 'page_slider.dart';
 import 'bundle_metrics.dart';
 
 import 'package:http/http.dart' as http;
@@ -242,6 +243,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   bool _barsHideDue = false;
   AppLifecycleState _lifecycle = AppLifecycleState.resumed;
   final _readerPointers = <int>{};
+  final _pageSlider = GlobalKey<PageSliderState>();
 
   bool get _barsCanHide =>
       mounted &&
@@ -268,8 +270,10 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   }
 
   void _readerPointerDown(PointerDownEvent event) {
-    _readerPointers.add(event.pointer);
+    _holdReaderPointer(event.pointer);
   }
+
+  void _holdReaderPointer(int pointer) => _readerPointers.add(pointer);
 
   void _barPointerDown(PointerDownEvent event) {
     _readerPointerDown(event);
@@ -277,19 +281,25 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   }
 
   void _readerPointerEnd(PointerEvent event) {
-    _readerPointers.remove(event.pointer);
+    _releaseReaderPointer(event.pointer);
+  }
+
+  void _releaseReaderPointer(int pointer) {
+    _readerPointers.remove(pointer);
     // Let tap activation run before an expired press changes the layout.
     scheduleMicrotask(_hideExpiredBars);
   }
 
   void _changeBars(bool visible) {
     setState(() => _barsVisible = visible);
+    if (!visible) _pageSlider.currentState?.cancelDrag();
     _restartBarsCountdown();
     unawaited(_setBars());
   }
 
   void _setStripOpen(bool open) {
     setState(() => _stripOpen = open);
+    if (open) _pageSlider.currentState?.cancelDrag();
     _restartBarsCountdown();
   }
 
@@ -302,6 +312,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     final current = _readerRoute?.isCurrent ?? true;
     if (current != _readerRouteCurrent) {
       _readerRouteCurrent = current;
+      if (!current) _pageSlider.currentState?.cancelDrag();
       _restartBarsCountdown();
     }
   }
@@ -314,6 +325,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   late bool _blackWhite;
   Color get _background => _darkMode ? Colors.black : Colors.white;
   Color get _foreground => _darkMode ? Colors.white : Colors.black;
+  Color get _barSurface => _darkMode ? const Color(0xFF181818) : Colors.white;
   int get _activeLevel => _darkMode ? _darkLevel : _greyLevel;
   Color get _dim =>
       Color.fromARGB(255, _activeLevel, _activeLevel, _activeLevel);
@@ -392,7 +404,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   };
   bool _bookmarkSaving = false;
   Future<SearchIndex?>? _search;
-  int? _requestedPage;
+  NavTarget? _requestedTarget;
   ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _saveMessage;
   int? _savedLastPage;
   Set<int>? _flaggedPages;
@@ -485,7 +497,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
         _normalPage = entry;
         _flaggedPages = flagged;
         _selected = widget.pages.indexWhere((p) => p['page'] == target);
-        _requestedPage = null;
+        _requestedTarget = null;
         _spread = null;
         _pagingRevision++;
         _highlight.value = null;
@@ -577,7 +589,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
         _flaggedPages = null;
         _normalPage = null;
         _selected = selected;
-        _requestedPage = null;
+        _requestedTarget = null;
         _spread = null;
         _pagingRevision++;
         _arrowTarget = null;
@@ -603,12 +615,12 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
         widget.bundle?.cancelPendingLoads();
         unawaited(_prefetch(target.page));
       }
-      _requestedPage = null;
+      _requestedTarget = null;
       _selected = selected;
       _saveLastPage(target.page);
       return;
     }
-    _requestedPage = target.page;
+    _requestedTarget = target;
     _controller.jumpToPage(group);
   }
 
@@ -776,23 +788,34 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
 
   void _showSaveFailure(String what, {VoidCallback? retry}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: _darkMode ? const Color(0xFF303030) : null,
-        content: Text(
-          "تعذر حفظ $what",
-          style: _darkMode ? const TextStyle(color: Colors.white) : null,
-        ),
-        action: retry == null
-            ? null
-            : SnackBarAction(
-                textColor: _darkMode ? Colors.white : null,
-                label: 'إعادة المحاولة',
-                onPressed: retry,
-              ),
-      ),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(_readerMessage(Text('تعذر حفظ $what'), retry: retry));
   }
+
+  SnackBar _readerMessage(
+    Widget content, {
+    VoidCallback? retry,
+    DismissDirection? dismissDirection,
+  }) => SnackBar(
+    backgroundColor: _darkMode ? const Color(0xFF303030) : null,
+    dismissDirection: dismissDirection,
+    persist: retry != null,
+    padding: retry == null
+        ? null
+        : const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+    // Keep the action constrained to the space between the arrows, even
+    // when large arrows or scaled text require it to wrap onto another line.
+    content: retry == null
+        ? content
+        : OverflowBar(
+            alignment: MainAxisAlignment.spaceBetween,
+            overflowAlignment: OverflowBarAlignment.end,
+            children: [
+              content,
+              SnackBarAction(label: 'إعادة المحاولة', onPressed: retry),
+            ],
+          ),
+  );
 
   Future<void> _saveBlackWhite(bool on) async {
     try {
@@ -880,7 +903,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
       _ => 0,
     };
     if (delta == 0) return KeyEventResult.ignored;
-    _turn(delta);
+    if (!_stripOpen) _turn(delta);
     return KeyEventResult.handled;
   }
 
@@ -892,6 +915,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
         (controller.page ?? controller.initialPage.toDouble()).round();
     final target = base + delta;
     if (target < 0 || target >= _groupCount) return;
+    _requestedTarget = null;
     _arrowTarget = target;
     final turn = ++_arrowTurns;
     controller.jumpToPage(target);
@@ -920,6 +944,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
       );
       final status = value('statusTop');
       if (cutout != _cutout || status != _statusTop) {
+        _pageSlider.currentState?.cancelDrag();
         setState(() {
           _cutout = cutout;
           _statusTop = status;
@@ -952,12 +977,16 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
 
   @override
   void didChangeMetrics() {
+    _pageSlider.currentState?.cancelDrag();
     unawaited(_readInsets());
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _lifecycle = state;
+    setState(() => _lifecycle = state);
+    if (state != AppLifecycleState.resumed) {
+      _pageSlider.currentState?.cancelDrag();
+    }
     _restartBarsCountdown();
     widget.sync?.foreground = state == AppLifecycleState.resumed;
     if (state != AppLifecycleState.resumed) return;
@@ -1475,9 +1504,8 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   void _showPendingSaveFailure() {
     if (_saveMessage == null) {
       final message = _saveMessage = ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: _darkMode ? const Color(0xFF303030) : null,
-          content: ValueListenableBuilder<bool>(
+        _readerMessage(
+          ValueListenableBuilder<bool>(
             valueListenable: _clearSaveBlocked,
             builder: (context, stopped, _) => Text(
               stopped
@@ -1487,14 +1515,10 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
             ),
           ),
           dismissDirection: DismissDirection.none,
-          action: SnackBarAction(
-            textColor: _darkMode ? Colors.white : null,
-            label: 'إعادة المحاولة',
-            onPressed: () {
-              _saveMessage = null;
-              unawaited(_savePending());
-            },
-          ),
+          retry: () {
+            _saveMessage = null;
+            unawaited(_savePending());
+          },
         ),
       );
       unawaited(
@@ -1639,13 +1663,12 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   void _showLoadError(VoidCallback retry) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: _darkMode ? const Color(0xFF303030) : null,
-        content: Text(
-          "تعذر تحميل الصفحة",
+      _readerMessage(
+        Text(
+          'تعذر تحميل الصفحة',
           style: _darkMode ? const TextStyle(color: Colors.white) : null,
         ),
-        action: SnackBarAction(label: 'إعادة المحاولة', onPressed: retry),
+        retry: retry,
       ),
     );
   }
@@ -1672,7 +1695,9 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
 
   bool _dragging = false;
   bool? _spread;
-  int _selected = 0;
+  final _selectedIndex = ValueNotifier(0);
+  int get _selected => _selectedIndex.value;
+  set _selected(int index) => _selectedIndex.value = index;
   int? _pendingPrefetch;
   int _warmGeneration = 0;
   Timer? _warmTimer;
@@ -1690,6 +1715,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _settingFailures.dispose();
     _shownPage.dispose();
+    _selectedIndex.dispose();
     unawaited(widget.mutashabihat?.close());
     _highlight.dispose();
     _rangeHighlight.dispose();
@@ -2030,14 +2056,35 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
       final index = groups.indexWhere(
         (g) => g.any((p) => p['page'] == selectedPage),
       );
+      final flagged = _flaggedPages;
       final old = _controller;
+      if (old is LoadedPageController) old.cancelPendingNavigation();
+      _requestedTarget = null;
       _controller = widget.bundle == null
           ? PageController(initialPage: math.max(0, index))
           : LoadedPageController(
               initialPage: math.max(0, index),
               onLoadError: (index, error) {
-                final number = groups[index].first['page'] as int;
-                _showLoadError(() => _controller.jumpToPage(_groupOf(number)));
+                final group = groups[index];
+                final request = _requestedTarget;
+                _requestedTarget = null;
+                // Both orientations contain the flagged page, while a
+                // landscape partner may disappear on rotation to portrait.
+                final fallback = group.firstWhere(
+                  (page) => flagged == null || flagged.contains(page['page']),
+                );
+                final target =
+                    request != null &&
+                        group.any((page) => page['page'] == request.page)
+                    ? request
+                    : pageTarget(fallback['page'] as int);
+                _showLoadError(() {
+                  if (flagged != null && identical(flagged, _flaggedPages)) {
+                    _controller.jumpToPage(_groupOf(target.page));
+                  } else {
+                    unawaited(_goTo(target));
+                  }
+                });
               },
               prepare: (index) async {
                 final bundle = widget.bundle!;
@@ -2191,10 +2238,10 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                                 if (controller is LoadedPageController) {
                                   controller.cancelPendingNavigation();
                                 }
-                                final requested = _requestedPage;
-                                _requestedPage = null;
+                                final requested = _requestedTarget;
+                                _requestedTarget = null;
                                 final keep =
-                                    requested ??
+                                    requested?.page ??
                                     widget.pages[_selected]['page'];
                                 final kept =
                                     groups[index].any((p) => p['page'] == keep)
@@ -2253,6 +2300,8 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                   },
                 ),
               ),
+              if (_barsVisible && widget.pages.isNotEmpty)
+                _bottomPageSlider(screen, flaggedTop),
               if (_arrowsShown) ...[
                 _arrow('next', screen, spread),
                 _arrow('previous', screen, spread),
@@ -2299,6 +2348,51 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     );
   }
 
+  Widget _bottomPageSlider(Size screen, double headerBottom) {
+    final media = MediaQuery.of(context);
+    final padding = media.viewPadding;
+    final gestures = media.systemGestureInsets;
+    final safeBottom = math.max(
+      _cutout.bottom,
+      math.max(padding.bottom, gestures.bottom),
+    );
+    final arrowClearance = _arrowsShown
+        ? _cutout.bottom + _arrowInset + _arrowSize
+        : 0.0;
+    final top = math.max(
+      headerBottom + (_flaggedPages == null ? 0 : 32),
+      math.max(_cutout.top, math.max(padding.top, gestures.top)),
+    );
+    // Keep saved arrows and the toolbar tappable where they overlap the band.
+    // The Scaffold puts messages over its center, leaving both ends usable.
+    return Positioned(
+      left: math.max(_cutout.left, math.max(padding.left, gestures.left)),
+      right: math.max(_cutout.right, math.max(padding.right, gestures.right)),
+      bottom: math.min(
+        8 + math.max(safeBottom, arrowClearance),
+        math.max(0, screen.height - top - PageSlider.height),
+      ),
+      height: PageSlider.height,
+      child: ValueListenableBuilder<int>(
+        valueListenable: _selectedIndex,
+        builder: (context, selected, _) => PageSlider(
+          key: _pageSlider,
+          page: widget.pages[selected]['page'] as int,
+          index: widget.index,
+          foreground: _foreground,
+          surface: _barSurface,
+          enabled: _barsCanHide,
+          onPointerHeld: _holdReaderPointer,
+          onPointerReleased: _releaseReaderPointer,
+          onUse: _restartBarsCountdown,
+          onJump: (page) {
+            if (_barsCanHide) unawaited(_goTo(pageTarget(page)));
+          },
+        ),
+      ),
+    );
+  }
+
   Widget _topBar() => Positioned(
     key: const ValueKey('top-bar'),
     top: 0,
@@ -2309,7 +2403,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
       onPointerUp: _readerPointerEnd,
       onPointerCancel: _readerPointerEnd,
       child: Material(
-        color: _darkMode ? const Color(0xFF181818) : Colors.white,
+        color: _barSurface,
         elevation: 1,
         child: Padding(
           padding: EdgeInsets.only(

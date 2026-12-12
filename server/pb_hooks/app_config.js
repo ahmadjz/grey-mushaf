@@ -148,6 +148,7 @@ footer a{color:inherit}
 <p>مصحف التثبيت: مصحف المدينة (١٤٤١) بكلمات باهتة، تُظهر فيه الكلمات التي تنساها وتعلّمها لتراها كلما راجعت، مع ورد يومي لمراجعة المحفوظ والحفظ الجديد وإحصائيات، ومزامنة بين الهاتف والجهاز اللوحي والويب.</p>
 <span class="version">آخر إصدار: <span dir="ltr">${escape(config.latest_apk_version)}</span> · أندرويد</span>
 ${action}
+<a class="button secondary" href="https://t.me/thabit_mushaf">تحميل من تيليجرام</a>
 <a class="button secondary" href="/">جرّبه في المتصفح مباشرة</a>
 <p class="note">يحتاج حسابًا، ويمكن لأي أحد إنشاؤه مجانًا</p>
 <a href="/tutorials">شروحات</a>

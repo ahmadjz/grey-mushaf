@@ -534,6 +534,21 @@ def test_a_published_apk_drives_the_update_prompt_and_page(server):
     assert status == 400
 
 
+def test_telegram_download_is_public_and_beside_the_apk(server):
+    base, admin = server
+    link = '<a class="button secondary" href="https://t.me/thabit_mushaf">تحميل من تيليجرام</a>'
+    for path in ['/app', '/app/']:
+        status, _, page = get_page(base, path)
+        assert status == 200 and link in page.decode()
+    status, published = multipart(base, 'PATCH', CONFIG,
+                                 {'latest_apk_version': '1.2.0', 'changelog': json.dumps([release('1.2.0')])},
+                                 {'apk': ('telegram.apk', b'TELEGRAM-APK')}, admin)
+    assert status == 200, published
+    text = get_page(base, '/app')[2].decode()
+    assert text.index('download>تحميل الإصدار') < text.index(link) < text.index('جرّبه في المتصفح مباشرة')
+    assert call(base, 'GET', '/api/mushaf/config')[1]['download_url'].endswith('/app')
+
+
 
 def test_two_unverified_users_own_status_and_all_action_collections(server):
     base, admin = server

@@ -299,6 +299,7 @@ def run(config_path, project=PROJECT, stop_after='build'):
 
 
 def pipeline(cfg, project, directory, stop_after):
+    cfg = dict(cfg, words=str(Path(cfg['words']).expanduser().resolve()) if cfg.get('words') else '')
     repo = Path(cfg['dataset_repo']).expanduser().resolve()
     base = git(repo, 'rev-parse', 'HEAD')
     if git(repo, 'status', '--porcelain'):
@@ -417,8 +418,7 @@ def pipeline(cfg, project, directory, stop_after):
     dependencies = {'book': manifest['book_hashes'], 'snapshot': manifest['snapshot_hashes'],
                     'profile': cfg['profile'], 'runner': manifest['runner_sha256'], 'codex': command_identity(codex)}
     if cfg.get('words'):
-        dependencies['words'] = digest(Path(cfg['words']).expanduser().read_bytes())
-        common['words'] = str(Path(cfg['words']).expanduser().resolve())
+        dependencies['words'] = digest(Path(cfg['words']).read_bytes())
     def validate_batch(output, owned, log):
         validate_output(output, owned, cfg, snapshot, log, book=directory / 'book')
         intact()

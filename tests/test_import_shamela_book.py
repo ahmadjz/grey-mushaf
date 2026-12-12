@@ -135,6 +135,33 @@ def test_book_input_is_strict(runner):
         with pytest.raises(ValueError): runner.book_id(value)
 
 
+@pytest.mark.parametrize('words', ['~/words.db', None])
+def test_words_path_is_normalized_for_validation_hashes_and_prompts(runner, job, monkeypatch, words):
+    project, _, config, tmp = job
+    monkeypatch.setenv('HOME', str(tmp))
+    word_file = tmp / 'words.db'
+    word_file.write_bytes(b'External word-table fixture')
+    cfg = json.loads(config.read_text()); cfg['words'] = words; write(config, cfg)
+    normalized = str(word_file.resolve()) if words else ''
+    original = runner.subprocess.run
+    seen = []
+
+    def validate_argv(command, **kwargs):
+        if '-c' in command and 'dataset.validation_cells' in command[command.index('-c') + 1]:
+            assert command[-2] == normalized
+            seen.append(command[-2])
+            # This test checks transport/path normalization; use the pinned corpus
+            # rather than constructing a second full private QUL database.
+            command = [*command[:-2], '', command[-1]]
+        return original(command, **kwargs)
+
+    monkeypatch.setattr(runner.subprocess, 'run', validate_argv)
+    run = runner.run(config, project, stop_after='batches')
+    assert len(seen) == 4
+    context = json.loads((run / 'batches/1/extract.prompt.txt').read_text().splitlines()[0].removeprefix('IMPORT_CONTEXT='))
+    assert context['words'] == normalized
+
+
 def test_full_corroboration_preserves_every_member_and_highlight(runner, tmp_path):
     baseline = tmp_path / 'data'
     before = write(baseline / '002.json', [entry('owner-pair', 2)]).read_bytes()
@@ -469,6 +496,61 @@ def test_real_merger_is_deterministic_lossless_and_maps_evidence(runner, job):
                 assert mapping['import_evidence'][str(path)][review['entry_id']] == [row['id']]
         results.append(result)
     assert results[0] == results[1] == results[2]
+    assert (baseline / '002.json').read_bytes() == before
+
+
+def test_real_merger_containment_preserves_different_book_per_member(runner, job):
+    _, dataset, _, tmp = job
+    baseline = tmp / 'baseline'
+    targets = []
+    for eid, extra in [('owner-a', '5:104'), ('owner-b', '43:22')]:
+        row = entry(eid, 3)
+        row['kind'] = 'family'
+        row['sources'] = [{'id': 'earlier-book', 'type': 'book', 'ref': 'Different edition',
+                           'locator': 'Different book p. 90'}]
+        row['members'].append(dict(row['members'][0], ayah=extra))
+        for member in row['members']:
+            member.update(source_ids=['earlier-book'], diff=[[3, 3]],
+                          diff_source_ids=['earlier-book'], diff_evidence='Earlier author: word three, p. 90.')
+        targets.append(row)
+    write(baseline / '002.json', targets)
+    before = (baseline / '002.json').read_bytes()
+    path = write(tmp / 'contained.json', checked(fragment()))
+    id_map = {}
+    rows = runner.combine(baseline, [path], 'book', 'Edition', id_map=id_map)
+    data = tmp / 'contained/data'; write(data / '002.json', rows)
+    report = tmp / 'contained/report.json'
+    proc = subprocess.run([sys.executable, str(dataset / 'tools/dataset.py'), 'merge',
+                           '--data', str(data), '--report', str(report)], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+    runner.annotate_merge_report(report, id_map)
+    result = json.loads((data / '002.json').read_text())
+    mapping = json.loads(report.read_text())
+    final_ids = ['owner-a', 'owner-b']
+    assert sorted(row['id'] for row in result) == final_ids
+    contribution = id_map[str(path)]['book-pair']
+    assert mapping['removed_to_final'][contribution] == final_ids
+    # The same original id occurs in coverage and review; both resolve to every target.
+    for old in [p['entry_ids'][0] for p in runner.load(path)['coverage']] + [
+            review['entry_id'] for review in runner.load(path)['review']]:
+        assert mapping['import_evidence'][str(path)][old] == final_ids
+    for row in result:
+        assert {s['ref'] for s in row['sources']} == {'Edition', 'Different edition'}
+        sources = {s['ref']: s['id'] for s in row['sources']}
+        for member in row['members']:
+            if member['ayah'] in ('2:170', '31:21'):
+                assert member['ranges'] == [[1, 4]]
+                assert member['diff'] == [[2, 3]]
+                assert set(member['source_ids']) == set(sources.values())
+                assert set(member['diff_source_ids']) == set(sources.values())
+                assert 'Author names word two, p. 1.' in member['diff_evidence']
+                assert 'Earlier author: word three, p. 90.' in member['diff_evidence']
+            else:
+                assert member['ranges'] == [[1, 3]]
+                assert member['diff'] == [[3, 3]]
+                assert member['source_ids'] == [sources['Different edition']]
+                assert member['diff_source_ids'] == [sources['Different edition']]
+                assert 'Author names word two' not in member['diff_evidence']
     assert (baseline / '002.json').read_bytes() == before
 
 

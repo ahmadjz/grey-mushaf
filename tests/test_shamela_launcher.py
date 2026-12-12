@@ -69,3 +69,36 @@ def test_child_nonzero_and_interrupted_status(tmp_path, interrupt, monkeypatch):
     status = wait_status(tmp_path, 'interrupted' if interrupt else 'failed')
     assert status['exit_code'] != 0
     if not interrupt: assert status['exit_code'] == 7
+
+
+def test_startup_signal_before_handlers_is_recorded(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(LAUNCHER.parent))
+    spec = importlib.util.spec_from_file_location('launcher', LAUNCHER)
+    launcher = importlib.util.module_from_spec(spec); spec.loader.exec_module(launcher)
+    popen = subprocess.Popen
+
+    def die_before_supervise(command, **kwargs):
+        # Deterministic fault injection: die before importing the supervisor at all.
+        return popen([sys.executable, '-c',
+                      'import os,signal; os.kill(os.getpid(),signal.SIGTERM)'], **kwargs)
+
+    monkeypatch.setattr(launcher.subprocess, 'Popen', die_before_supervise)
+    with pytest.raises(ValueError, match='before readiness'):
+        launcher.launch(tmp_path, [sys.executable, '-c', 'pass'])
+    status = json.loads((tmp_path / 'status.json').read_text())
+    assert status['state'] == 'failed'
+    assert status['exit_code'] == -signal.SIGTERM
+
+
+def test_returned_pid_has_handlers_and_immediate_term_is_durable(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(LAUNCHER.parent))
+    spec = importlib.util.spec_from_file_location('launcher', LAUNCHER)
+    launcher = importlib.util.module_from_spec(spec); spec.loader.exec_module(launcher)
+    pid = launcher.launch(tmp_path, [sys.executable, '-c', 'import time; time.sleep(30)'])
+    try:
+        assert json.loads((tmp_path / 'status.json').read_text())['state'] == 'running'
+        os.kill(pid, signal.SIGTERM)
+        assert wait_status(tmp_path, 'interrupted')['exit_code'] is not None
+    finally:
+        try: os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError: pass

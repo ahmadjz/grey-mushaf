@@ -88,6 +88,24 @@ exec 9>"$root/publish.lock"
 chmod 600 "$root/publish.lock"
 flock -w 60 9
 trap 'rm -f "$dir/auth-header"' EXIT
+poster=$root/telegram/post_telegram.py
+trusted_poster() {
+  for path in "$root/telegram" "$poster"; do
+    [ ! -L "$path" ] && [ "$(stat -c %u "$path")" = 0 ] || return 1
+    [ $((8#$(stat -c %a "$path") & 0022)) -eq 0 ] || return 1
+  done
+  [ "$(sha256sum "$poster" | cut -d ' ' -f 1)" = "$poster_hash" ]
+}
+# An existing Telegram payload is immutable, including its caption. Refuse before
+# PATCH, while holding the same publication lock as the website update.
+record=$root/telegram/releases/$version/record.json
+if [ -e "$record" ] || [ -L "$record" ]; then
+  if ! trusted_poster || ! timeout --signal=TERM --kill-after=5s 15m python3 "$poster" \
+      --check-publication --version "$version" --apk "$dir/mushaf-$version.apk" --changelog "$dir/changelog.json"; then
+    echo 'publication refused: existing Telegram payload could not be matched; website unchanged' >&2
+    exit 1
+  fi
+fi
 base=http://127.0.0.1:8093
 creds=/opt/pocketbase-mushaf/superuser.txt
 email=$(sed -n 's/^email=//p' "$creds")
@@ -102,13 +120,8 @@ curl -sS -o "$dir/result.json" -w '%{http_code}' -X PATCH -H @"$dir/auth-header"
 status=$(cat "$dir/status")
 if [ "$status" != 200 ]; then echo "publish failed ($status): $(cat "$dir/result.json")" >&2; exit 1; fi
 echo "website published $version"
-poster=$root/telegram/post_telegram.py
 mirror() {
-  for path in "$root/telegram" "$poster"; do
-    [ ! -L "$path" ] && [ "$(stat -c %u "$path")" = 0 ] || return 1
-    [ $((8#$(stat -c %a "$path") & 0022)) -eq 0 ] || return 1
-  done
-  [ "$(sha256sum "$poster" | cut -d ' ' -f 1)" = "$poster_hash" ] || return 1
+  trusted_poster || return 1
   timeout --signal=TERM --kill-after=5s 15m python3 "$poster" --version "$version" \
     --apk "$dir/mushaf-$version.apk" --changelog "$dir/changelog.json" --expected-lock "$lock_hash"
 }

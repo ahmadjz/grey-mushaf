@@ -136,3 +136,49 @@ and Android installation proof remain pending gate. Phone screenshot is local on
 The requested starting a803392 had advanced through clear-marks commits to 3a80092
 before implementation; review the writer-only range starting at 3a80092. No substantive
 pre-check findings rejected. Phase B is deferred and no app file was touched.
+
+## Step 7 — agreed review fixes
+
+The publisher now compares an existing Telegram version's APK digest and caption
+before authentication/PATCH, under the publication lock. It invokes only the
+verified fixed poster, with a bounded `--check-publication` command that needs
+neither credentials nor the venv. The poster shares the existing-record validation
+between this check and preparation, including saved APK and payload integrity.
+An incompatible or unreadable record refuses publication with a nonzero exit;
+transport/runtime failures after a successful PATCH still leave the website valid.
+
+The whole-flow tests run both publisher branches through the real preparation,
+venv exec and worker with an offline Telethon substitute. Only copied deployment
+paths/ownership constants and the test worker launcher differ; production has no
+fake-transport switch. Tests prove success, send failure with APK/changelog retained
+and auth-header removed, then `--retry` from durable inputs after deleting the
+original build artifact, without another PATCH/build. Pending and confirmed
+versions reject changed bytes/notes, while unchanged publication remains allowed.
+
+Concurrent retries use a barrier and events, including observed lock contention
+before releasing the first send. The acknowledgement-loss fake records server
+acceptance by random_id before raising; retry returns the same message mapping,
+and the ledger contains exactly one accepted message.
+
+Local evidence under `docs/runs/shots/telegram/`:
+
+- `step7-red.log`: exit 1, **2 failed, 42 passed**; both changed-payload tests
+  observed website publication and exit 0 before the fix.
+- `step7-targeted-green.log`: exit 0, **44 passed** after implementation.
+- `step7-all-tests.log`: exit 0, **257 passed**, PocketBase enabled, no skips.
+- `step7-final-all-tests.log`: exit 0, **257 passed in 75.46s**, no skips,
+  after tightening the concurrency assertion to require actual lock contention.
+- `step7-bash.log`: exit 0, `bash -n scripts/publish_apk.sh scripts/release_vps.sh`.
+
+`step7-proof-identifiers.jsonl` and `step7-final-proof-identifiers.jsonl` list
+local PocketBase account/record identifiers and fixture cleanup, with token purposes
+identified by account and no values retained. Fixtures stopped their local servers
+and removed isolated data. `step7-offline-identifiers.jsonl` lists every simulated
+release random_id/message ID from these four runs and its removal; those release
+folders/APKs and offline acceptance ledgers were removed. The fake bot ID is 123,
+fake channel ID 456, and fake message ID 42; no real Telegram identity/token was
+created or used.
+
+No app, infra repository, VPS or real Telegram changes. Existing dirty app/skill/run
+files were left alone. Exact Python 3.14.4, VPS deployment, real channel upload/
+download comparison and Android installation remain pending gate.

@@ -138,20 +138,35 @@ def payload_hash(record):
     return hashlib.sha256(json.dumps(fields, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
+def existing_release(folder, expected):
+    path = folder / 'record.json'
+    if path.exists() or path.is_symlink():
+        record = json.loads(read_private(path))
+        if (any(record[key] != value for key, value in expected.items())
+                or payload_hash(record) != record['payload_sha256']):
+            raise ValueError('release payload changed')
+        secure(folder / 'release.apk', private=True)
+        if digest(folder / 'release.apk') != record['sha256']:
+            raise ValueError('saved APK changed')
+        return record
+    return None
+
+
+def check_publication(version, apk, changelog):
+    """Check a recorded version before website mutation; no runtime/authentication needed."""
+    expected = payload(version, apk, changelog)
+    with locked():
+        existing_release(STATE / 'releases' / version, expected)
+
+
 def prepare(version, apk, changelog):
     expected = payload(version, apk, changelog)
     with locked():
         private_dir(STATE / 'releases')
         folder = STATE / 'releases' / version
         private_dir(folder)
-        path = folder / 'record.json'
-        if path.exists() or path.is_symlink():
-            record = json.loads(read_private(path))
-            if any(record[key] != value for key, value in expected.items()):
-                raise ValueError('release payload changed')
-            secure(folder / 'release.apk', private=True)
-            if digest(folder / 'release.apk') != record['sha256']:
-                raise ValueError('saved APK changed')
+        record = existing_release(folder, expected)
+        if record is not None:
             return record, folder
         # A partial copy never becomes a prepared record. Original publisher input survives failure.
         fd, temporary = tempfile.mkstemp(prefix='.apk-', dir=folder)
@@ -278,6 +293,7 @@ def main(argv=None):
     parser.add_argument('--retry')
     parser.add_argument('--expected-lock')
     parser.add_argument('--dry-run', action='store_true')
+    parser.add_argument('--check-publication', action='store_true')
     parser.add_argument('--worker', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     previous_umask = os.umask(0o077)
@@ -285,6 +301,11 @@ def main(argv=None):
         if bool(args.retry) == bool(args.version) or (args.version and not (args.apk and args.changelog)):
             raise ValueError('provide release input or --retry')
         version = args.retry or args.version
+        if args.check_publication:
+            if args.retry or args.worker or args.dry_run:
+                raise ValueError('publication check requires original inputs')
+            check_publication(version, args.apk, args.changelog)
+            return 0
         if args.dry_run:
             if args.retry:
                 raise ValueError('dry-run requires original inputs')

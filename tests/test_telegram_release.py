@@ -1,6 +1,7 @@
 """Local fault proofs; never authenticate with Telegram or contact the VPS."""
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import importlib.util
 import json
 import os
@@ -8,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 import textwrap
+from threading import Barrier, Event
 from types import SimpleNamespace
 
 import pytest
@@ -90,15 +92,35 @@ def test_retry_rejects_edited_record_caption(poster, payload, monkeypatch):
 def test_concurrent_retries_send_once(poster, payload, monkeypatch):
     prepare(poster, payload)
     calls = []
+    contenders = Barrier(2)
+    entered, contended, release = Event(), Event(), Event()
+    original_flock = poster.fcntl.flock
+
+    def synchronized_flock(fd, operation):
+        contenders.wait(timeout=5)
+        try:
+            original_flock(fd, operation | poster.fcntl.LOCK_NB)
+        except BlockingIOError:
+            contended.set()
+            original_flock(fd, operation)
 
     async def accepted(record, folder, credentials):
         calls.append(record['random_id'])
-        await asyncio.sleep(0.03)
+        entered.set()
+        assert release.wait(timeout=5)
         return 42
 
+    monkeypatch.setattr(poster.fcntl, 'flock', synchronized_flock)
     monkeypatch.setattr(poster, 'deliver', accepted)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        list(pool.map(poster.attempt, [VERSION, VERSION]))
+        futures = [pool.submit(poster.attempt, VERSION) for _ in range(2)]
+        try:
+            assert entered.wait(timeout=5)
+            assert contended.wait(timeout=5)
+        finally:
+            release.set()
+        for future in futures:
+            future.result(timeout=5)
     assert len(calls) == 1
 
 
@@ -184,29 +206,23 @@ def test_private_files_and_session_sidecars_reject_links_or_public_modes(poster,
         poster.check_runtime_files()
 
 
-def test_ack_loss_then_retry_keeps_request_id_and_confirms_once(poster, payload, monkeypatch):
+def test_ack_loss_then_retry_keeps_request_id_and_confirms_once(poster, payload, monkeypatch, tmp_path):
     record, folder = prepare(poster, payload)
-    ids = []
-
-    async def lost(record, folder, credentials):
-        ids.append(record['random_id'])
-        record['status'] = 'sending'
-        poster.save_record(folder, record)
-        raise RuntimeError('dummy-token dummy-hash')
-
-    monkeypatch.setattr(poster, 'deliver', lost)
+    transport = load_fake_transport()
+    monkeypatch.setitem(sys.modules, 'telethon', transport)
+    state_path = tmp_path / 'accepted.json'
+    monkeypatch.setenv('FAKE_TELEGRAM_STATE', str(state_path))
+    monkeypatch.setenv('FAKE_FAILURE', 'ack')
     with pytest.raises(RuntimeError):
         poster.attempt(VERSION)
+    state = json.loads(state_path.read_text())
+    assert len(state['messages']) == 1  # Server accepted before the acknowledgement was lost.
     assert json.loads((folder / 'record.json').read_text())['status'] == 'sending'
-
-    async def success(record, folder, credentials):
-        ids.append(record['random_id'])
-        return 42
-
-    monkeypatch.setattr(poster, 'deliver', success)
     poster.attempt(VERSION)
     poster.attempt(VERSION)
-    assert ids == [record['random_id']] * 2
+    state = json.loads(state_path.read_text())
+    assert state['attempts'] == [str(record['random_id'])] * 2
+    assert len(state['messages']) == 1
     assert json.loads((folder / 'record.json').read_text())['message_id'] == 42
 
 
@@ -268,11 +284,15 @@ def test_preparation_failure_keeps_original_inputs(poster, payload, monkeypatch)
     assert json.loads(payload[1].read_text())[0]['version'] == VERSION
 
 
-@pytest.mark.parametrize('branch', ['server', 'laptop'])
-@pytest.mark.parametrize('failure', ['none', 'patch', 'prepare', 'venv', 'send', 'get', 'dry',
-                                     'timeout', 'staging-link', 'mismatch'])
-def test_real_publisher_keeps_website_success_and_recovery_input(tmp_path, branch, failure):
-    """Run actual publisher and SSH heredocs; replace only external tools/absolute VPS paths."""
+def load_fake_transport():
+    spec = importlib.util.spec_from_file_location('telethon', ROOT / 'tests/fake_telegram_transport.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def publisher_harness(tmp_path, branch, failure, real=False):
+    """Run actual publisher/SSH heredocs with local paths and offline external tools."""
     repo = tmp_path / 'repo'
     (repo / 'scripts').mkdir(parents=True)
     (repo / 'app').mkdir()
@@ -292,6 +312,29 @@ def test_real_publisher_keeps_website_success_and_recovery_input(tmp_path, branc
         (private / 'telegram' / name).write_bytes((repo / 'scripts' / source).read_bytes())
     if failure == 'mismatch':
         (private / 'telegram/post_telegram.py').write_text('unreviewed poster')
+    if real:
+        poster_path = repo / 'scripts/post_telegram.py'
+        source = poster_path.read_text().replace('/opt/pocketbase-mushaf', str(private))
+        source = source.replace("TRUST_ROOT = Path('/')", f'TRUST_ROOT = Path({str(tmp_path)!r})')
+        source = source.replace('OWNER = 0', f'OWNER = {os.getuid()}')
+        poster_path.write_text(source)
+        (private / 'telegram/post_telegram.py').write_text(source)
+        (private / 'telegram.env').write_text('TELEGRAM_BOT_TOKEN=123:dummy-token\nTELEGRAM_API_ID=456\n'
+                                             'TELEGRAM_API_HASH=0123456789abcdef0123456789abcdef\n'
+                                             'TELEGRAM_CHANNEL=@thabit_mushaf\n')
+        (private / 'telegram.env').chmod(0o600)
+        lock_hash = hashlib.sha256((private / 'telegram/requirements.txt').read_bytes()).hexdigest()
+        (private / 'telegram/requirements.sha256').write_text(lock_hash)
+        (private / 'telegram/requirements.sha256').chmod(0o600)
+        transport = tmp_path / 'transport'
+        transport.mkdir()
+        (transport / 'telethon.py').write_bytes((ROOT / 'tests/fake_telegram_transport.py').read_bytes())
+        venv = private / 'telegram-venv/bin'
+        venv.mkdir(parents=True)
+        launcher = venv / 'python'
+        launcher.write_text(f'#!{sys.executable}\nimport runpy, sys\nsys.path.insert(0, {str(transport)!r})\n'
+                            'sys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name="__main__")\n')
+        launcher.chmod(0o700)
     binary = tmp_path / 'bin'
     binary.mkdir()
     source = (ROOT / 'scripts/publish_apk.sh').read_text().replace('/opt/pocketbase-mushaf', str(private))
@@ -323,7 +366,7 @@ def test_real_publisher_keeps_website_success_and_recovery_input(tmp_path, branc
                 os.execv('/usr/bin/timeout', ['timeout', '--kill-after=1s', '0.1s', *args[3:]])
             raise SystemExit(subprocess.run(args[3:]).returncode)
         elif name == 'python3':
-            if args and args[0].endswith('/telegram/post_telegram.py'):
+            if not os.environ.get('FAKE_REAL') and args and args[0].endswith('/telegram/post_telegram.py'):
                 if failure == 'timeout':
                     import time
                     time.sleep(10)
@@ -350,11 +393,23 @@ def test_real_publisher_keeps_website_success_and_recovery_input(tmp_path, branc
     apk.write_bytes(b'apk')
     log = tmp_path / 'calls.log'
     env = {**os.environ, 'PATH': str(binary) + ':' + os.environ['PATH'], 'ANDROID_HOME': str(sdk.parent),
-           'FAKE_LOG': str(log), 'FAKE_FAILURE': failure}
+           'FAKE_LOG': str(log), 'FAKE_FAILURE': failure, 'FAKE_REAL': '1' if real else '',
+           'FAKE_TELEGRAM_STATE': str(tmp_path / 'accepted.json')}
     env.pop('PUBLISH_ON_SERVER', None)
     if branch == 'server': env['PUBLISH_ON_SERVER'] = '1'
-    result = subprocess.run(['bash', str(repo / 'scripts/publish_apk.sh'), str(apk),
-                             *(['--dry-run'] if failure == 'dry' else [])], env=env, text=True, capture_output=True)
+    command = ['bash', str(repo / 'scripts/publish_apk.sh'), str(apk),
+               *(['--dry-run'] if failure == 'dry' else [])]
+    result = subprocess.run(command, env=env, text=True, capture_output=True)
+    return SimpleNamespace(result=result, command=command, env=env, private=private, log=log,
+                           apk=apk, repo=repo, state=tmp_path / 'accepted.json')
+
+
+@pytest.mark.parametrize('branch', ['server', 'laptop'])
+@pytest.mark.parametrize('failure', ['none', 'patch', 'prepare', 'venv', 'send', 'get', 'dry',
+                                     'timeout', 'staging-link', 'mismatch'])
+def test_real_publisher_keeps_website_success_and_recovery_input(tmp_path, branch, failure):
+    harness = publisher_harness(tmp_path, branch, failure)
+    result, private, log = harness.result, harness.private, harness.log
     assert result.returncode == (1 if failure in ('patch', 'staging-link') else 0), result.stdout + result.stderr
     calls = log.read_text()
     posted = '/telegram/post_telegram.py --version' in calls
@@ -366,3 +421,61 @@ def test_real_publisher_keeps_website_success_and_recovery_input(tmp_path, branc
         assert 'recovery' in result.stdout
     if failure == 'get': assert 'website published' in result.stdout
     assert '/tmp/mushaf-publish' not in calls
+
+
+@pytest.mark.parametrize('failure', ['none', 'send'])
+@pytest.mark.parametrize('branch', ['server', 'laptop'])
+def test_publisher_runs_real_preparation_worker_and_retained_retry(tmp_path, failure, branch):
+    h = publisher_harness(tmp_path, branch, failure, real=True)
+    assert h.result.returncode == 0, h.result.stdout + h.result.stderr
+    folder = h.private / 'telegram/releases' / VERSION
+    record = json.loads((folder / 'record.json').read_text())
+    state = json.loads(h.state.read_text())
+    assert not list(h.private.glob('publish-staging/release.*/auth-header'))
+    assert (folder / 'release.apk').read_bytes() == b'apk'
+    if failure == 'send':
+        assert 'telegram mirror pending' in h.result.stdout
+        assert record['status'] == 'sending' and not state['messages']
+        recovery, = h.private.glob('publish-staging/release.*')
+        assert (recovery / 'mushaf-1.2.3.apk').read_bytes() == b'apk'
+        assert json.loads((recovery / 'changelog.json').read_text())[0]['changes'] == ['تحسينات']
+        calls = h.log.read_text()
+        h.apk.unlink()  # Retry can only use the durably prepared inputs.
+        retry = subprocess.run([sys.executable, str(h.private / 'telegram/post_telegram.py'), '--retry', VERSION],
+                               env={**h.env, 'FAKE_FAILURE': 'none'}, capture_output=True, text=True)
+        assert retry.returncode == 0, retry.stdout + retry.stderr
+        assert h.log.read_text() == calls  # No publisher/PATCH/build tools invoked.
+        record = json.loads((folder / 'record.json').read_text())
+        state = json.loads(h.state.read_text())
+        assert state['attempts'] == [str(record['random_id'])] * 2
+    else:
+        assert not list(h.private.glob('publish-staging/release.*'))
+    assert record['status'] == 'confirmed' and record['message_id'] == 42
+    assert len(state['messages']) == 1
+    message = state['messages'][str(record['random_id'])]
+    assert message['sha256'] == record['sha256'] and message['caption'] == record['caption']
+
+
+@pytest.mark.parametrize('changed', ['apk', 'caption', 'unchanged'])
+@pytest.mark.parametrize('initial_failure', ['none', 'send'])
+def test_publisher_checks_existing_payload_before_patch(tmp_path, changed, initial_failure):
+    h = publisher_harness(tmp_path, 'server', initial_failure, real=True)
+    assert h.result.returncode == 0, h.result.stdout + h.result.stderr
+    record_path = h.private / 'telegram/releases' / VERSION / 'record.json'
+    original_record = record_path.read_bytes()
+    if changed == 'apk':
+        h.apk.write_bytes(b'different signed APK')
+    elif changed == 'caption':
+        (h.repo / 'CHANGELOG.md').write_text('## 1.2.3 — 2026-12-12\n- ملاحظات مختلفة\n')
+    h.log.write_text('')
+    result = subprocess.run(h.command, env=h.env, text=True, capture_output=True)
+    if changed == 'unchanged':
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert ' -X PATCH ' in h.log.read_text()
+    else:
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert ' -X PATCH ' not in h.log.read_text()
+        assert 'auth-with-password' not in h.log.read_text()
+    assert record_path.read_bytes() == original_record
+    assert len(json.loads(h.state.read_text())['messages']) == (0 if initial_failure == 'send' else 1)
+    assert not list(h.private.glob('publish-staging/release.*/auth-header'))

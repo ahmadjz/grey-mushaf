@@ -1,0 +1,25 @@
+{
+  "file": "mushaf-feature-slug.mp4",
+  "title": "عنوان الميزة",
+  "description": "شرح مختصر للميزة.",
+  "setup": [],
+  "scenes": [
+    {
+      "caption": "صف ما يراه القارئ قبل استخدام الميزة.",
+      "seconds": 3,
+      "check": {
+        "save": "before",
+        "region": { "x": 213, "y": 384, "width": 40, "height": 28 }
+      }
+    },
+    {
+      "caption": "اشرح ما يفعله القارئ وما سيظهر بعد ذلك.",
+      "seconds": 5,
+      "actions": [{ "type": "long-press", "x": 233, "y": 398 }],
+      "check": {
+        "differsFrom": "before",
+        "region": { "x": 213, "y": 384, "width": 40, "height": 28 }
+      }
+    }
+  ]
+}

@@ -894,6 +894,8 @@ reminders are later parts.
      (https://shamela.ws/book/1403), as the end-to-end proof of the skill through dataset release 9.
      Claude's defaults: batches run one after another (parallel only if a real book proves too slow);
      Astra extracts and Sol (`gpt-5.6-sol` on the CLI) checks, as the skill already sets.
+     *Note (2026-12-12, later):* the CLI is now Codex 0.177.3, so the skill's defaults for new runs are
+     `gpt-6.3-astra` extracting and `gpt-6.2-sol` checking. Release 9 keeps the models in its own config.
 
 ## R217 (2026-12-12, owner): Telegram download in the update prompts
 

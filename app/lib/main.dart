@@ -1034,7 +1034,6 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
   Future<void> _confirmClear(List<int>? pages) async {
     if (_confirmingClear) return;
     _confirmingClear = true;
-    // Capture page scope before opening the dialog; rotation cannot change it.
     final scope = pages == null ? null : List<int>.of(pages);
     try {
       final snapshot = await showDialog<ClearMarksSnapshot>(
@@ -1071,7 +1070,6 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
       if (snapshot == null || !mounted) return;
       _clearing = true;
       _wordRevision.value++;
-      // A failed preceding edit must remain retryable and retain its count.
       if (_saveFailed) {
         _clearSaveBlocked.value = true;
         _showPendingSaveFailure();
@@ -1351,7 +1349,6 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     _settingsOpen = false;
     await route.completed;
     if (!mounted) return;
-    // Recapture page ink after the route transition has settled at its final position.
     for (final ink in _pageInk.values) {
       ink.changed();
     }

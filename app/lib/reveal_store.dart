@@ -46,14 +46,11 @@ abstract class RevealStore {
   WordMarks marks(String key);
   Future<void> saveMark(MarkAction action);
 
-  /// Capture held winning action IDs synchronously, plus queued action IDs.
   ClearMarksSnapshot captureMarks({
     Iterable<String> pending = const [],
     int? at,
   });
 
-  /// Remove only components whose current winning ID belongs to [snapshot].
-  /// Null keys include all words. An omitted snapshot captures this API call.
   Future<void> clearMarks(Set<String>? keys, {ClearMarksSnapshot? snapshot});
 }
 

@@ -117,6 +117,11 @@ elif mode == "codex":
                      "reason": "Confirmed skip against the raw page"}
                     for p in previous["coverage"] for i, _ in enumerate(p["skips"], 1)],
             }
+    result["explanation_evidence"] = [
+        {"entry_id": e["id"], "source_id": src["id"], "explanations": [],
+         "exclusion": {"page": int(src["locator"].split("page ")[-1]), "reason": "Fixture mentions the comparison only."}}
+        for e in result["entries"] for src in e["sources"]
+    ]
     pathlib.Path(context["output"]).write_text(json.dumps(result))
     pathlib.Path(args[args.index("-o") + 1]).write_text("Complete")
 elif mode == "dataset":
@@ -882,6 +887,115 @@ def test_backfill_rejects_missing_or_unsupported_checks(runner, defect):
     else:
         explanation['review'][defect] = False
     with pytest.raises(ValueError):
+        runner.validate_backfill(value, catalog, pages, profile, checked=True)
+
+
+def quotable_edition():
+    return {'allow_author_quotes': True, 'rights_basis': 'Original classical author text',
+            'edition_evidence': 'Title page 1', 'author_boundaries': 'Author starts on p. 20'}
+
+
+@pytest.mark.parametrize('field', ['rights_basis', 'edition_evidence', 'author_boundaries'])
+def test_edition_refuses_unreplaced_quotation_evidence(runner, field):
+    evidence = quotable_edition()
+    evidence[field] = '  replace: supply edition evidence'
+    with pytest.raises(ValueError, match='quotation rights basis'):
+        runner.require_edition({'explanation_edition': evidence})
+
+
+def test_scrape_can_populate_edition_evidence_before_extraction(runner, job):
+    project, _, config_path, _ = job
+    config = runner.load(config_path)
+    config['explanation_edition'] = runner.load(SKILL / 'templates/run.json')['explanation_edition']
+    write(config_path, config)
+    runner.run(config_path, project, stop_after='scrape')
+    with pytest.raises(ValueError, match='quotation rights basis'):
+        runner.run(config_path, project, stop_after='batches')
+
+
+@pytest.mark.parametrize('checked', [False, True])
+@pytest.mark.parametrize('defect', ['missing result', 'missing exclusion', 'unlocated exclusion', 'outside batch'])
+def test_regular_import_reconciles_every_owned_citation(runner, checked, defect):
+    _, _, pages, profile, _ = explanation_case(runner)
+    value = fragment((41,) if defect == 'outside batch' else (39, 40, 41))
+    row = value['entries'][0]
+    row['sources'][0]['locator'] = 'p. 10; Shamela 42 pages 39–42'
+    cfg = {'input': '42', 'profile': profile, 'explanation_edition': quotable_edition()}
+    if checked:
+        value['verdict'] = 'checked'
+    record = {'entry_id': row['id'], 'source_id': 'book', 'explanations': [],
+              'exclusion': {'page': 41, 'reason': 'Author only identifies the wording.'}}
+    if defect == 'outside batch':
+        value['explanation_evidence'] = [record]
+        with pytest.raises(ValueError, match='starts outside'):
+            runner.validate_import_explanations(value, cfg, pages, checked=checked)
+        return
+    if defect == 'missing result':
+        with pytest.raises(ValueError, match='Missing .*citation results'):
+            runner.validate_import_explanations(value, cfg, pages, checked=checked)
+    value['explanation_evidence'] = [record]
+    runner.validate_import_explanations(value, cfg, pages, checked=checked)
+    if defect == 'missing exclusion':
+        del record['exclusion']
+        with pytest.raises(ValueError, match='Missing located exclusion'):
+            runner.validate_import_explanations(value, cfg, pages, checked=checked)
+    if defect == 'unlocated exclusion':
+        record['exclusion']['page'] = 38
+        with pytest.raises(ValueError, match='Missing located exclusion'):
+            runner.validate_import_explanations(value, cfg, pages, checked=checked)
+
+
+@pytest.mark.parametrize('quote', ['ويحتمل وجهًا', 'لعل هذا هو الوجه'])
+def test_checked_summary_preserves_explicit_hedge(runner, quote):
+    _, catalog, pages, profile, value = explanation_case(runner)
+    explanation = value['results'][0]['explanations'][0]
+    pages[41]['text'] = quote + '\n' + pages[41]['text']
+    explanation.update(quote=quote, summary='هذا هو السبب.')
+    with pytest.raises(ValueError, match='must preserve the author’s hedge'):
+        runner.validate_backfill(value, catalog, pages, profile, checked=True)
+    explanation['summary'] = 'ربما كان هذا هو السبب.'
+    runner.validate_backfill(value, catalog, pages, profile, checked=True)
+
+
+@pytest.mark.parametrize('defect', [None, 'unrecorded', 'wrong original', 'wrong page', 'wrong correction', 'no evidence'])
+def test_ocr_correction_is_anchored_to_the_source_page(runner, defect):
+    _, catalog, pages, profile, value = explanation_case(runner)
+    explanation = value['results'][0]['explanations'][0]
+    pages[40]['text'] = 'قال تعالى «بسومونكم سوء العذاب»'
+    pages[41]['text'] = 'بسومونكم سوء العذاب، أي كذا.\n' + pages[41]['text']
+    explanation.update(quote='قال تعالى «يسومونكم سوء العذاب» بسومونكم سوء العذاب، أي كذا.',
+                       summary='أي كذا.', pages=[40, 41])
+    correction = {'original': 'بسومونكم', 'corrected': 'يسومونكم', 'page': 40,
+                  'evidence': 'Shamela p. 40, checked against the quoted verse.'}
+    if defect == 'wrong original':
+        correction['original'] = 'أمر آخر'
+    if defect == 'wrong page':
+        correction['page'] = 41
+    if defect == 'wrong correction':
+        correction['corrected'] = 'نص مختلق'
+    if defect == 'no evidence':
+        correction['evidence'] = ''
+    if defect != 'unrecorded':
+        explanation['ocr_corrections'] = [correction]
+    if defect:
+        with pytest.raises(ValueError):
+            runner.validate_backfill(value, catalog, pages, profile, checked=True)
+        return
+    accepted = runner.validate_backfill(value, catalog, pages, profile, checked=True)
+    assert accepted[0][1]['quote'] == explanation['quote']
+    assert 'ocr_corrections' not in accepted[0][1]
+
+
+def test_explanation_can_continue_past_the_pinned_citation_end(runner):
+    _, catalog, pages, profile, value = explanation_case(runner)
+    catalog[0]['spans'] = [(39, 40)]
+    explanation = value['results'][0]['explanations'][0]
+    with pytest.raises(ValueError, match='pinned citation'):
+        runner.validate_backfill(value, catalog, pages, profile, checked=True)
+    explanation['continuation'] = {'citation_end': 40, 'evidence': 'The answer starts on the next page.'}
+    assert runner.validate_backfill(value, catalog, pages, profile, checked=True)[0][1]['quote'] == 'ويحتمل وجهًا'
+    explanation['continuation']['citation_end'] = 39
+    with pytest.raises(ValueError, match='pinned citation'):
         runner.validate_backfill(value, catalog, pages, profile, checked=True)
 
 

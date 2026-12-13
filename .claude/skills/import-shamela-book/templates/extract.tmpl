@@ -29,8 +29,17 @@ actually explains the difference. Preserve the wording and qualifiers such as
 and any unattributed or editorial interpolation, including inline inserts. Treat
 ambiguous authorship as an exclusion. Preserve transcription when uncertain and
 exclude corrupt text if it distorts the reasoning. The quote must match the pinned
-author text with whitespace normalized. Never guess an OCR correction. The short
-Arabic summary must state only the author's reason and retain its uncertainty.
+author text with whitespace normalized. For an obvious Shamela OCR error verified
+against the page, use the corrected quote and record "ocr_corrections": [{"page":
+<Shamela page>, "original": "<unique source passage>", "corrected": "<same passage
+with the OCR fix>", "evidence": "<page and verification>"}]. Use surrounding words
+to identify the occurrence if needed. Never correct the author's own wording.
+When an answer runs past the citation's last page, set pages to the actual quote
+span and add "continuation": {"citation_end": <last pinned Shamela page>,
+"evidence": "<page evidence that this is the same discussion>"}. The quoted passage
+must start within the citation or on the immediately following page.
+The short Arabic summary must state only the reasoning in the displayed quote and
+retain its uncertainty.
 Keep separate answers distinct. A citation's wider scope is only an upper bound.
 
 Read snapshot/schema.json and snapshot/docs/format.md. Use tools.tanzil.load().cells
@@ -65,13 +74,13 @@ Exclude shared words even inside a quoted phrase, and exclude the rest of a
 continuation the author merely quotes or points to. A named attached particle is
 represented by its containing cell. A word missing on one side has no diff cell there.
 Use diff_source_ids and a short diff_evidence paraphrase citing the book page.
-Preserve distinct notes. For normal imports with a recorded explanation_edition,
-put supported explanations in entry.explanations as {source_id, ayahs, quote, summary}.
-Supply top-level explanation_evidence using the same results records described above
-for every explanation, including pages, and match the public fields exactly. Use an
-inclusive Shamela page or page range covering the quote in the source locator.
-If the edition check is absent or says quotations cannot be redistributed, record
-located skips for proposed explanations and leave public explanations absent.
+Preserve distinct notes. For normal imports put supported and quotable explanations
+in entry.explanations as {source_id, ayahs, quote, summary}. Supply top-level
+explanation_evidence with one results record as described above for every surviving
+book citation, including citations that have no explanation. Match the public fields
+exactly. Cite the inclusive Shamela page or page range where the discussion occurs,
+starting on an owned page. When the rights basis is absent or disallows publication,
+provide a located exclusion for each citation and leave public explanations absent.
 
 When a comparison equals or sits inside an existing entry, STILL emit the complete
 book-derived entry, with every member/range/highlight/evidence. This also applies to

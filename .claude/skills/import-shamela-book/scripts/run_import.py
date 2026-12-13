@@ -176,7 +176,8 @@ def require_edition(cfg):
     fields = ('rights_basis', 'edition_evidence', 'author_boundaries')
     if (not isinstance(evidence, dict) or set(evidence) != set(fields) | {'allow_author_quotes'}
             or type(evidence['allow_author_quotes']) is not bool
-            or any(not isinstance(evidence[key], str) or not evidence[key].strip() for key in fields)):
+            or any(not isinstance(evidence[key], str) or not evidence[key].strip()
+                   or evidence[key].lstrip().casefold().startswith('replace:') for key in fields)):
         raise ValueError('Record the edition, quotation rights basis and author/editor boundaries before extraction')
     return evidence['allow_author_quotes']
 
@@ -189,31 +190,95 @@ def author_excerpt(page, profile):
     return re.split(r'(?:^|\n)\s*[_ـ=━-]{3,}\s*(?:\n|$)', page['text'], maxsplit=1)[0]
 
 
+def explanation_quote_matches(quote, excerpts, corrections, continuation_page):
+    edits = {page: [] for page in excerpts}
+    for correction in corrections:
+        if (not isinstance(correction, dict) or set(correction) != {'page', 'original', 'corrected', 'evidence'}
+                or type(correction['page']) is not int or correction['page'] not in excerpts
+                or any(not isinstance(correction[key], str) or not correction[key].strip()
+                       for key in ('original', 'corrected', 'evidence'))):
+            raise ValueError('OCR correction requires original text, corrected text and page evidence')
+        page = correction['page']
+        original, corrected = (' '.join(correction[key].split()) for key in ('original', 'corrected'))
+        if original == corrected or excerpts[page].count(original) != 1:
+            raise ValueError('OCR correction must identify a unique original passage on its page')
+        start = excerpts[page].index(original)
+        edits[page].append((start, start + len(original), corrected))
+    text = ''
+    changed = []
+    continuation_start = -1
+    for page, excerpt in excerpts.items():
+        if page == continuation_page:
+            continuation_start = len(text)
+        previous_end = 0
+        for start, end, corrected in sorted(edits[page]):
+            if start < previous_end:
+                raise ValueError('OCR corrections cannot overlap')
+            text += excerpt[previous_end:start]
+            changed.append((len(text), len(text) + len(corrected)))
+            text += corrected
+            previous_end = end
+        text += excerpt[previous_end:] + ' '
+    quote = ' '.join(quote.split())
+    return any(match.end() > continuation_start
+               and all(match.start() <= a <= b <= match.end() for a, b in changed)
+               for match in re.finditer(re.escape(quote), text))
+
+
+def has_explanation_hedge(quote, summary):
+    marks = r'[\u064b-\u065f\u0670ـ]'
+    prose = re.sub(r'«[^»]*»|\{[^}]*\}|\([^)]*\)|"[^"]*"', ' ', quote)
+    prose = re.sub(marks, '', prose)
+    summary = re.sub(marks, '', summary)
+    explicit = r'(?<!لم )\b(?:يحتمل أن|[وف]يحتمل|[وف]?لعل(?:ه|ها)?)\b'
+    hedge = (r'احتمال|\b[وف]?(?:احتمل|يحتمل|تحتمل|لعل\w*|ربما|قد|يمكن|يجوز|يسوغ)\b'
+             r'|على الأرجح|أحد الوجهين|أحد الوجوه|وجهان')
+    return not re.search(explicit, prose) or re.search(hedge, summary)
+
+
 def verify_explanation(explanation, citation, pages, profile, checked):
-    allowed = {'ayahs', 'quote', 'summary', 'pages'}
+    required = {'ayahs', 'quote', 'summary', 'pages'}
     if checked:
-        allowed.add('review')
-    if not isinstance(explanation, dict) or set(explanation) != allowed:
+        required.add('review')
+    if not isinstance(explanation, dict) or not required <= set(explanation) <= required | {'ocr_corrections', 'continuation'}:
         raise ValueError('Explanation requires ayahs, quote, summary, pages and its independent review when checked')
     scope, span = explanation['ayahs'], explanation['pages']
     if (not isinstance(scope, list) or not scope or not all(isinstance(a, str) for a in scope)
             or len(set(scope)) != len(scope) or not set(scope) <= set(citation['ayahs'])):
         raise ValueError('Explanation scope must match the exact pinned citation')
-    if (not isinstance(span, list) or len(span) != 2 or not all(type(p) is int for p in span)
-            or not any(a <= span[0] <= span[1] <= b for a, b in citation['spans'])):
+    if (not isinstance(span, list) or len(span) != 2 or not all(type(p) is int and p in pages for p in span)
+            or span[0] > span[1]):
+        raise ValueError('Explanation requires ordered Shamela pages from the pinned book')
+    continuation_page = None
+    if 'continuation' in explanation:
+        continuation = explanation['continuation']
+        if (not isinstance(continuation, dict) or set(continuation) != {'citation_end', 'evidence'}
+                or type(continuation['citation_end']) is not int or not isinstance(continuation['evidence'], str)
+                or not continuation['evidence'].strip()
+                or not any(a <= span[0] <= b + 1 <= span[1] and b == continuation['citation_end']
+                           for a, b in citation['spans'])):
+            raise ValueError('Continuation needs evidence linking the quote to the end of a pinned citation span')
+        continuation_page = continuation['citation_end'] + 1
+    elif not any(a <= span[0] <= span[1] <= b for a, b in citation['spans']):
         raise ValueError('Explanation pages must lie in a pinned citation span')
     for field in ('quote', 'summary'):
         if not isinstance(explanation[field], str) or not explanation[field].strip():
             raise ValueError(f'Explanation requires nonblank {field}')
-    excerpts = [author_excerpt(pages[p], profile) for p in range(span[0], span[1] + 1)]
-    if not all(excerpts) or ' '.join(explanation['quote'].split()) not in ' '.join(' '.join(excerpts).split()):
-        raise ValueError(f'Quote does not occur verbatim in the cited author text: {citation_key(citation)}')
+    corrections = explanation.get('ocr_corrections', [])
+    if not isinstance(corrections, list) or ('ocr_corrections' in explanation and not corrections):
+        raise ValueError('OCR corrections must be a nonempty list when recorded')
+    excerpts = {p: ' '.join(author_excerpt(pages[p], profile).split()) for p in range(span[0], span[1] + 1)}
+    if not all(excerpts.values()) or not explanation_quote_matches(
+            explanation['quote'], excerpts, corrections, continuation_page):
+        raise ValueError(f'Quote does not match the cited author text and recorded OCR corrections: {citation_key(citation)}')
     if checked:
         review = explanation['review']
         if (not isinstance(review, dict) or set(review) != set(EXPLANATION_CHECKS) | {'evidence'}
                 or any(review[key] is not True for key in EXPLANATION_CHECKS)
                 or not isinstance(review['evidence'], str) or not review['evidence'].strip()):
             raise ValueError('Every accepted explanation needs independent author, reasoning, qualifier and summary evidence')
+        if not has_explanation_hedge(explanation['quote'], explanation['summary']):
+            raise ValueError(f'Checked summary must preserve the author’s hedge: {citation_key(citation)}')
     return {'source_id': citation['source_id'], 'ayahs': sorted(scope, key=lambda a: tuple(map(int, a.split(':')))),
             'quote': explanation['quote'], 'summary': explanation['summary']}
 
@@ -450,17 +515,22 @@ def validate_import_explanations(value, cfg, pages, *, checked):
         for explanation in entry.get('explanations', []):
             prepared.setdefault((entry['id'], explanation['source_id']), []).append(explanation)
     evidence = value.get('explanation_evidence', [])
-    if not prepared and not evidence:
+    if not value['entries'] and not evidence:
         return
-    if not require_edition(cfg):
-        raise ValueError('This edition has no recorded basis for publishing author quotations')
-    # A normal import uses the same page and independent-review rules as a backfill.
-    catalog = backfill_catalog(value['entries'], book_id(cfg['input']), len(pages), verified=checked)
-    catalog = [c for c in catalog if citation_key(c) in prepared]
+    catalog = (backfill_catalog(value['entries'], book_id(cfg['input']), len(pages), verified=checked)
+               if value['entries'] else [])
+    expected = {(entry['id'], source['id']) for entry in value['entries'] for source in entry['sources']}
+    if {citation_key(c) for c in catalog} != expected:
+        raise ValueError('Every imported book citation needs a Shamela page locator')
+    owned = {page['page_id'] for page in value['coverage']}
+    if any(c['owner'] not in owned for c in catalog):
+        raise ValueError('Imported citation starts outside its owned batch')
     result = {'results': evidence}
     if checked:
         result['verdict'] = value['verdict']
     verified = validate_backfill(result, catalog, pages, cfg['profile'], checked=checked)
+    if verified and not require_edition(cfg):
+        raise ValueError('This edition has no recorded basis for publishing author quotations')
     public = [(ident, e) for (ident, _), items in prepared.items() for e in items]
     if sorted(map(encoded, verified)) != sorted(map(encoded, public)):
         raise ValueError('Public explanations must exactly match their located evidence')
@@ -739,7 +809,7 @@ def pipeline(cfg, project, directory, stop_after):
     backfill = cfg.get('mode') == 'explanations-backfill'
     if cfg.get('mode', 'import') not in ('import', 'explanations-backfill') or (backfill and recheck):
         raise ValueError('Invalid import mode or recheck/backfill combination')
-    if backfill or 'explanation_edition' in cfg:
+    if stop_after != 'scrape' and (backfill or 'explanation_edition' in cfg):
         allowed = require_edition(cfg)
         if backfill and not allowed:
             raise ValueError('This edition has no recorded basis for publishing author quotations')

@@ -309,6 +309,9 @@ Ownership is by the citation's earliest Shamela page. Check continuation pages
 even across the batch boundary. Each exact (entry ID, citation ID) appears once
 with checked explanations or a specific located exclusion. One discussion can
 supply independently scoped evidence to several entry/citation pairs.
+Both backfill and regular imports require this reconciliation. A quote that extends
+past the pinned span needs a checked continuation locator. An obvious OCR fix needs
+the original text, corrected text and page evidence in the checked result.
 `backfill.json` contains only checked public additions after full reconciliation.
 A completed book stage builds from the immutable baseline and asserts every other
 entry field is identical. Consult the edition profile and retained checker reviews

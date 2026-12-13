@@ -12,6 +12,8 @@ import 'package:greymushaf/mutashabihat_screen.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'mutashabihat_explanations_fixture.dart';
+
 class MemoryMutashabihatCache implements MutashabihatCache {
   DateTime? attempted;
   CachedMutashabihat? value;
@@ -156,6 +158,25 @@ void main() {
       clock = clock.add(const Duration(days: 1));
       await repo.check();
       expect(repo.data.version, 2);
+    },
+  );
+
+  test(
+    'malformed explanations preserve the download and cached release',
+    () async {
+      mutatePayload = (payload) =>
+          payload.addAll(explanationsPayload(malformed: true));
+      repo = await open();
+      await repo.check();
+      expect(repo.data.version, 2);
+      expect(repo.data.explanationsAt('2:49:9'), hasLength(5));
+      expect(repo.data.explanationsAt('2:49:14'), isEmpty);
+      expect(cache.value, isNotNull);
+
+      await repo.close();
+      repo = await open();
+      expect(repo.data.version, 2);
+      expect(repo.data.explanationsAt('7:141:9'), hasLength(2));
     },
   );
 

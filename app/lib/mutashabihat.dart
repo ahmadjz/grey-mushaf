@@ -10,6 +10,8 @@ import 'package:sqflite/sqflite.dart';
 
 import 'quran_index.dart';
 
+const _maxDatasetBytes = 10000000;
+
 class QuranCells {
   QuranCells.fromJson(Map<String, dynamic> json)
     : cells = {
@@ -27,11 +29,80 @@ class MutashabihatMember {
   final Set<int> ranges, diff;
 }
 
+class MutashabihatExplanation {
+  const MutashabihatExplanation(
+    this.bookTitle,
+    this.ayahs,
+    this.quote,
+    this.summary,
+  );
+
+  final String bookTitle, quote, summary;
+  final List<String> ayahs;
+}
+
 class MutashabihatData {
-  MutashabihatData._(this.version, this.entries, this.byWord);
+  MutashabihatData._(
+    this.version,
+    this.entries,
+    this.byWord,
+    this._explanations,
+  );
   final int version;
   final Map<String, List<MutashabihatMember>> entries;
   final Map<String, List<String>> byWord;
+  final Map<String, List<MutashabihatExplanation>> _explanations;
+
+  static const _bookTitles = {
+    'burhan': 'البرهان',
+    'durra': 'درة التنزيل',
+    'kashf-al-maani': 'كشف المعاني',
+    'milak': 'ملاك التأويل',
+  };
+
+  // Merging entries can append a citation hash and collision suffixes.
+  static final _citationAlias = RegExp(r'(?:-[0-9a-f]{12}(?:-x)*)+$');
+
+  static List<MutashabihatExplanation> _readExplanations(
+    List records,
+    Map<String, String> bookReferences,
+    Map<String, List> memberSources,
+  ) {
+    final result = <MutashabihatExplanation>[];
+    final seen = <(String, String, String, String)>{};
+    for (final record in records) {
+      if (record case {
+        'source_id': final String id,
+        'ayahs': final List ayahs,
+        'quote': final String quote,
+        'summary': final String summary,
+      }) {
+        final ref = bookReferences[id];
+        if (ref == null ||
+            quote.trim().isEmpty ||
+            summary.trim().isEmpty ||
+            ayahs.isEmpty ||
+            ayahs.toSet().length != ayahs.length ||
+            !ayahs.every(
+              (ayah) => memberSources[ayah]?.contains(id) ?? false,
+            )) {
+          continue;
+        }
+        final parts = ref.split('،');
+        final titlePart = parts.length > 1 ? parts[1].trim() : '';
+        final title =
+            _bookTitles[id.replaceFirst(_citationAlias, '')] ??
+            (titlePart.isEmpty ? ref.trim() : titlePart);
+        if (title.isEmpty) continue;
+        final covered = List<String>.unmodifiable(ayahs);
+        final scope = (covered.toList()..sort()).join(',');
+        if (seen.add((id, scope, quote, summary))) {
+          result.add(MutashabihatExplanation(title, covered, quote, summary));
+        }
+      }
+    }
+    return result;
+  }
 
   static MutashabihatData decode(
     String raw,
@@ -49,6 +120,7 @@ class MutashabihatData {
       final entries = <String, List<MutashabihatMember>>{};
       final byWord = <String, List<String>>{};
       final bySurah = <String, List<String>>{};
+      final explanations = <String, List<MutashabihatExplanation>>{};
       Set<int> positions(Object? raw) {
         final result = <int>{};
         var previous = 0;
@@ -76,13 +148,18 @@ class MutashabihatData {
           throw const FormatException('Bad entry');
         }
         final sources = <String>{};
+        final bookReferences = <String, String>{};
         for (final source in entry['sources'] as List) {
           if (!const {'memorizer', 'book', 'list'}.contains(source['type']) ||
               (source['ref'] as String).isEmpty ||
               (source['locator'] as String).isEmpty) {
             throw const FormatException('Missing source');
           }
-          sources.add(source['id'] as String);
+          final sourceId = source['id'] as String;
+          sources.add(sourceId);
+          if (source['type'] == 'book') {
+            bookReferences[sourceId] = source['ref'] as String;
+          }
         }
         bool sourced(Object? ids) =>
             ids is List && ids.isNotEmpty && ids.every(sources.contains);
@@ -125,6 +202,14 @@ class MutashabihatData {
           throw const FormatException('Incomplete family');
         }
         entries[id] = members;
+        if (entry['explanations'] case final List records
+            when records.isNotEmpty) {
+          final items = _readExplanations(records, bookReferences, {
+            for (final member in entry['members'] as List)
+              member['ayah'] as String: member['source_ids'] as List,
+          });
+          if (items.isNotEmpty) explanations[id] = items;
+        }
       }
       bool sameIndex(Object? value, Map<String, List<String>> expected) {
         if (value is! Map || value.length != expected.length) return false;
@@ -139,7 +224,12 @@ class MutashabihatData {
           !sameIndex(json['by_surah'], bySurah)) {
         throw const FormatException('Invalid lookup index');
       }
-      return MutashabihatData._(json['version'] as int, entries, byWord);
+      return MutashabihatData._(
+        json['version'] as int,
+        entries,
+        byWord,
+        explanations,
+      );
     } on FormatException {
       rethrow;
     } on Object {
@@ -155,6 +245,17 @@ class MutashabihatData {
       }
     }
     return result;
+  }
+
+  Iterable<MutashabihatExplanation> explanationsAt(String location) sync* {
+    final ids = byWord[location];
+    if (ids == null) return;
+    final ayah = location.substring(0, location.lastIndexOf(':'));
+    for (final id in ids) {
+      yield* (_explanations[id] ?? const []).where(
+        (item) => item.ayahs.contains(ayah),
+      );
+    }
   }
 }
 
@@ -197,15 +298,29 @@ class SqliteMutashabihatCache implements MutashabihatCache {
     sharedWebConnection: web,
   );
   @override
-  Future<CachedMutashabihat?> read() async {
-    final row = (await db.query('cache', where: 'id = 1')).single;
-    return row['manifest'] == null
-        ? null
-        : CachedMutashabihat(
-            row['manifest'] as String,
-            row['payload'] as Uint8List,
-          );
-  }
+  Future<CachedMutashabihat?> read() => db.transaction((txn) async {
+    final row = (await txn.rawQuery(
+      'SELECT manifest, length(payload) AS payload_bytes FROM cache WHERE id = 1',
+    )).single;
+    final manifest = row['manifest'] as String?;
+    if (manifest == null) return null;
+    final length = row['payload_bytes'] as int;
+    if (length > _maxDatasetBytes) {
+      throw const FormatException('Dataset too large');
+    }
+    final bytes = Uint8List(length);
+    // Android cannot return a full-size dataset in one CursorWindow row.
+    const chunkSize = 1024 * 1024;
+    for (var offset = 0; offset < length; offset += chunkSize) {
+      final rows = await txn.rawQuery(
+        'SELECT substr(payload, ?, ?) AS chunk FROM cache WHERE id = 1',
+        [offset + 1, chunkSize],
+      );
+      final chunk = rows.single['chunk'] as Uint8List;
+      bytes.setRange(offset, offset + chunk.length, chunk);
+    }
+    return CachedMutashabihat(manifest, bytes);
+  });
 
   @override
   Future<bool> claim(DateTime now) async =>
@@ -268,7 +383,7 @@ class MutashabihatRepository {
         m['url'] != 'releases/$v/mutashabihat.json' ||
         m['bytes'] is! int ||
         m['bytes'] < 1 ||
-        m['bytes'] > 10000000 ||
+        m['bytes'] > _maxDatasetBytes ||
         m['sha256'] is! String ||
         !RegExp(r'^[a-f0-9]{64}$').hasMatch(m['sha256'] as String)) {
       throw const FormatException('Invalid manifest');

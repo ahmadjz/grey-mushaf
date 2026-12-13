@@ -29,6 +29,9 @@ class _MutashabihatScreenState extends State<MutashabihatScreen> {
   late final _parts = widget.location.split(':').map(int.parse).toList();
   late final _origin = '${_parts[0]}:${_parts[1]}';
   late final _places = widget.data.places(widget.location);
+  late final _explanations = widget.data
+      .explanationsAt(widget.location)
+      .toList();
 
   Future<void> _chooseSurahs() async {
     final selected = Set<int>.of(_surahs);
@@ -190,6 +193,13 @@ class _MutashabihatScreenState extends State<MutashabihatScreen> {
                 _ayah(_origin, _places[_origin] ?? {}, origin: true),
               ],
             ),
+            if (_explanations.isNotEmpty)
+              _ExplanationSection(
+                key: PageStorageKey(
+                  'mutashabihat-explanations-${widget.location}',
+                ),
+                items: _explanations,
+              ),
             Padding(
               padding: const EdgeInsets.all(12),
               child: Wrap(
@@ -233,4 +243,51 @@ class _MutashabihatScreenState extends State<MutashabihatScreen> {
       ),
     );
   }
+}
+
+class _ExplanationSection extends StatelessWidget {
+  const _ExplanationSection({super.key, required this.items});
+
+  final List<MutashabihatExplanation> items;
+
+  @override
+  Widget build(BuildContext context) => ExpansionTile(
+    title: const Text('وجه الاختلاف'),
+    children: [
+      for (final (index, item) in items.indexed) ...[
+        ListTile(
+          title: Text(
+            item.bookTitle,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          subtitle: Text(
+            item.ayahs
+                .map((ayah) {
+                  final parts = ayah.split(':');
+                  return '${surahNames[int.parse(parts.first) - 1]} ${parts.last}';
+                })
+                .join('، '),
+          ),
+        ),
+        for (final (part, label, content) in [
+          ('quote', 'نص المؤلف', item.quote),
+          ('summary', 'ملخص بالذكاء الاصطناعي', item.summary),
+        ])
+          ExpansionTile(
+            key: PageStorageKey('mutashabihat-explanation-$index-$part'),
+            tilePadding: const EdgeInsetsDirectional.only(start: 32, end: 16),
+            childrenPadding: const EdgeInsetsDirectional.fromSTEB(
+              32,
+              0,
+              16,
+              12,
+            ),
+            expandedAlignment: AlignmentDirectional.centerStart,
+            title: Text(label),
+            children: [Text(content)],
+          ),
+        if (index < items.length - 1) const Divider(height: 1),
+      ],
+    ],
+  );
 }

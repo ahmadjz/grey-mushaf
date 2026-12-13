@@ -169,3 +169,13 @@ Next action: owner ruling on the live v10 exposure; then gate (Sonnet high) on 8
 - gate ran: 82 passed (docs/runs/shots/explanations-app-gate2-tests.log)
 
 Next action: commit release bump 1.0.16, release_vps.sh --dry-run, then --min 1.0.16 (APK), then web.
+
+## Step 8 release + close — done
+
+- APK 1.0.16 (code 2018) published from 73e5b0f, min_supported 1.0.16 (R228); website + Telegram mirror
+  confirmed (docs/runs/shots/release-1.0.16-apk.log)
+- web deployed from 73e5b0f, served main.dart.js 30446c3a41efb6df (release-1.0.16-web.log)
+- pushed main 73e5b0f (release script)
+- not observed: a phone on 1.0.15 showing the required-update screen; a physical device/Boox
+
+Next action: none for this feature.

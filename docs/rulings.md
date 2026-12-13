@@ -944,3 +944,11 @@ reminders are later parts.
      Claude's defaults: explanations are stored per entry with their covered ayahs and survive R212
      merges; the backfill keeps existing entry ids and highlights; the app data schema stays 1 if older
      apps are proven to ignore the new field.
+
+## R228 (2026-12-13, owner): 1.0.16 is a required update
+
+228. **1.0.16 ships as a required update (minimum version 1.0.16).** Phones on 1.0.15 or older cannot
+     open the large v10 mutashabihat dataset on Android and fall back to the small built-in list, so they
+     must update; no compatibility path is kept for the old app. Web always serves the latest.
+     Claude's defaults: no server-side v9 fallback for old apps; the Android fix reads the saved dataset in
+     pieces.

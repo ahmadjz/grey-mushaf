@@ -310,8 +310,22 @@ even across the batch boundary. Each exact (entry ID, citation ID) appears once
 with checked explanations or a specific located exclusion. One discussion can
 supply independently scoped evidence to several entry/citation pairs.
 Both backfill and regular imports require this reconciliation. A quote that extends
-past the pinned span needs a checked continuation locator. An obvious OCR fix needs
-the original text, corrected text and page evidence in the checked result.
+past the pinned span needs checked evidence linking it to the same discussion.
+It must start on the citation's last page or the immediately following page,
+finish on that following page, and end before the next numbered item or مسألة.
+An obvious OCR fix needs the original text, corrected text and page evidence in
+the checked result. Token counts must match and each token may change by at most
+two characters. For a Qur'an quotation, name the precise ayah reference in the
+evidence and match the pinned Tanzil spelling of the corrected word. The
+independent checker alone judges the summary's semantic fidelity, including
+whether it preserves the author's uncertainty. The runner requires the
+checker's affirmative qualifier attestation for every accepted explanation.
+Run `python3 .claude/skills/import-shamela-book/scripts/run_import.py /path/to/dataset --scan-quotes`
+to review spelling differences in aligned verse fragments across the authoring
+data. The JSON reports the entry, citation, zero-based explanation index, ayah
+and word spellings. Read each lead against the pinned book before changing a
+quotation. Alignment also surfaces historical spellings, alternate readings,
+and prose that resembles verse wording.
 `backfill.json` contains only checked public additions after full reconciliation.
 A completed book stage builds from the immutable baseline and asserts every other
 entry field is identical. Consult the edition profile and retained checker reviews

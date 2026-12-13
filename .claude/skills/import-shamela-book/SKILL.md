@@ -42,6 +42,9 @@ supplied by the caller; in codex-only no VPS mutation precedes the closing gate.
    `codex resume`/`fork` for the checker. The generic prompts are
    [extract.tmpl](templates/extract.tmpl) and [check.tmpl](templates/check.tmpl).
    Review batch coverage and skips, especially discussions spanning batch boundaries.
+   The independent checker judges summary fidelity and whether the summary preserves
+   the author's uncertainty. The runner requires the checker's affirmative qualifier
+   attestation for every accepted explanation.
 4. The runner combines complete checked book-derived entries with an immutable
    baseline snapshot, invokes the shared `tools/dataset.py merge --report ...`, then
    strict `validate`, then `build --version N`. **Corroborations include every

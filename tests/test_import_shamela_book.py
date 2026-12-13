@@ -945,22 +945,94 @@ def test_regular_import_reconciles_every_owned_citation(runner, checked, defect)
             runner.validate_import_explanations(value, cfg, pages, checked=checked)
 
 
-@pytest.mark.parametrize('quote', ['ويحتمل وجهًا', 'لعل هذا هو الوجه'])
-def test_checked_summary_preserves_explicit_hedge(runner, quote):
+def test_checked_summary_accepts_faithful_wording_and_requires_qualifier_attestation(runner):
     _, catalog, pages, profile, value = explanation_case(runner)
     explanation = value['results'][0]['explanations'][0]
-    pages[41]['text'] = quote + '\n' + pages[41]['text']
-    explanation.update(quote=quote, summary='هذا هو السبب.')
-    with pytest.raises(ValueError, match='must preserve the author’s hedge'):
-        runner.validate_backfill(value, catalog, pages, profile, checked=True)
-    explanation['summary'] = 'ربما كان هذا هو السبب.'
+    explanation['summary'] = 'هذا وجه ممكن.'
     runner.validate_backfill(value, catalog, pages, profile, checked=True)
+    del explanation['review']['qualifiers']
+    with pytest.raises(ValueError, match='qualifier'):
+        runner.validate_backfill(value, catalog, pages, profile, checked=True)
+
+
+@pytest.mark.parametrize(('original', 'corrected'), [
+    ('عطف الذبح لأنه أشد عليهم', 'حذف الذبح لأنه أهون عليهم'),
+    ('عطف الذبح لأنه أشد عليهم', 'عطف لفظ الذبح لأنه أشد عليهم'),
+    ('عطف لفظ الذبح لأنه أشد عليهم', 'عطف الذبح لأنه أشد عليهم'),
+    ('عطف الذبح لأنه أشد عليهم', 'ما عطف الذبح لأنه أشد عليهم'),
+    ('عطف الذبح لأنه أشد عليهم', 'لم يعطف الذبح لأنه أشد عليهم'),
+])
+def test_review_evidence_cannot_authorize_an_ocr_rewrite(runner, original, corrected):
+    _, catalog, pages, profile, value = explanation_case(runner)
+    explanation = value['results'][0]['explanations'][0]
+    pages[41]['text'] = original + '\nويحتمل وجهًا'
+    explanation.update(quote=corrected, ocr_corrections=[
+        {'original': original, 'corrected': corrected, 'page': 41, 'evidence': 'p41 OCR correction'}
+    ])
+    with pytest.raises(ValueError, match='OCR correction'):
+        runner.validate_backfill(value, catalog, pages, profile, checked=True)
+
+
+VR_TEXT = {
+    '2:49': 'يسومونكم سوء العذاب يذبحون أبناءكم ويستحيون نساءكم',
+    '5:2': 'يسومونك في سياق آخر',
+    '14:6': 'يسومونكم سوء العذاب ويذبحون أبناءكم ويستحيون نساءكم وفي ذلكم بلاء',
+}
+
+
+def test_quran_quote_scan_anchors_runs_and_preserves_canonical_spelling(runner):
+    quote = 'أبدل: (يذتحون) من (يسومون) وقرئ «ويذبحون أَبْنَائِكُمْ ويستحيون نسائكم».'
+    found = runner.quran_quote_differences(quote, VR_TEXT, ['2:49', '14:6'])
+    assert found == [
+        ('2:49', 'يذتحون', 'يذبحون'),
+        ('14:6', 'أبنائكم', 'أبناءكم'),
+        ('14:6', 'نسائكم', 'نساءكم'),
+    ]
+    clean = '«وَيَذْبَحُونَ أَبْنَاءَكُمْ وَيَسْتَحْيُونَ نِسَاءَكُمْ»'
+    assert runner.quran_quote_differences(clean, VR_TEXT, ['14:6']) == []
+    unmarked = 'العذاب ويذبحون أبنائكم ويستحيون نسائكم وفي'
+    assert runner.quran_quote_differences(unmarked, VR_TEXT, ['14:6']) == found[1:]
+
+
+def test_quote_scan_reports_located_differences_from_authoring_data(runner, tmp_path, monkeypatch, capsys):
+    data = tmp_path / 'data'
+    tanzil = tmp_path / 'third_party/tanzil'
+    data.mkdir()
+    tanzil.mkdir(parents=True)
+    (tanzil / 'quran-simple-clean.txt').write_text('2|49|' + VR_TEXT['2:49'])
+    row = {'id': 'example', 'members': [{'ayah': '2:49', 'source_ids': ['book']}],
+           'explanations': [{'source_id': 'book', 'ayahs': ['2:49'], 'quote': 'أبدل: (يذتحون).'}]}
+    (data / '002.json').write_text(json.dumps([row]))
+    monkeypatch.setattr(sys, 'argv', ['run_import.py', str(tmp_path), '--scan-quotes'])
+    runner.main()
+    result = json.loads(capsys.readouterr().out)
+    assert result == {'quotes': 1, 'differences': [
+        {'entry_id': 'example', 'source_id': 'book', 'explanation': 0, 'ayah': '2:49',
+         'actual': 'يذتحون', 'expected': 'يذبحون'},
+    ]}
+
+
+@pytest.mark.parametrize('corrected', ['يسمجونكم', 'يسومونك', 'يسومونكم'])
+def test_ocr_correction_inside_ayah_requires_tanzil_spelling(runner, corrected):
+    _, catalog, pages, profile, value = explanation_case(runner)
+    explanation = value['results'][0]['explanations'][0]
+    catalog[0]['ayahs'] = explanation['ayahs'] = ['2:49', '5:2']
+    pages[41]['text'] = 'قال تعالى «بسومونكم سوء العذاب»\nويحتمل وجهًا'
+    explanation.update(quote=f'قال تعالى «{corrected} سوء العذاب»', ocr_corrections=[
+        {'original': 'بسومونكم', 'corrected': corrected, 'page': 41, 'evidence': 'Shamela p41, Tanzil 2:49'}
+    ])
+    if corrected == 'يسومونكم':
+        runner.validate_backfill(value, catalog, pages, profile, checked=True, ayah_text=VR_TEXT)
+    else:
+        with pytest.raises(ValueError, match='OCR correction'):
+            runner.validate_backfill(value, catalog, pages, profile, checked=True, ayah_text=VR_TEXT)
 
 
 @pytest.mark.parametrize('defect', [None, 'unrecorded', 'wrong original', 'wrong page', 'wrong correction', 'no evidence'])
 def test_ocr_correction_is_anchored_to_the_source_page(runner, defect):
     _, catalog, pages, profile, value = explanation_case(runner)
     explanation = value['results'][0]['explanations'][0]
+    catalog[0]['ayahs'] = explanation['ayahs'] = ['2:49']
     pages[40]['text'] = 'قال تعالى «بسومونكم سوء العذاب»'
     pages[41]['text'] = 'بسومونكم سوء العذاب، أي كذا.\n' + pages[41]['text']
     explanation.update(quote='قال تعالى «يسومونكم سوء العذاب» بسومونكم سوء العذاب، أي كذا.',
@@ -979,9 +1051,9 @@ def test_ocr_correction_is_anchored_to_the_source_page(runner, defect):
         explanation['ocr_corrections'] = [correction]
     if defect:
         with pytest.raises(ValueError):
-            runner.validate_backfill(value, catalog, pages, profile, checked=True)
+            runner.validate_backfill(value, catalog, pages, profile, checked=True, ayah_text=VR_TEXT)
         return
-    accepted = runner.validate_backfill(value, catalog, pages, profile, checked=True)
+    accepted = runner.validate_backfill(value, catalog, pages, profile, checked=True, ayah_text=VR_TEXT)
     assert accepted[0][1]['quote'] == explanation['quote']
     assert 'ocr_corrections' not in accepted[0][1]
 
@@ -996,6 +1068,44 @@ def test_explanation_can_continue_past_the_pinned_citation_end(runner):
     assert runner.validate_backfill(value, catalog, pages, profile, checked=True)[0][1]['quote'] == 'ويحتمل وجهًا'
     explanation['continuation']['citation_end'] = 39
     with pytest.raises(ValueError, match='pinned citation'):
+        runner.validate_backfill(value, catalog, pages, profile, checked=True)
+
+
+@pytest.mark.parametrize('later_heading', ['١١٩ - قَوْله', 'مسألة ١١٩:', 'المسألة 119'])
+def test_continuation_is_limited_to_the_same_item(runner, later_heading):
+    _, catalog, pages, profile, value = explanation_case(runner)
+    catalog[0].update(spans=[(39, 39)], locator='item 118; Shamela 42 page 39')
+    explanation = value['results'][0]['explanations'][0]
+    pages[39]['text'] = '١١٨ - قَوْله {إِن رَبك لسريع الْعقَاب وَإنَّهُ لغَفُور'
+    pages[40]['text'] = f'رَحِيم}} لِأَن مَا فِي هَذِه السُّورَة وَقع بعد قَوْله\n\n{later_heading} تعليل المسألة التالية'
+    explanation.update(quote='لِأَن مَا فِي هَذِه السُّورَة وَقع بعد قَوْله', pages=[40, 40],
+                       continuation={'citation_end': 39, 'evidence': 'Item 118 ends at the top of p40'})
+    runner.validate_backfill(value, catalog, pages, profile, checked=True)
+    for quote in ('تعليل المسألة التالية', f'بعد قَوْله {later_heading}'):
+        explanation['quote'] = quote
+        with pytest.raises(ValueError, match='cited author text'):
+            runner.validate_backfill(value, catalog, pages, profile, checked=True)
+
+
+def test_continuation_cannot_hide_a_later_page_in_the_declared_span(runner):
+    _, catalog, pages, profile, value = explanation_case(runner)
+    catalog[0]['spans'] = [(39, 39)]
+    explanation = value['results'][0]['explanations'][0]
+    explanation.update(pages=[40, 41], continuation={'citation_end': 39, 'evidence': 'p40–41'})
+    with pytest.raises(ValueError, match='Continuation'):
+        runner.validate_backfill(value, catalog, pages, profile, checked=True)
+
+
+def test_next_item_on_the_end_page_precludes_continuation(runner):
+    _, catalog, pages, profile, value = explanation_case(runner)
+    catalog[0].update(spans=[(39, 39)], locator='item 118; Shamela 42 page 39')
+    pages[39]['text'] = '١١٨ - الجواب الأول\n١١٩ - الجواب الثاني'
+    pages[40]['text'] = 'تعليل المسألة التالية'
+    value['results'][0]['explanations'][0].update(
+        quote='تعليل المسألة التالية', pages=[40, 40],
+        continuation={'citation_end': 39, 'evidence': 'p40'},
+    )
+    with pytest.raises(ValueError, match='Continuation'):
         runner.validate_backfill(value, catalog, pages, profile, checked=True)
 
 

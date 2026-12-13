@@ -190,7 +190,128 @@ def author_excerpt(page, profile):
     return re.split(r'(?:^|\n)\s*[_ـ=━-]{3,}\s*(?:\n|$)', page['text'], maxsplit=1)[0]
 
 
-def explanation_quote_matches(quote, excerpts, corrections, continuation_page):
+AYAH_MARKS = re.compile(r'[\u064b-\u065f\u0670ـ]')
+AYAH_WORD = re.compile(r'[ء-غف-يٱ][ء-غف-يٱ\u064b-\u065f\u0670ـ]*')
+AYAH_DELIMITERS = re.compile(r'«([^»]*)»|\{([^}]*)\}|\(([^)]*)\)|"([^"]*)"|“([^”]*)”')
+HAMZA_SEATS = str.maketrans('آأإٱؤئ', 'ااااوي')
+AYAH_REFERENCE = re.compile(r'(?<!\d)[1-9]\d{0,2}:[1-9]\d{0,2}(?!\d)')
+ITEM_HEADING = re.compile(
+    r'^[^\S\n]*(?:(?:ال)?مسألة\s*[:：]?\s*(\d+)|(\d+)\s*[-–—.)])', re.M)
+ITEM_LOCATOR = re.compile(r'\b(?:item|(?:ال)?مسألة)\s+(\d+)', re.I)
+
+
+def read_ayah_text(snapshot):
+    rows = (snapshot / 'third_party/tanzil/quran-simple-clean.txt').read_text(encoding='utf-8')
+    text = {}
+    for row in rows.splitlines():
+        if row and not row.startswith('#'):
+            surah, ayah, verse = row.split('|', 2)
+            text[f'{surah}:{ayah}'] = verse
+    return text
+
+
+def near_word(left, right, limit=2):
+    if left == right:
+        return True
+    if not limit or abs(len(left) - len(right)) > limit:
+        return False
+    mismatch = next((i for i, (a, b) in enumerate(zip(left, right)) if a != b),
+                    min(len(left), len(right)))
+    left, right = left[mismatch:], right[mismatch:]
+    if not left or not right:
+        return max(len(left), len(right)) <= limit
+    return (near_word(left[1:], right[1:], limit - 1)
+            or near_word(left[1:], right, limit - 1)
+            or near_word(left, right[1:], limit - 1))
+
+
+def ayah_words(text):
+    return [(word.start(), AYAH_MARKS.sub('', word.group())) for word in AYAH_WORD.finditer(text)]
+
+
+def aligned_ayah_words(quote, ayah_text, refs, *, for_scan=False):
+    best = {}
+    marked = [m.span(m.lastindex) for m in AYAH_DELIMITERS.finditer(quote)]
+    segments = [(0, len(quote)), *marked]
+    word_lists = {ref: [word for _, word in ayah_words(ayah_text[ref])] for ref in dict.fromkeys(refs)
+                  if ref in ayah_text}
+    for lo, hi in segments:
+        positions = ayah_words(quote[lo:hi])
+        words = [word.translate(HAMZA_SEATS) for _, word in positions]
+        delimited = (lo, hi) in marked
+        single = delimited and len(words) == 1 and len(words[0]) >= 6
+        if not single and len(words) < (2 if delimited else 3):
+            continue
+        for ref, spelled in word_lists.items():
+            verse = [word.translate(HAMZA_SEATS) for word in spelled]
+            for offset in range(1 - len(words), len(verse)):
+                run = []
+                anchors = 0
+                start = max(0, -offset)
+                end = min(len(words), len(verse) - offset)
+                for i in range(start, end + 1):
+                    if i < end and near_word(words[i], verse[i + offset], 1 if single and for_scan else 2):
+                        run.append(i)
+                        anchors += words[i] == verse[i + offset]
+                        continue
+                    if ((single and run) or (delimited and anchors >= 1 and len(run) == len(words))
+                            or anchors >= 2 and len(run) >= (3 if for_scan else 2)):
+                        score = (delimited, anchors, len(run))
+                        eligible = run[1:-1] if for_scan and not delimited else run
+                        for j in eligible:
+                            position = lo + positions[j][0]
+                            current, options = best.get(position, ((), set()))
+                            option = (ref, spelled[j + offset])
+                            if score > current:
+                                best[position] = (score, {option})
+                            elif score == current:
+                                options.add(option)
+                    run = []
+                    anchors = 0
+    return {position: options for position, (_, options) in best.items()}
+
+
+def quran_quote_differences(quote, ayah_text, refs):
+    aligned = aligned_ayah_words(quote, ayah_text, refs, for_scan=True)
+    differences = []
+    for position, token in ayah_words(quote):
+        options = aligned.get(position, set())
+        spellings = {word for _, word in options}
+        if len(spellings) == 1 and token not in spellings:
+            ref, expected = min(options)
+            differences.append((ref, token, expected))
+    return differences
+
+
+def scan_quran_quotes(dataset):
+    ayah_text = read_ayah_text(dataset)
+    result = {'quotes': 0, 'differences': []}
+    for path in sorted((dataset / 'data').glob('*.json')):
+        for entry in load(path):
+            for index, explanation in enumerate(entry.get('explanations', [])):
+                result['quotes'] += 1
+                source = explanation['source_id']
+                refs = [m['ayah'] for m in entry['members'] if source in m['source_ids']]
+                for ref, actual, expected in quran_quote_differences(explanation['quote'], ayah_text, refs):
+                    result['differences'].append({'entry_id': entry['id'], 'source_id': source,
+                                                  'explanation': index, 'ayah': ref,
+                                                  'actual': actual, 'expected': expected})
+    return result
+
+
+def continuation_excerpts(ending, following, locator):
+    headings = list(ITEM_HEADING.finditer(ending))
+    labels = {int(number) for number in ITEM_LOCATOR.findall(locator)}
+    cited = [i for i, heading in enumerate(headings) if int(heading.group(1) or heading.group(2)) in labels]
+    if cited and cited[-1] != len(headings) - 1:
+        raise ValueError('Continuation crosses the next numbered item on the citation end page')
+    if headings:
+        ending = ending[headings[-1].start():]
+    next_item = ITEM_HEADING.search(following)
+    return ending, following[:next_item.start()] if next_item else following
+
+
+def explanation_quote_matches(quote, excerpts, corrections, continuation_page, ayah_text, refs):
     edits = {page: [] for page in excerpts}
     for correction in corrections:
         if (not isinstance(correction, dict) or set(correction) != {'page', 'original', 'corrected', 'evidence'}
@@ -200,10 +321,15 @@ def explanation_quote_matches(quote, excerpts, corrections, continuation_page):
             raise ValueError('OCR correction requires original text, corrected text and page evidence')
         page = correction['page']
         original, corrected = (' '.join(correction[key].split()) for key in ('original', 'corrected'))
-        if original == corrected or excerpts[page].count(original) != 1:
+        before, after = original.split(), corrected.split()
+        if len(before) != len(after) or any(
+                not near_word(a, b) for a, b in zip(before, after)):
+            raise ValueError('OCR correction must keep the token count and edit each token by at most two characters')
+        word_edge = r'[\w\u064b-\u065f\u0670ـ]'
+        matches = list(re.finditer(f'(?<!{word_edge}){re.escape(original)}(?!{word_edge})', excerpts[page]))
+        if original == corrected or len(matches) != 1:
             raise ValueError('OCR correction must identify a unique original passage on its page')
-        start = excerpts[page].index(original)
-        edits[page].append((start, start + len(original), corrected))
+        edits[page].append((*matches[0].span(), original, corrected, correction['evidence']))
     text = ''
     changed = []
     continuation_start = -1
@@ -211,32 +337,47 @@ def explanation_quote_matches(quote, excerpts, corrections, continuation_page):
         if page == continuation_page:
             continuation_start = len(text)
         previous_end = 0
-        for start, end, corrected in sorted(edits[page]):
+        for start, end, original, corrected, evidence in sorted(edits[page]):
             if start < previous_end:
                 raise ValueError('OCR corrections cannot overlap')
             text += excerpt[previous_end:start]
-            changed.append((len(text), len(text) + len(corrected)))
+            changed.append((len(text), len(text) + len(corrected), original, corrected, evidence))
             text += corrected
             previous_end = end
         text += excerpt[previous_end:] + ' '
     quote = ' '.join(quote.split())
-    return any(match.end() > continuation_start
-               and all(match.start() <= a <= b <= match.end() for a, b in changed)
-               for match in re.finditer(re.escape(quote), text))
+    for match in re.finditer(re.escape(quote), text):
+        if match.end() <= continuation_start or any(
+                not match.start() <= a <= b <= match.end() for a, b, *_ in changed):
+            continue
+        for start, end, original, corrected, evidence in changed:
+            lo, hi = start - match.start(), end - match.start()
+            cited_refs = [ref for ref in AYAH_REFERENCE.findall(evidence) if ref in ayah_text]
+            verify_ayah_correction(quote, lo, hi, original, corrected, ayah_text, refs, cited_refs)
+        return True
+    return False
 
 
-def has_explanation_hedge(quote, summary):
-    marks = r'[\u064b-\u065f\u0670ـ]'
-    prose = re.sub(r'«[^»]*»|\{[^}]*\}|\([^)]*\)|"[^"]*"', ' ', quote)
-    prose = re.sub(marks, '', prose)
-    summary = re.sub(marks, '', summary)
-    explicit = r'(?<!لم )\b(?:يحتمل أن|[وف]يحتمل|[وف]?لعل(?:ه|ها)?)\b'
-    hedge = (r'احتمال|\b[وف]?(?:احتمل|يحتمل|تحتمل|لعل\w*|ربما|قد|يمكن|يجوز|يسوغ)\b'
-             r'|على الأرجح|أحد الوجهين|أحد الوجوه|وجهان')
-    return not re.search(explicit, prose) or re.search(hedge, summary)
+def verify_ayah_correction(quote, lo, hi, original, corrected, ayah_text, refs, cited_refs):
+    before, after = ayah_words(original), ayah_words(corrected)
+    if len(before) != len(after):
+        raise ValueError('OCR correction must keep the Arabic token count')
+    refs = cited_refs or refs
+    original_quote = quote[:lo] + original + quote[hi:]
+    original_alignment = aligned_ayah_words(original_quote, ayah_text, refs)
+    alignment = aligned_ayah_words(quote, ayah_text, refs)
+    delimiters = [m.span(m.lastindex) for m in AYAH_DELIMITERS.finditer(quote)]
+    for (old_pos, old), (pos, word) in zip(before, after):
+        if old == word:
+            continue
+        options = alignment.get(lo + pos, set())
+        in_ayah = cited_refs or options or original_alignment.get(lo + old_pos) or any(
+            a <= lo + pos < b for a, b in delimiters)
+        if in_ayah and not any(word == expected for _, expected in options):
+            raise ValueError('OCR correction in a quoted ayah must match the cited Tanzil text')
 
 
-def verify_explanation(explanation, citation, pages, profile, checked):
+def verify_explanation(explanation, citation, pages, profile, checked, ayah_text):
     required = {'ayahs', 'quote', 'summary', 'pages'}
     if checked:
         required.add('review')
@@ -255,7 +396,7 @@ def verify_explanation(explanation, citation, pages, profile, checked):
         if (not isinstance(continuation, dict) or set(continuation) != {'citation_end', 'evidence'}
                 or type(continuation['citation_end']) is not int or not isinstance(continuation['evidence'], str)
                 or not continuation['evidence'].strip()
-                or not any(a <= span[0] <= b + 1 <= span[1] and b == continuation['citation_end']
+                or not any(b <= span[0] <= span[1] == b + 1 and b == continuation['citation_end']
                            for a, b in citation['spans'])):
             raise ValueError('Continuation needs evidence linking the quote to the end of a pinned citation span')
         continuation_page = continuation['citation_end'] + 1
@@ -267,9 +408,16 @@ def verify_explanation(explanation, citation, pages, profile, checked):
     corrections = explanation.get('ocr_corrections', [])
     if not isinstance(corrections, list) or ('ocr_corrections' in explanation and not corrections):
         raise ValueError('OCR corrections must be a nonempty list when recorded')
-    excerpts = {p: ' '.join(author_excerpt(pages[p], profile).split()) for p in range(span[0], span[1] + 1)}
+    excerpts = {p: author_excerpt(pages[p], profile) for p in range(span[0], span[1] + 1)}
+    if continuation_page is not None:
+        end = continuation_page - 1
+        ending, excerpts[continuation_page] = continuation_excerpts(
+            author_excerpt(pages[end], profile), excerpts[continuation_page], citation['locator'])
+        if end in excerpts:
+            excerpts[end] = ending
+    excerpts = {p: ' '.join(text.split()) for p, text in excerpts.items()}
     if not all(excerpts.values()) or not explanation_quote_matches(
-            explanation['quote'], excerpts, corrections, continuation_page):
+            explanation['quote'], excerpts, corrections, continuation_page, ayah_text, citation['ayahs']):
         raise ValueError(f'Quote does not match the cited author text and recorded OCR corrections: {citation_key(citation)}')
     if checked:
         review = explanation['review']
@@ -277,17 +425,16 @@ def verify_explanation(explanation, citation, pages, profile, checked):
                 or any(review[key] is not True for key in EXPLANATION_CHECKS)
                 or not isinstance(review['evidence'], str) or not review['evidence'].strip()):
             raise ValueError('Every accepted explanation needs independent author, reasoning, qualifier and summary evidence')
-        if not has_explanation_hedge(explanation['quote'], explanation['summary']):
-            raise ValueError(f'Checked summary must preserve the author’s hedge: {citation_key(citation)}')
     return {'source_id': citation['source_id'], 'ayahs': sorted(scope, key=lambda a: tuple(map(int, a.split(':')))),
             'quote': explanation['quote'], 'summary': explanation['summary']}
 
 
-def validate_backfill(value, catalog, pages, profile, *, checked):
+def validate_backfill(value, catalog, pages, profile, *, checked, ayah_text=None):
     fields = {'results', 'evidence_probe'} | ({'verdict'} if checked else set())
     if (not isinstance(value, dict) or set(value) - fields or not isinstance(value.get('results'), list)
             or (checked and value.get('verdict') != 'checked')):
         raise ValueError('Backfill requires citation results and the independent checker verdict')
+    ayah_text = ayah_text or {}
     remaining = {citation_key(citation): citation for citation in catalog}
     overlay = []
     for result in value['results']:
@@ -302,7 +449,7 @@ def validate_backfill(value, catalog, pages, profile, *, checked):
         if result['explanations']:
             if 'exclusion' in result:
                 raise ValueError('A citation with explanations cannot carry an exclusion')
-            items = [verify_explanation(e, citation, pages, profile, checked) for e in result['explanations']]
+            items = [verify_explanation(e, citation, pages, profile, checked, ayah_text) for e in result['explanations']]
             if len({encoded(item) for item in items}) != len(items):
                 raise ValueError(f'Duplicate explanation: {key}')
             overlay.extend((result['entry_id'], item) for item in items)
@@ -509,7 +656,7 @@ def validate_profile(profile, pages):
         raise ValueError('Profile volumes do not cover the complete book')
 
 
-def validate_import_explanations(value, cfg, pages, *, checked):
+def validate_import_explanations(value, cfg, pages, *, checked, ayah_text=None):
     prepared = {}
     for entry in value['entries']:
         for explanation in entry.get('explanations', []):
@@ -528,7 +675,7 @@ def validate_import_explanations(value, cfg, pages, *, checked):
     result = {'results': evidence}
     if checked:
         result['verdict'] = value['verdict']
-    verified = validate_backfill(result, catalog, pages, cfg['profile'], checked=checked)
+    verified = validate_backfill(result, catalog, pages, cfg['profile'], checked=checked, ayah_text=ayah_text)
     if verified and not require_edition(cfg):
         raise ValueError('This edition has no recorded basis for publishing author quotations')
     public = [(ident, e) for (ident, _), items in prepared.items() for e in items]
@@ -539,12 +686,13 @@ def validate_import_explanations(value, cfg, pages, *, checked):
 def validate_output(path, owned, cfg, snapshot, log, *, book=None, backfill=None, pages=None):
     value = load(path)
     checked = path.name == 'checked.json'
+    ayah_text = read_ayah_text(snapshot) if pages is not None else None
     if backfill is None:
         validate_fragment(value, owned, cfg['slug'], cfg['ref'], checked=checked)
         if pages is not None:
-            validate_import_explanations(value, cfg, pages, checked=checked)
+            validate_import_explanations(value, cfg, pages, checked=checked, ayah_text=ayah_text)
     else:
-        validate_backfill(value, backfill, pages, cfg['profile'], checked=checked)
+        validate_backfill(value, backfill, pages, cfg['profile'], checked=checked, ayah_text=ayah_text)
     # Use the pinned real validator/corpus. Relationship merging belongs to consolidation.
     code = ('import json,sys; sys.path.insert(0,sys.argv[1]); import dataset; '
             'v=json.load(open(sys.argv[2])); '
@@ -1023,7 +1171,8 @@ def pipeline(cfg, project, directory, stop_after):
     intact()
     if backfill:
         checked = {'verdict': 'checked', 'results': [r for f in fragments for r in load(f)['results']]}
-        overlay = validate_backfill(checked, catalog, pages_by_id, cfg['profile'], checked=True)
+        overlay = validate_backfill(checked, catalog, pages_by_id, cfg['profile'], checked=True,
+                                    ayah_text=read_ayah_text(snapshot))
         if not overlay:
             raise ValueError('No checked explanations for the entire backfill book')
         save(directory / 'backfill.json', overlay)
@@ -1065,11 +1214,16 @@ def pipeline(cfg, project, directory, stop_after):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('config', type=Path)
+    parser.add_argument('config', type=Path, help='Run config, or dataset directory with --scan-quotes')
     parser.add_argument('--stop-after', choices=['scrape', 'pilot', 'batches', 'build'], default='build')
-    parser.add_argument('--assemble-backfills', action='store_true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--assemble-backfills', action='store_true')
+    mode.add_argument('--scan-quotes', action='store_true')
     args = parser.parse_args()
     try:
+        if args.scan_quotes:
+            print(encoded(scan_quran_quotes(args.config)).decode(), end='')
+            return
         if args.assemble_backfills:
             directory = assemble_backfills(args.config)
         else:

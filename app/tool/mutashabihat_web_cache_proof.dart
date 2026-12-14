@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:js_interop';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:greymushaf/mutashabihat.dart';
@@ -19,7 +20,10 @@ Future<void> main() async {
   final phase = Uri.base.queryParameters['phase'] ?? 'write';
   MutashabihatRepository? repo;
   try {
-    var requests = 0;
+    const base = '/datasets/mutashabihat';
+    const versionPath = '$base/version.json';
+    const releasePath = 'releases/2/mutashabihat.json';
+    final requests = <String>[];
     final payload = jsonDecode(
       await rootBundle.loadString('assets/mutashabihat/mutashabihat.json'),
     ) as Map;
@@ -28,17 +32,14 @@ Future<void> main() async {
     final manifest = jsonEncode({
       'schema': 1,
       'version': 2,
-      'url': 'releases/2/mutashabihat.json',
+      'url': releasePath,
       'bytes': bytes.length,
       'sha256': sha256.convert(bytes).toString(),
     });
     repo = await MutashabihatRepository.open(
       client: MockClient((r) async {
-        requests++;
-        if (phase == 'read') {
-          throw StateError('reload must use persisted throttle');
-        }
-        return r.url.path.endsWith('version.json')
+        requests.add(r.url.path);
+        return r.url.path == versionPath
             ? http.Response(manifest, 200)
             : http.Response.bytes(bytes, 200);
       }),
@@ -52,7 +53,13 @@ Future<void> main() async {
     }
     await repo.check();
     check(repo.data.version == 2, 'verified release 2 unavailable');
-    check(requests == (phase == 'write' ? 2 : 0), 'unexpected request count');
+    check(
+      listEquals(requests, [
+        versionPath,
+        if (phase == 'write') '$base/$releasePath',
+      ]),
+      'unexpected request paths: $requests',
+    );
     await repo.close();
     final cache = await SqliteMutashabihatCache.open();
     final persisted = await cache.read();
@@ -60,7 +67,6 @@ Future<void> main() async {
       persisted != null && jsonDecode(persisted.manifest)['version'] == 2,
       'release 2 not persisted',
     );
-    check(!await cache.claim(DateTime.now()), 'daily throttle not persisted');
     await cache.close();
     check(cache.db.isOpen, 'reader closed the shared web handle');
     if (phase == 'read') {
@@ -72,10 +78,12 @@ Future<void> main() async {
       'phase': phase,
       'ok': true,
       'version': 2,
-      'requests': requests,
+      'requests': requests.length,
       'assertions': [
         'verified newer cache',
-        'persisted daily throttle',
+        phase == 'read'
+            ? 'reload fetches only the manifest'
+            : 'newer release downloaded',
         'shared handle survives reader close',
       ],
       'identifier': 'mutashabihat.db/cache/1',

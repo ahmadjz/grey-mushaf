@@ -7,29 +7,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:greymushaf/main.dart';
+import 'package:greymushaf/mushaf_bundle.dart';
 import 'package:greymushaf/mutashabihat.dart';
 import 'package:greymushaf/mutashabihat_screen.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'memory_reveal_store.dart';
 import 'mutashabihat_explanations_fixture.dart';
 
 class MemoryMutashabihatCache implements MutashabihatCache {
-  DateTime? attempted;
   CachedMutashabihat? value;
   bool failSave = false;
   @override
   Future<CachedMutashabihat?> read() async => value;
-  @override
-  Future<bool> claim(DateTime now) async {
-    if (attempted != null &&
-        now.difference(attempted!) < const Duration(days: 1)) {
-      return false;
-    }
-    attempted = now;
-    return true;
-  }
-
   @override
   Future<void> save(CachedMutashabihat next) async {
     if (failSave) throw StateError('disk full');
@@ -42,10 +34,14 @@ class MemoryMutashabihatCache implements MutashabihatCache {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  const datasetPath = '/datasets/mutashabihat';
+  const manifestPath = '$datasetPath/version.json';
+  String payloadPath(int version) =>
+      '$datasetPath/releases/$version/mutashabihat.json';
   late MutashabihatRepository repo;
   late MemoryMutashabihatCache cache;
-  late DateTime clock;
-  late int requests;
+  late List<String> requests;
+  Completer<void>? heldManifest;
   late int version;
   late String failure;
   void Function(Map)? mutatePayload;
@@ -54,9 +50,12 @@ void main() {
   Future<MutashabihatRepository> open() => MutashabihatRepository.open(
     assets: rootBundle,
     cache: cache,
-    now: () => clock,
     client: MockClient((request) async {
-      requests++;
+      final path = request.url.path;
+      requests.add(path);
+      if (heldManifest case final hold? when path == manifestPath) {
+        await hold.future;
+      }
       if (failure == 'offline') throw const SocketException('offline');
       final payload = jsonDecode(
         File('assets/mutashabihat/mutashabihat.json').readAsStringSync(),
@@ -77,7 +76,7 @@ void main() {
       if (failure == 'schema') manifest['schema'] = 999;
       if (failure == 'url') manifest['url'] = 'https://other.invalid/data';
       if (failure == 'size') manifest['bytes'] = bytes.length + 1;
-      return request.url.path.endsWith('version.json')
+      return path == manifestPath
           ? http.Response(jsonEncode(manifest), 200)
           : http.Response.bytes(bytes, 200);
     }),
@@ -114,8 +113,8 @@ void main() {
 
   setUp(() {
     cache = MemoryMutashabihatCache();
-    clock = DateTime.utc(2026, 12, 10);
-    requests = 0;
+    requests = [];
+    heldManifest = null;
     version = 2;
     failure = '';
     mutatePayload = null;
@@ -140,26 +139,84 @@ void main() {
   });
 
   test(
-    'upgrade is atomic, restart durable, throttled even across instances',
+    'a fresh open shortly after an upgrade checks and installs again',
     () async {
       repo = await open();
-      await Future.wait([repo.check(), repo.check()]);
+      await repo.check();
       expect(repo.data.version, 2);
-      expect(requests, 2);
+      expect(requests, [manifestPath, payloadPath(2)]);
       await repo.close();
+
+      version = 3;
       repo = await open();
       expect(repo.data.version, 2);
       await repo.check();
-      expect(requests, 2);
-      clock = clock.add(const Duration(days: 1));
-      await repo.check();
-      expect(requests, 3);
-      version = 1;
-      clock = clock.add(const Duration(days: 1));
-      await repo.check();
+      expect(requests, [
+        manifestPath,
+        payloadPath(2),
+        manifestPath,
+        payloadPath(3),
+      ]);
+      expect(repo.data.version, 3);
+    },
+  );
+
+  testWidgets('resuming the reader checks again in the same process', (
+    t,
+  ) async {
+    repo = (await t.runAsync(open))!;
+    await t.runAsync(repo.check);
+    expect(repo.data.version, 2);
+    final bundle = (await t.runAsync(MushafBundle.open))!;
+    await t.pumpWidget(
+      MaterialApp(
+        home: Reader(
+          pages: bundle.pages,
+          bundle: bundle,
+          store: MemoryRevealStore(),
+          mutashabihat: repo,
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    version = 3;
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    expect(requests, [manifestPath, payloadPath(2)]);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
+    expect(requests, [
+      manifestPath,
+      payloadPath(2),
+      manifestPath,
+      payloadPath(3),
+    ]);
+    expect(repo.data.version, 3);
+  });
+
+  test(
+    'overlapping checks share one manifest and one payload request',
+    () async {
+      repo = await open();
+      final held = heldManifest = Completer<void>();
+      final checks = [repo.check(), repo.check()];
+      held.complete();
+      await Future.wait(checks);
+      expect(requests, [manifestPath, payloadPath(2)]);
       expect(repo.data.version, 2);
     },
   );
+
+  test('equal and older releases only fetch the manifest', () async {
+    repo = await open();
+    await repo.check();
+    requests.clear();
+    await repo.check();
+    version = 1;
+    await repo.check();
+    expect(requests, [manifestPath, manifestPath]);
+    expect(repo.data.version, 2);
+  });
 
   test(
     'malformed explanations preserve the download and cached release',
@@ -181,24 +238,28 @@ void main() {
   );
 
   for (final problem in ['offline', 'hash', 'schema', 'url', 'size', 'save']) {
-    test(
-      '$problem keeps last good bytes and throttles failed attempts',
-      () async {
-        repo = await open();
-        await repo.check();
-        final good = cache.value;
-        clock = clock.add(const Duration(days: 1));
-        version = 3;
-        failure = problem;
-        cache.failSave = problem == 'save';
-        await repo.check();
-        expect(repo.data.version, 2);
-        expect(cache.value, same(good));
-        final count = requests;
-        await repo.check();
-        expect(requests, count);
-      },
-    );
+    test('$problem keeps last good bytes and the next check retries', () async {
+      repo = await open();
+      await repo.check();
+      final good = cache.value;
+      version = 3;
+      failure = problem;
+      cache.failSave = problem == 'save';
+      await repo.check();
+      expect(repo.data.version, 2);
+      expect(cache.value, same(good));
+      expect(requests.skip(2), [
+        manifestPath,
+        if (problem == 'hash' || problem == 'size' || problem == 'save')
+          payloadPath(3),
+      ]);
+      final count = requests.length;
+      failure = '';
+      cache.failSave = false;
+      await repo.check();
+      expect(requests.skip(count), [manifestPath, payloadPath(3)]);
+      expect(repo.data.version, 3);
+    });
   }
 
   for (final problem in [
@@ -214,7 +275,6 @@ void main() {
         repo = await open();
         await repo.check();
         final good = cache.value;
-        clock = clock.add(const Duration(days: 1));
         version = 3;
         mutatePayload = (raw) {
           final entry = raw['entries'][0] as Map;
@@ -235,6 +295,7 @@ void main() {
           }
         };
         await repo.check();
+        expect(requests.skip(2), [manifestPath, payloadPath(3)]);
         expect(repo.data.version, 2);
         expect(cache.value, same(good));
       },
@@ -272,7 +333,6 @@ void main() {
             repo = await open();
             await repo.check();
             final good = cache.value;
-            clock = clock.add(const Duration(days: 1));
             version = 3;
             void mutate(Map raw) {
               final Map target = switch (section) {
@@ -299,6 +359,10 @@ void main() {
               mutatePayload = mutate;
             }
             await repo.check();
+            expect(requests.skip(2), [
+              manifestPath,
+              if (section != 'manifest') payloadPath(3),
+            ]);
             expect(repo.data.version, 2);
             expect(cache.value, same(good));
           },
@@ -325,18 +389,16 @@ void main() {
     );
   }
 
-  testWidgets('HTTP timeout retains last good and throttles retry', (t) async {
+  testWidgets('HTTP timeout retains last good and allows retry', (t) async {
     repo = (await t.runAsync(open))!;
     await t.runAsync(repo.check);
     final good = cache.value;
     await repo.close();
-    clock = clock.add(const Duration(days: 1));
     final held = Completer<http.Response>();
     var calls = 0;
     repo = (await t.runAsync(
       () => MutashabihatRepository.open(
         cache: cache,
-        now: () => clock,
         client: MockClient((_) {
           calls++;
           return held.future;
@@ -355,7 +417,7 @@ void main() {
     expect(repo.data.version, 2);
     expect(cache.value, same(good));
     await repo.check();
-    expect(calls, 1);
+    expect(calls, 2);
   });
 
   test(

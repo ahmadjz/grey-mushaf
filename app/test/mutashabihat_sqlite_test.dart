@@ -97,7 +97,6 @@ void sqliteLookupProof({bool native = false}) {
             factory: webFactory,
           );
           expect((await reopened.read())!.bytes, good.bytes);
-          expect(await reopened.claim(DateTime.now()), isFalse);
           await reopened.close();
         } finally {
           await shared?.close();
@@ -121,9 +120,13 @@ void sqliteLookupProof({bool native = false}) {
     await entered.future;
     final closing = first.close();
     final nextCache = await SqliteMutashabihatCache.open();
+    final requests = <String>[];
     final next = await MutashabihatRepository.open(
       cache: nextCache,
-      client: MockClient((_) async => http.Response('', 503)),
+      client: MockClient((request) async {
+        requests.add(request.url.path);
+        return http.Response('', 503);
+      }),
     );
     try {
       held.complete(http.Response('', 503));
@@ -132,10 +135,8 @@ void sqliteLookupProof({bool native = false}) {
       expect(firstCache.db.isOpen, isFalse);
       expect(nextCache.db.isOpen, isTrue);
       expect(await nextCache.read(), isNull);
-      expect(
-        await nextCache.claim(DateTime.now().add(const Duration(days: 2))),
-        isTrue,
-      );
+      await next.check();
+      expect(requests, ['/datasets/mutashabihat/version.json']);
     } finally {
       await next.close();
     }
@@ -166,24 +167,29 @@ void sqliteLookupProof({bool native = false}) {
     },
   );
 
-  proof('concurrent SQLite repositories claim one daily attempt', () async {
-    final a = await SqliteMutashabihatCache.open();
-    final b = await SqliteMutashabihatCache.open();
-    try {
-      final now = DateTime.utc(2026, 12, 10);
-      final claims = await Future.wait([a.claim(now), b.claim(now)]);
-      expect(claims.where((claimed) => claimed), hasLength(1));
-      await a.close();
-      final reopened = await SqliteMutashabihatCache.open();
+  proof(
+    'startup checks with a recent attempt in the existing SQLite schema',
+    () async {
+      final old = await SqliteMutashabihatCache.open();
+      final attempted = DateTime.now().millisecondsSinceEpoch;
+      await old.db.update('cache', {'attempted': attempted}, where: 'id = 1');
+      await old.close();
+      final cache = await SqliteMutashabihatCache.open();
+      final requests = <String>[];
+      final repo = await MutashabihatRepository.open(
+        cache: cache,
+        client: MockClient((request) async {
+          requests.add(request.url.path);
+          return http.Response('', 503);
+        }),
+      );
       try {
-        expect(await reopened.claim(now), isFalse);
+        await repo.check();
+        expect(requests, ['/datasets/mutashabihat/version.json']);
+        expect((await cache.db.query('cache')).single['attempted'], attempted);
       } finally {
-        await reopened.close();
+        await repo.close();
       }
-      expect(await b.claim(now.add(const Duration(days: 1))), isTrue);
-    } finally {
-      await a.close();
-      await b.close();
-    }
-  });
+    },
+  );
 }

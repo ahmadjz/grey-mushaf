@@ -267,7 +267,6 @@ class CachedMutashabihat {
 
 abstract class MutashabihatCache {
   Future<CachedMutashabihat?> read();
-  Future<bool> claim(DateTime now);
   Future<void> save(CachedMutashabihat value);
   Future<void> close();
 }
@@ -323,17 +322,6 @@ class SqliteMutashabihatCache implements MutashabihatCache {
   });
 
   @override
-  Future<bool> claim(DateTime now) async =>
-      await db.update(
-        'cache',
-        {'attempted': now.millisecondsSinceEpoch},
-        where: 'id = 1 AND (attempted IS NULL OR attempted <= ?)',
-        whereArgs: [
-          now.subtract(const Duration(days: 1)).millisecondsSinceEpoch,
-        ],
-      ) ==
-      1;
-  @override
   Future<void> save(CachedMutashabihat value) async {
     await db.transaction(
       (txn) => txn.update('cache', {
@@ -358,15 +346,12 @@ class MutashabihatRepository {
     this.index,
     this._cache,
     this._client,
-    this._now,
   );
   MutashabihatData data;
   final QuranCells texts;
   final QuranIndex index;
   final MutashabihatCache? _cache;
   final http.Client _client;
-  final DateTime Function() _now;
-  DateTime? _attempted;
   Future<void>? _checking;
   bool _closed = false;
   static final _base = Uri.parse(
@@ -416,7 +401,6 @@ class MutashabihatRepository {
     AssetBundle? assets,
     MutashabihatCache? cache,
     http.Client? client,
-    DateTime Function()? now,
   }) async {
     assets ??= rootBundle;
     final index = await QuranIndex.load(assets);
@@ -447,7 +431,6 @@ class MutashabihatRepository {
       index,
       cache,
       client ?? http.Client(),
-      now ?? DateTime.now,
     );
   }
 
@@ -455,13 +438,6 @@ class MutashabihatRepository {
       _checking ??= _check().whenComplete(() => _checking = null);
   Future<void> _check() async {
     try {
-      final now = _now();
-      if (_attempted != null &&
-          now.difference(_attempted!) < const Duration(days: 1)) {
-        return;
-      }
-      _attempted = now;
-      if (_cache != null && !await _cache.claim(now)) return;
       Future<Uint8List> get(String relative) async {
         final response = await _client
             .get(_base.resolve(relative))

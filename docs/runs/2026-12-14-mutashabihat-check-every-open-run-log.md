@@ -30,3 +30,9 @@ Next action: closing gate (Sonnet high), then release 1.0.17 (optional update, m
 - disputed: none
 
 Next action: release 1.0.17 (APK optional, min stays 1.0.16) + web.
+
+## Release + close — done
+- APK 1.0.17 (code 2019) published, min_supported stays 1.0.16; website + Telegram confirmed
+- web deployed, served main.dart.js 96a55203dd0d1d3a (docs/runs/shots/release-1.0.17-*.log)
+- pushed main 17adf3f (release script)
+- follow-up (not this change): Android emulator Impeller raster SIGSEGV on resume, pre-existing at f1a6eef

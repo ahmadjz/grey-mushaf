@@ -952,3 +952,9 @@ reminders are later parts.
      must update; no compatibility path is kept for the old app. Web always serves the latest.
      Claude's defaults: no server-side v9 fallback for old apps; the Android fix reads the saved dataset in
      pieces.
+
+## R229 (2026-12-14, owner): look for a new mutashabihat dataset every time the app opens
+
+229. **The app checks for a newer mutashabihat dataset every time it opens** (start and return to the
+     app), instead of at most once a day, so new explanations and books show up straight away. Only the
+     tiny version file is fetched; the dataset itself downloads only when it is newer. Ships as 1.0.17.

@@ -2131,16 +2131,12 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
               },
               prepare: (index) async {
                 final bundle = widget.bundle!;
-                final first = groups[index].first['page'] as int;
                 final shown = [for (final p in groups[index]) p['page'] as int];
                 if (shown.every((n) => bundle.pages[n - 1]['lines'] != null)) {
                   return;
                 }
-                final loaded = await bundle.loadNear(
-                  first,
-                  extraPages: _flaggedPages == null
-                      ? const []
-                      : _neighbourPages(groups, index),
+                final loaded = await bundle.loadPages(
+                  _neighbourPages(groups, index).toSet(),
                 );
                 if (mounted && loaded) {
                   _measureBundle();
@@ -2348,7 +2344,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                   },
                 ),
               ),
-              if (_barsVisible && widget.pages.isNotEmpty)
+              if (widget.pages.isNotEmpty)
                 _bottomPageSlider(screen, flaggedTop),
               if (_arrowsShown) ...[
                 _arrow('next', screen, spread),
@@ -2430,21 +2426,25 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
         maxBottom,
       ),
       height: PageSlider.height,
-      child: ValueListenableBuilder<int>(
-        valueListenable: _selectedIndex,
-        builder: (context, _, _) => PageSlider(
-          key: _pageSlider,
-          selectedPage: () => widget.pages[_selected]['page'] as int,
-          index: widget.index,
-          foreground: _foreground,
-          surface: _barSurface,
-          enabled: _barsCanHide,
-          onPointerHeld: _holdReaderPointer,
-          onPointerReleased: _releaseReaderPointer,
-          onUse: _restartBarsCountdown,
-          onJump: (page) async {
-            if (_barsCanHide) await _goTo(pageTarget(page), fromSlider: true);
-          },
+      child: Visibility(
+        visible: _barsVisible,
+        maintainState: true,
+        child: ValueListenableBuilder<int>(
+          valueListenable: _selectedIndex,
+          builder: (context, _, _) => PageSlider(
+            key: _pageSlider,
+            selectedPage: () => widget.pages[_selected]['page'] as int,
+            index: widget.index,
+            foreground: _foreground,
+            surface: _barSurface,
+            enabled: _barsCanHide,
+            onPointerHeld: _holdReaderPointer,
+            onPointerReleased: _releaseReaderPointer,
+            onUse: _restartBarsCountdown,
+            onJump: (page) async {
+              if (_barsCanHide) await _goTo(pageTarget(page), fromSlider: true);
+            },
+          ),
         ),
       ),
     );

@@ -296,12 +296,19 @@ void main() {
     await drag.up();
     await t.pumpAndSettle();
     expect(assets.blocked.isCompleted, isTrue);
-    expect(value(t), 'صفحة 1 - سورة الفاتحة');
+    expect(t.getCenter(thumb()).dx, closeTo(track(t, 382).dx, .01));
+    expect(value(t), 'صفحة 382 - سورة النمل');
     expect(navigation.lastPages, isEmpty);
+
+    await t.pump(const Duration(seconds: 10));
+    expect(band, findsNothing);
+    await show(t);
+    expect(value(t), 'صفحة 382 - سورة النمل');
 
     adjust(t, SemanticsAction.increase);
     await t.pumpAndSettle();
-    expect(value(t), 'صفحة 1 - سورة الفاتحة');
+    expect(t.getCenter(thumb()).dx, closeTo(track(t, 383).dx, .01));
+    expect(value(t), startsWith('صفحة 383 '));
     expect(navigation.lastPages, isEmpty);
     final controller = loadedController(t);
     assets.release.complete();
@@ -309,6 +316,31 @@ void main() {
     await t.pumpAndSettle();
     expect(navigation.lastPages, [383]);
   });
+
+  testWidgets(
+    'a slider jump and the next swipe can finish while a farther page loads',
+    (t) async {
+      final assets = _FailingPageAssets();
+      final bundle = await heldJumpBundle(t, assets);
+      assets.held = 'assets/mushaf/380.json';
+      await open(t, bundle: bundle);
+      await show(t);
+      final drag = await preview(t, 382);
+      await drag.up();
+      await t.pumpAndSettle();
+      final neighbourBlocked = assets.blocked.isCompleted;
+      final pageWhileNeighbourIsLoading = navigation.lastPage;
+      await t.dragFrom(t.getCenter(view), const Offset(350, 0));
+      await t.pumpAndSettle();
+      final pageAfterSwipe = navigation.lastPage;
+      assets.release.complete();
+      await loadedController(t).pending;
+      await t.pumpAndSettle();
+      expect(neighbourBlocked, isTrue);
+      expect(pageWhileNeighbourIsLoading, 382);
+      expect(pageAfterSwipe, 383);
+    },
+  );
 
   testWidgets('a slow Wird jump cannot shade a newer slider selection', (
     t,

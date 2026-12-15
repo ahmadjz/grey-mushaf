@@ -155,8 +155,8 @@ class PageSliderState extends State<PageSlider> {
   @override
   Widget build(BuildContext context) {
     final selected = widget.selectedPage();
-    final page = _preview ?? selected;
     final adjustFrom = _pendingJump?.page ?? selected;
+    final page = _preview ?? adjustFrom;
     final canDecrease = widget.enabled && _preview == null && adjustFrom > 1;
     final canIncrease =
         widget.enabled && _preview == null && adjustFrom < PageSlider._lastPage;
